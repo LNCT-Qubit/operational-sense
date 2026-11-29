@@ -17,7 +17,7 @@ ctranslate2==4.8.5
 av==19.0.2
 
 # Runtime dependency of faster-whisper / huggingface-hub
-requests>=2.31.0
+requests>=2.34.2
 
 # Audio I/O and resampling (used by audio decoder for format conversion)
 soundfile==0.14.0
