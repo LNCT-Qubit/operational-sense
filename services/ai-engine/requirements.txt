@@ -7,7 +7,7 @@
 #   Platform: Windows 10/11 x86-64
 #
 # Python 3.14.7 compatibility:
-#   numpy==2.5.4      (provides native cp314 wheels; numpy 2.2.1 lacks cp314 wheels)
+#   numpy==2.5.5      (provides native cp314 wheels; numpy 2.2.1 lacks cp314 wheels)
 #   soundfile==0.14.0 (tested & compatible with Python 3.14)
 #   faster-whisper==1.1.0 (requires ctranslate2>=4.0; ctranslate2==4.8.5 provides cp314 wheels)
 
@@ -21,7 +21,7 @@ requests>=2.31.0
 
 # Audio I/O and resampling (used by audio decoder for format conversion)
 soundfile==0.14.0
-numpy==2.5.4
+numpy==2.5.5
 
 # Testing
 pytest==8.3.4
