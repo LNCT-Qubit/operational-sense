@@ -4,7 +4,7 @@
   "private": true,
   "description": "Operational Sense monorepo root launcher",
   "scripts": {
-    "dev": "powershell -ExecutionPolicy Bypass -File ./start.ps1",
-    "start": "powershell -ExecutionPolicy Bypass -File ./start.ps1"
+    "dev": "node start.js",
+    "start": "node start.js"
   }
 }
