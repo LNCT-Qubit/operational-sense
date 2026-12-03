@@ -68,6 +68,8 @@ class TestHinglishProfile:
         assert cfg.device == "cpu"
         assert cfg.compute_type == "int8"
         assert cfg.vad_filter is True
+        assert cfg.vad_parameters["onset"] == 0.35
+        assert cfg.vad_parameters["offset"] == 0.25
 
     def test_fast_quality_uses_small_model(self) -> None:
         cfg = TranscriptionConfig.hinglish("fast")

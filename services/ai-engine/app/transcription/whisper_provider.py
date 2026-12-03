@@ -191,6 +191,8 @@ class WhisperProvider:
         # 'metadata_errors' parameter in av.open().
         audio_input: object = audio_path
         try:
+            import math
+            import numpy as np  # type: ignore[import]
             import soundfile as sf  # type: ignore[import]
 
             audio_data, _ = sf.read(audio_path, dtype="float32")
@@ -200,6 +202,17 @@ class WhisperProvider:
                     if audio_data.shape[1] > 1
                     else audio_data[:, 0]
                 )
+            # Gently lift quiet speech (e.g. -30 dBFS recordings) toward -20 dBFS without amplifying silence or clipping.
+            if len(audio_data) > 0:
+                rms = float(np.sqrt(np.mean(np.square(audio_data, dtype=np.float64))))
+                if rms > 0.0:
+                    cur_db = 20.0 * math.log10(rms)
+                    if -55.0 < cur_db < -20.0:
+                        gain = 10.0 ** (min(12.0, -20.0 - cur_db) / 20.0)
+                        peak = float(np.max(np.abs(audio_data)))
+                        if peak > 0.0 and peak * gain > 0.95:
+                            gain = 0.95 / peak
+                        audio_data = (audio_data * gain).astype(np.float32)
             audio_input = audio_data
         except Exception:  # noqa: BLE001
             audio_input = audio_path

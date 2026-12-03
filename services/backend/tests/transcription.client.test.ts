@@ -37,4 +37,14 @@ test('parse: FAILED needs error_code; EMPTY drops transcript; junk segments are 
   assert.throws(() => parseTranscriptionResult({ status: 'FAILED', transcription_id: 't' }), TranscriptionUnavailableError);
   const e = parseTranscriptionResult({ status: 'EMPTY', transcription_id: 't', transcript: 'ignored' }); assert.equal(e.transcript, null);
   assert.equal(parseTranscriptionResult({ ...ok, segments: [null, { text: 5 }, { start: 0, end: 1, text: 'a' }] }).segments.length, 1);
+  const withConf = parseTranscriptionResult({
+    ...ok,
+    profile: 'hinglish',
+    audio_duration_seconds: 12.5,
+    segments: [{ start: 0, end: 2, text: 'pump ok', avg_logprob: -0.17, no_speech_prob: 0.01 }],
+  });
+  assert.equal(withConf.profile, 'hinglish');
+  assert.equal(withConf.audio_duration_seconds, 12.5);
+  assert.equal(withConf.segments[0].avg_logprob, -0.17);
+  assert.equal(withConf.segments[0].no_speech_prob, 0.01);
 });

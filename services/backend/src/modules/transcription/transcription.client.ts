@@ -74,12 +74,20 @@ export function parseTranscriptionResult(raw: unknown): TranscriptionResultDto {
     detected_language: typeof o.detected_language === 'string' ? o.detected_language : null,
     language_probability: num(o.language_probability),
     segments: Array.isArray(o.segments)
-      ? o.segments.filter((s: any) => s && typeof s.text === 'string').map((s: any) => ({ start: num(s.start) ?? 0, end: num(s.end) ?? 0, text: s.text }))
+      ? o.segments.filter((s: any) => s && typeof s.text === 'string').map((s: any) => ({
+          start: num(s.start) ?? 0,
+          end: num(s.end) ?? 0,
+          text: s.text,
+          ...(num(s.avg_logprob) !== null ? { avg_logprob: num(s.avg_logprob) } : {}),
+          ...(num(s.no_speech_prob) !== null ? { no_speech_prob: num(s.no_speech_prob) } : {}),
+        }))
       : [],
     processing_duration_seconds: num(o.processing_duration_seconds),
     error_code: o.status === 'FAILED' ? o.error_code : null,
     error_message: o.status === 'FAILED' && typeof o.error_message === 'string' ? o.error_message : null,
     model_name: typeof o.model_name === 'string' && o.model_name ? o.model_name : 'unknown',
     created_at: typeof o.created_at === 'string' ? o.created_at : new Date().toISOString(),
+    ...(typeof o.profile === 'string' && o.profile ? { profile: o.profile } : {}),
+    ...(num(o.audio_duration_seconds) !== null ? { audio_duration_seconds: num(o.audio_duration_seconds) } : {}),
   };
 }

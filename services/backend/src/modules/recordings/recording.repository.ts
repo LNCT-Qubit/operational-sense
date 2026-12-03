@@ -30,6 +30,17 @@ export function mapRecording(r: any): RecordingRow {
 }
 
 export function mapTranscription(r: any): TranscriptionRow {
+  const segments = Array.isArray(r.segments)
+    ? r.segments
+        .filter((s: any) => s && typeof s.text === 'string')
+        .map((s: any) => ({
+          start: typeof s.start === 'number' && Number.isFinite(s.start) ? s.start : 0,
+          end: typeof s.end === 'number' && Number.isFinite(s.end) ? s.end : 0,
+          text: s.text,
+          ...(typeof s.avg_logprob === 'number' && Number.isFinite(s.avg_logprob) ? { avg_logprob: s.avg_logprob } : {}),
+          ...(typeof s.no_speech_prob === 'number' && Number.isFinite(s.no_speech_prob) ? { no_speech_prob: s.no_speech_prob } : {}),
+        }))
+    : undefined;
   return {
     transcription_id: r.transcription_id,
     recording_id: r.recording_id,
@@ -38,6 +49,7 @@ export function mapTranscription(r: any): TranscriptionRow {
     transcript: r.transcript ?? null,
     detected_language: r.detected_language ?? null,
     language_probability: r.language_probability == null ? null : Number(r.language_probability), // NUMERIC -> string
+    ...(segments ? { segments } : {}),
     processing_duration_seconds: r.processing_duration_seconds == null ? null : Number(r.processing_duration_seconds),
     error_code: r.error_code ?? null,
     error_message: r.error_message ?? null,

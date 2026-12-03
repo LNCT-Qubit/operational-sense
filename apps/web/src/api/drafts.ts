@@ -517,7 +517,15 @@ export interface ServerRecordingState {
     language_probability: number | null;
     processing_duration_seconds: number | null;
     model_name: string;
+    confidence?: {
+      mean_avg_logprob: number | null;
+      mean_no_speech_prob: number | null;
+      tier: 'high' | 'medium' | 'low' | null;
+      is_calibrated_accuracy: false;
+      note: string;
+    } | null;
     error_code: string | null;
+    error_message?: string | null;
     created_at: string;
   } | null;
   draft: {

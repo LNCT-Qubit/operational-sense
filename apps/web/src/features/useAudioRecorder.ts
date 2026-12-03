@@ -2,7 +2,38 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { en } from '../i18n/en';
 
 const MAX_DURATION_MS = 30_000;
+const MAX_UPLOAD_BYTES = 15 * 1024 * 1024;
 const TICK_MS = 250;
+
+const EXT_TO_MIME: Record<string, string> = {
+  wav: 'audio/wav',
+  mp3: 'audio/mpeg',
+  webm: 'audio/webm',
+  m4a: 'audio/mp4',
+  mp4: 'audio/mp4',
+  ogg: 'audio/ogg',
+  flac: 'audio/flac',
+};
+
+export function resolveAudioFileMimeType(file: Pick<File, 'name' | 'type'>): string | null {
+  const raw = (file.type || '').split(';')[0].trim().toLowerCase();
+  if (raw === 'video/webm') return 'audio/webm';
+  if (raw === 'video/mp4') return 'audio/mp4';
+  if (raw === 'audio/m4a') return 'audio/x-m4a';
+  if (raw.startsWith('audio/')) return file.type;
+  const ext = file.name.split('.').pop()?.toLowerCase() ?? '';
+  return EXT_TO_MIME[ext] ?? null;
+}
+
+export function extensionFromAudioMime(mimeType: string | null | undefined): string {
+  const m = (mimeType || '').toLowerCase();
+  if (m.includes('mp4') || m.includes('m4a')) return 'm4a';
+  if (m.includes('ogg')) return 'ogg';
+  if (m.includes('mpeg') || m.includes('mp3')) return 'mp3';
+  if (m.includes('wav') || m.includes('wave')) return 'wav';
+  if (m.includes('flac')) return 'flac';
+  return 'webm';
+}
 
 export type RecorderStatus = 'ready' | 'requesting' | 'recording' | 'paused' | 'preview' | 'error';
 
@@ -127,6 +158,44 @@ export function useAudioRecorder() {
     setState({ status: 'ready', durationMs: 0, audioUrl: null, audioBlob: null, mimeType: null, errorMessage: null });
   }, [releaseStream]);
 
+  const loadAudioFile = useCallback((file: File) => {
+    if (recorderRef.current && recorderRef.current.state !== 'inactive') {
+      discardedRef.current = true;
+      recorderRef.current.stop();
+    }
+    releaseStream();
+    if (audioUrlRef.current) URL.revokeObjectURL(audioUrlRef.current);
+    audioUrlRef.current = null;
+
+    if (file.size <= 0) {
+      setState({ status: 'error', durationMs: 0, audioUrl: null, audioBlob: null, mimeType: null, errorMessage: 'Selected audio file is empty.' });
+      return;
+    }
+    if (file.size > MAX_UPLOAD_BYTES) {
+      setState({ status: 'error', durationMs: 0, audioUrl: null, audioBlob: null, mimeType: null, errorMessage: 'Audio file exceeds the 15 MB limit.' });
+      return;
+    }
+    const resolvedMime = resolveAudioFileMimeType(file);
+    if (!resolvedMime) {
+      setState({ status: 'error', durationMs: 0, audioUrl: null, audioBlob: null, mimeType: null, errorMessage: 'Unsupported audio file type. Use WAV, MP3, WebM, M4A/MP4, OGG, or FLAC.' });
+      return;
+    }
+    const blob = file.type === resolvedMime ? file : new Blob([file], { type: resolvedMime });
+    const audioUrl = URL.createObjectURL(blob);
+    audioUrlRef.current = audioUrl;
+    setState({ status: 'preview', durationMs: 0, audioUrl, audioBlob: blob, mimeType: resolvedMime, errorMessage: null });
+
+    if (typeof Audio !== 'undefined') {
+      const probe = new Audio(audioUrl);
+      probe.addEventListener('loadedmetadata', () => {
+        if (Number.isFinite(probe.duration) && probe.duration > 0) {
+          const ms = Math.round(probe.duration * 1000);
+          setState((cur) => (cur.audioUrl === audioUrl ? { ...cur, durationMs: ms } : cur));
+        }
+      }, { once: true });
+    }
+  }, [releaseStream]);
+
   useEffect(() => {
     if (state.status !== 'recording') return undefined;
     const timer = window.setInterval(() => {
@@ -145,5 +214,5 @@ export function useAudioRecorder() {
     if (audioUrlRef.current) URL.revokeObjectURL(audioUrlRef.current);
   }, [releaseStream]);
 
-  return { ...state, startRecording, stopRecording, pauseRecording, resumeRecording, discardRecording };
+  return { ...state, startRecording, stopRecording, pauseRecording, resumeRecording, discardRecording, loadAudioFile };
 }

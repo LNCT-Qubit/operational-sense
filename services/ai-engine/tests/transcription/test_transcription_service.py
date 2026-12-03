@@ -606,3 +606,22 @@ class TestRealAudioFixtureServicePipeline:
         assert result.processing_duration_seconds > 0.0
         mock_whisper_provider.transcribe.assert_called_once()
 
+
+class TestHinglishSafeNormalization:
+    """Verifies safe, non-fabricating cleanup for Hinglish profile transcripts."""
+
+    def test_hinglish_normalizes_unambiguous_coupling_typos_preserving_meaning(
+        self,
+        valid_wav_file: Path,
+    ) -> None:
+        provider = MagicMock()
+        provider.transcribe.return_value = (
+            [_make_segment(text="Pump coupleing guard aur Kapling mein vibration hai.")],
+            _make_info(language="en", probability=1.0),
+        )
+        cfg = TranscriptionConfig.hinglish("fast")
+        service = _make_service(cfg, provider)
+        result = service.transcribe(TranscriptionRequest(audio_path=str(valid_wav_file)))
+        assert result.transcript == "Pump coupling guard aur Coupling mein vibration hai."
+
+

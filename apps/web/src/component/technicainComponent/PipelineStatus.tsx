@@ -48,9 +48,11 @@ export function PipelineStatus({
       )}
 
       {snapshot.transcript && (
-        <small style={{ display: 'block', color: '#08677a', marginTop: '4px' }}>
-          Transcript{snapshot.language ? ` (${snapshot.language})` : ''}: {snapshot.transcript}
-        </small>
+        <div style={{ marginTop: '4px' }}>
+          <small style={{ display: 'block', color: '#08677a' }}>
+            Transcript{snapshot.language ? ` (${snapshot.language})` : ''}: {snapshot.transcript}
+          </small>
+        </div>
       )}
 
       {snapshot.extraction && (

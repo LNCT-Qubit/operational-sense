@@ -32,9 +32,12 @@ Environment variables (besides the ``TRANSCRIPTION_*`` ones read by ``Transcript
 """
 from __future__ import annotations
 
+from pathlib import Path
+
 from dotenv import load_dotenv
 
-load_dotenv()
+_ENV_FILE = Path(__file__).resolve().parents[2] / ".env"
+load_dotenv(_ENV_FILE)
 
 
 import hmac
@@ -43,7 +46,6 @@ import logging
 import os
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from pathlib import Path
 from typing import Any, Callable, Optional
 
 from app.transcription.config import TranscriptionConfig
@@ -104,45 +106,81 @@ class _Handler(BaseHTTPRequestHandler):
     sys_version = ""
 
     # -- helpers ---------------------------------------------------------------------------------------------
-    def _send(self, status: int, payload: dict) -> None:
+    def _send(self, status: int, payload: dict, *, close: bool = False) -> None:
         body = json.dumps(payload).encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
+        if close:
+            self.close_connection = True
+            self.send_header("Connection", "close")
         self.end_headers()
         self.wfile.write(body)
 
-    def _error(self, status: int, code: str, message: str) -> None:
-        self._send(status, {"error": {"code": code, "message": message}})
+    def _drain_small_body(self, cap: int = 65536) -> None:
+        """Drain small unread request bodies before closing so Windows sockets do not emit TCP RST."""
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+        except ValueError:
+            return
+        if 0 < length <= cap:
+            try:
+                self.rfile.read(length)
+            except OSError:
+                pass
+
+    def _error(self, status: int, code: str, message: str, *, close: bool = False) -> None:
+        self._send(status, {"error": {"code": code, "message": message}}, close=close)
 
     def log_message(self, fmt: str, *args: Any) -> None:  # route access logs through logging, no client data
         logger.debug("%s %s", self.command, self.path.split("?")[0])
 
     # -- routes ----------------------------------------------------------------------------------------------
     def do_GET(self) -> None:  # noqa: N802 (stdlib naming)
-        if self.path.split("?")[0] == "/health":
+        route = self.path.split("?")[0]
+        if route == "/health":
             self._send(200, {"status": "ok"})
+        elif route == "/info":
+            cfg = self.server._config
+            model_loaded = False
+            if cfg is not None:
+                from app.transcription.whisper_provider import WhisperProvider
+                model_loaded = WhisperProvider(cfg).is_model_loaded()
+            self._send(200, {
+                "status": "ok",
+                "profile": cfg.profile if cfg else "default",
+                "model_name": cfg.model_name if cfg else "tiny",
+                "language": cfg.language if cfg else None,
+                "beam_size": cfg.beam_size if cfg else 5,
+                "vad_filter": cfg.vad_filter if cfg else True,
+                "model_loaded": model_loaded,
+                "audio_root_configured": self.server.audio_root is not None,
+                "auth_required": bool(self.server.internal_token),
+            })
         else:
             self._error(404, "NOT_FOUND", "No such route")
 
     def do_POST(self) -> None:  # noqa: N802
         if self.path.split("?")[0] != "/transcribe":
-            self._error(404, "NOT_FOUND", "No such route")
+            self._drain_small_body()
+            self._error(404, "NOT_FOUND", "No such route", close=True)
             return
 
         token = self.server.internal_token
         if token and not hmac.compare_digest(self.headers.get("X-Internal-Token", ""), token):
-            self._error(401, "UNAUTHORIZED", "Missing or invalid internal token")
+            self._drain_small_body()
+            self._error(401, "UNAUTHORIZED", "Missing or invalid internal token", close=True)
             return
 
         try:
             length = int(self.headers.get("Content-Length", ""))
         except ValueError:
-            self._error(411, "LENGTH_REQUIRED", "Content-Length is required")
+            self._error(411, "LENGTH_REQUIRED", "Content-Length is required", close=True)
             return
         if length < 0 or length > MAX_BODY_BYTES:
-            self._error(413, "PAYLOAD_TOO_LARGE", "Request body is too large")
+            self._drain_small_body()
+            self._error(413, "PAYLOAD_TOO_LARGE", "Request body is too large", close=True)
             return
         try:
             body = json.loads(self.rfile.read(length) or b"null")
@@ -207,8 +245,18 @@ def main() -> None:
     token = os.environ.get("TRANSCRIBER_INTERNAL_TOKEN") or None
     if not token and host not in ("127.0.0.1", "localhost", "::1"):
         logger.warning("listening on %s without TRANSCRIBER_INTERNAL_TOKEN: anyone who can reach the port can transcribe", host)
-    server = make_server(host, port, audio_root=audio_root, internal_token=token, config=TranscriptionConfig.from_env())
-    logger.info("transcription service listening on %s:%s", host, port)
+    cfg = TranscriptionConfig.from_env()
+    server = make_server(host, port, audio_root=audio_root, internal_token=token, config=cfg)
+    logger.info(
+        "transcription service listening on %s:%s (profile=%s, model=%s, language=%s, auth=%s, audio_root_configured=%s)",
+        host,
+        port,
+        cfg.profile,
+        cfg.model_name,
+        cfg.language,
+        "enabled" if token else "disabled",
+        bool(audio_root),
+    )
     try:
         server.serve_forever()
     except KeyboardInterrupt:
