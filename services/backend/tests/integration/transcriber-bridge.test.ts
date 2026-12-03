@@ -16,16 +16,35 @@ import { silentLogger } from '../../src/http/logger';
 import { InMemoryStore, FakeStorage, FakeDrafts, ctx, ORG_A, WAV } from '../helpers/fakes';
 
 const AI_ENGINE = path.resolve(__dirname, '../../../ai-engine');
-const hasPython = spawnSync('python3', ['--version']).status === 0;
+const PYTHON_CANDIDATES = [
+  process.env.PYTHON_BIN,
+  process.platform === 'win32' ? path.join(process.env.LOCALAPPDATA || '', 'Python', 'bin', 'python.exe') : undefined,
+  'python3',
+  'python',
+].filter((c): c is string => !!c);
+const PYTHON_BIN = PYTHON_CANDIDATES.find((bin) => spawnSync(bin, ['-c', 'import dotenv, faster_whisper'], { stdio: 'ignore' }).status === 0)
+  ?? PYTHON_CANDIDATES.find((bin) => spawnSync(bin, ['--version'], { stdio: 'ignore' }).status === 0);
+const hasPython = !!PYTHON_BIN;
 let proc: ChildProcess; let root: string; let base: string;
 
 const freePort = () => new Promise<number>((res) => { const s = createServer().listen(0, '127.0.0.1', () => { const p = (s.address() as any).port; s.close(() => res(p)); }); });
 
 before(async () => {
-  if (!hasPython) return;
+  if (!hasPython || !PYTHON_BIN) return;
   root = mkdtempSync(path.join(tmpdir(), 'us07-audio-'));
   const port = await freePort(); base = `http://127.0.0.1:${port}`;
-  proc = spawn('python3', ['-m', 'app.transcription.server'], { cwd: AI_ENGINE, env: { ...process.env, TRANSCRIPTION_AUDIO_ROOT: root, AI_ENGINE_PORT: String(port), AI_ENGINE_HOST: '127.0.0.1' }, stdio: 'ignore' });
+  proc = spawn(PYTHON_BIN, ['-m', 'app.transcription.server'], {
+    cwd: AI_ENGINE,
+    env: {
+      ...process.env,
+      TRANSCRIPTION_AUDIO_ROOT: root,
+      TRANSCRIBER_INTERNAL_TOKEN: '',
+      TRANSCRIPTION_PROFILE: 'default',
+      AI_ENGINE_PORT: String(port),
+      AI_ENGINE_HOST: '127.0.0.1',
+    },
+    stdio: 'ignore',
+  });
   for (let i = 0; i < 100; i++) { try { if ((await fetch(base + '/health')).ok) return; } catch { /* not up yet */ } await new Promise((r) => setTimeout(r, 100)); }
   throw new Error('python transcription server did not start');
 });
@@ -72,4 +91,51 @@ test('a structurally valid WAV reaches the Whisper stage: without a model it mus
   assert.equal(state.recording.processing_status, 'TRANSCRIPTION_FAILED');
   assert.ok(state.recording.failure_code);                                    // observed value is reported in the testing report
   console.log(`      observed failure_code for silent WAV in this environment: ${state.recording.failure_code}`);
+});
+
+test('internal token enforcement: mismatched token -> 401 -> TRANSCRIPTION_SERVICE_UNAVAILABLE; matching token -> succeeds', { skip: !hasPython || !PYTHON_BIN }, async () => {
+  const token = 'test-internal-secret-token';
+  const authRoot = mkdtempSync(path.join(tmpdir(), 'us07-auth-'));
+  const port = await freePort();
+  const authBase = `http://127.0.0.1:${port}`;
+  const authProc = spawn(PYTHON_BIN!, ['-m', 'app.transcription.server'], {
+    cwd: AI_ENGINE,
+    env: {
+      ...process.env,
+      TRANSCRIPTION_AUDIO_ROOT: authRoot,
+      TRANSCRIBER_INTERNAL_TOKEN: token,
+      TRANSCRIPTION_PROFILE: 'default',
+      AI_ENGINE_PORT: String(port),
+      AI_ENGINE_HOST: '127.0.0.1',
+    },
+    stdio: 'ignore',
+  });
+  try {
+    let healthy = false;
+    for (let i = 0; i < 100; i++) {
+      try { if ((await fetch(authBase + '/health')).ok) { healthy = true; break; } } catch { /* wait */ }
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    assert.ok(healthy, 'auth test python server failed to start');
+
+    const badClient = new HttpTranscriptionClient({ baseUrl: authBase, timeoutMs: 10_000, internalToken: 'wrong-token' });
+    const badStore = new InMemoryStore(); const badStorage = new FakeStorage();
+    badStorage.absolutePath = (uri: string) => path.join(authRoot, uri);
+    const badSvc = new CaptureService(badStore, badStorage, badClient, new FakeDrafts(badStore), { autoProcess: false, staleClaimSeconds: 600, maxTranscriptionAttempts: 3 }, silentLogger);
+    const rec1 = await put({ store: badStore, storage: badStorage, drafts: new FakeDrafts(badStore), svc: badSvc }, WAV, authRoot);
+    const out1 = await badSvc.process(ctx(), rec1.recording_id);
+    assert.equal(out1.state.recording.processing_status, 'TRANSCRIPTION_FAILED');
+    assert.equal(out1.state.recording.failure_code, 'TRANSCRIPTION_SERVICE_UNAVAILABLE');
+
+    const goodClient = new HttpTranscriptionClient({ baseUrl: authBase, timeoutMs: 10_000, internalToken: token });
+    const goodStore = new InMemoryStore(); const goodStorage = new FakeStorage();
+    goodStorage.absolutePath = (uri: string) => path.join(authRoot, uri);
+    const goodSvc = new CaptureService(goodStore, goodStorage, goodClient, new FakeDrafts(goodStore), { autoProcess: false, staleClaimSeconds: 600, maxTranscriptionAttempts: 3 }, silentLogger);
+    const rec2 = await put({ store: goodStore, storage: goodStorage, drafts: new FakeDrafts(goodStore), svc: goodSvc }, WAV, authRoot);
+    const fs = await import('node:fs'); fs.rmSync(path.join(authRoot, rec2.storage_uri));
+    const out2 = await goodSvc.process(ctx(), rec2.recording_id);
+    assert.equal(out2.state.recording.failure_code, 'FILE_NOT_FOUND');
+  } finally {
+    authProc.kill();
+  }
 });

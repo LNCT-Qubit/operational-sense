@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { PipelineStatus } from '../../component/technicainComponent/PipelineStatus';
 import { buildPipelineSnapshot, isInFlightStatus, isRetryableFailure } from '../pipelineStatus';
+import { extensionFromAudioMime, resolveAudioFileMimeType } from '../useAudioRecorder';
 
 const rec = (over: Record<string, unknown> = {}) => ({
   id: 'r1', processing_status: 'EXTRACTED', mime_type: 'audio/webm', size_bytes: 10, duration_ms: 1000,
@@ -114,11 +117,66 @@ describe('isCaptureSettled / buildPipelineSnapshotFromRecording', () => {
 
   it('exposes the persisted transcript and extracted fields, keeping null and uncertain fields', () => {
     const snap = buildPipelineSnapshotFromRecording(serverState('EXTRACTED', {
-      transcription: { id: 't1', attempt_number: 1, status: 'COMPLETED', transcript: 'press stops', language: 'en', language_probability: 0.9, processing_duration_seconds: 1, model_name: 'whisper', error_code: null, created_at: '' },
+      transcription: {
+        id: 't1', attempt_number: 1, status: 'COMPLETED', transcript: 'press stops', language: 'en', language_probability: 0.9,
+        processing_duration_seconds: 1.5, model_name: 'MSpider3/whisper-hindi2hinglish-swift-ct2',
+        confidence: { mean_avg_logprob: -0.17, mean_no_speech_prob: 0.01, tier: 'high', is_calibrated_accuracy: false, note: 'logprob' },
+        error_code: null, created_at: '',
+      },
       draft: { id: 'e1', status: 'DRAFT', missing_fields: ['observation'], transcription_id: 't1', created_at: '', extraction: { equipment: 'press', symptom: 'stops', operating_condition: null, observation: null, uncertain_fields: ['equipment'] } },
     }));
     expect(snap?.transcript).toBe('press stops');
+    expect(snap?.modelName).toBe('MSpider3/whisper-hindi2hinglish-swift-ct2');
+    expect(snap?.confidence?.tier).toBe('high');
+    expect(snap?.confidence?.is_calibrated_accuracy).toBe(false);
     expect(snap?.extraction?.fields.find((f) => f.key === 'equipment')).toMatchObject({ value: 'press', uncertain: true });
     expect(snap?.extraction?.fields.find((f) => f.key === 'observation')?.value).toBeNull();
+  });
+});
+
+describe('useAudioRecorder file MIME resolution', () => {
+  it('normalizes browser file MIME types and extensions for upload', () => {
+    expect(resolveAudioFileMimeType({ name: 'note.webm', type: 'video/webm' })).toBe('audio/webm');
+    expect(resolveAudioFileMimeType({ name: 'note.webm', type: 'audio/webm;codecs=opus' })).toBe('audio/webm;codecs=opus');
+    expect(resolveAudioFileMimeType({ name: 'PUMP_011.mp3', type: '' })).toBe('audio/mpeg');
+    expect(resolveAudioFileMimeType({ name: 'COMP_001.m4a', type: 'audio/m4a' })).toBe('audio/x-m4a');
+    expect(resolveAudioFileMimeType({ name: 'Test01.wav', type: 'audio/wav' })).toBe('audio/wav');
+    expect(resolveAudioFileMimeType({ name: 'COMP_009.flac', type: 'audio/flac' })).toBe('audio/flac');
+    expect(resolveAudioFileMimeType({ name: 'readme.txt', type: 'text/plain' })).toBeNull();
+    expect(extensionFromAudioMime('audio/mp4')).toBe('m4a');
+    expect(extensionFromAudioMime('audio/webm;codecs=opus')).toBe('webm');
+    expect(extensionFromAudioMime('audio/mpeg')).toBe('mp3');
+  });
+
+  it('renders Hinglish transcript without exposing technical model metadata in the UI', () => {
+    const snap = buildPipelineSnapshotFromRecording(serverState('EXTRACTED', {
+      transcription: {
+        id: 't1',
+        attempt_number: 1,
+        status: 'COMPLETED',
+        transcript: 'Pump start aur stock par jhatkaasa lagta hai',
+        language: 'en',
+        language_probability: 1,
+        processing_duration_seconds: 1.3,
+        model_name: 'MSpider3/whisper-hindi2hinglish-swift-ct2',
+        confidence: {
+          mean_avg_logprob: -0.1691,
+          mean_no_speech_prob: 0,
+          tier: 'high',
+          is_calibrated_accuracy: false,
+          note: 'Derived from Whisper avg_logprob; reflects model token confidence, not transcription accuracy.',
+        },
+        error_code: null,
+        created_at: '',
+      },
+      draft: null,
+    }))!;
+    const html = renderToStaticMarkup(PipelineStatus({ snapshot: snap, retrying: false }));
+    expect(html).toContain('Details extracted, ready for review');
+    expect(html).toContain('Pump start aur stock par jhatkaasa lagta hai');
+    expect(html).not.toContain('MSpider3/whisper-hindi2hinglish-swift-ct2');
+    expect(html).not.toContain('Model confidence:');
+    expect(html).not.toContain('avg_logprob');
+    expect(html).not.toContain('not accuracy');
   });
 });

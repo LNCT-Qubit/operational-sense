@@ -42,15 +42,34 @@ const draftView = (d: DraftSummary | null) => d && {
   extraction: d.extraction ?? null,   // the persisted, schema-validated fields (null = not mentioned, uncertain_fields = unclear)
 };
 
+function summarizeConfidence(segments?: { avg_logprob?: number | null; no_speech_prob?: number | null }[]) {
+  if (!Array.isArray(segments) || segments.length === 0) return null;
+  const logprobs = segments.map((s) => s.avg_logprob).filter((v): v is number => typeof v === 'number' && Number.isFinite(v));
+  const noSpeech = segments.map((s) => s.no_speech_prob).filter((v): v is number => typeof v === 'number' && Number.isFinite(v));
+  if (logprobs.length === 0 && noSpeech.length === 0) return null;
+  const meanLogprob = logprobs.length ? Number((logprobs.reduce((a, b) => a + b, 0) / logprobs.length).toFixed(4)) : null;
+  const meanNoSpeech = noSpeech.length ? Number((noSpeech.reduce((a, b) => a + b, 0) / noSpeech.length).toFixed(4)) : null;
+  const tier = meanLogprob === null ? null : meanLogprob > -0.5 ? 'high' : meanLogprob > -1.0 ? 'medium' : 'low';
+  return {
+    mean_avg_logprob: meanLogprob,
+    mean_no_speech_prob: meanNoSpeech,
+    tier,
+    is_calibrated_accuracy: false as const,
+    note: 'Derived from Whisper avg_logprob; reflects model token confidence, not transcription accuracy.',
+  };
+}
+
 export function stateView(s: CaptureState) {
   const t = s.transcription;
+  const confidence = t ? summarizeConfidence(t.segments) : null;
   return {
     recording: recordingView(s.recording),
     transcription: t && {
       id: t.transcription_id, attempt_number: t.attempt_number, status: t.status, transcript: t.transcript,
       language: t.detected_language, language_probability: t.language_probability,
       processing_duration_seconds: t.processing_duration_seconds, model_name: t.model_name,
-      error_code: t.error_code, created_at: t.created_at,
+      confidence,
+      error_code: t.error_code, error_message: t.error_message, created_at: t.created_at,
     },
     draft: draftView(s.draft),
   };

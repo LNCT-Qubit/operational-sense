@@ -201,15 +201,36 @@ class AudioValidator:
         will raise :class:`~app.transcription.exceptions.CorruptedAudioError`
         later if the file is actually unreadable.
         """
+        duration: float | None = None
         try:
             import soundfile as sf  # type: ignore[import]
 
             info = sf.info(str(path))
             duration = info.duration
         except Exception:  # noqa: BLE001
-            # soundfile cannot parse this container header; skip silently.
+            # Fallback to PyAV for container formats (e.g. .webm, .m4a, .aac).
+            try:
+                import av  # type: ignore[import]
+
+                with av.open(str(path)) as container:
+                    audio_stream = next(
+                        (s for s in container.streams if s.type == "audio"),
+                        None,
+                    )
+                    if container.duration is not None and container.duration > 0:
+                        duration = float(container.duration) / float(av.time_base)
+                    elif (
+                        audio_stream is not None
+                        and audio_stream.duration is not None
+                        and audio_stream.time_base is not None
+                    ):
+                        duration = float(audio_stream.duration * audio_stream.time_base)
+            except Exception:  # noqa: BLE001
+                duration = None
+
+        if duration is None:
             logger.debug(
-                "Duration check skipped (soundfile cannot read header): %s", path.name
+                "Duration check skipped (header duration unavailable): %s", path.name
             )
             return
 
@@ -242,10 +263,30 @@ class AudioValidator:
         ext = path.suffix.lower()
 
         if ext in _SKIP_MAGIC:
-            logger.debug(
-                "Skipping magic-byte check for format '%s' (%s).", ext, path.name
-            )
-            return
+            try:
+                import av  # type: ignore[import]
+
+                with av.open(str(path)) as container:
+                    has_audio = any(s.type == "audio" for s in container.streams)
+                if not has_audio:
+                    raise CorruptedAudioError(
+                        path=str(path),
+                        detail=f"File does not contain a valid audio stream ({ext.upper()}).",
+                    )
+                return
+            except ImportError:
+                logger.debug(
+                    "Skipping magic-byte check for format '%s' (%s).", ext, path.name
+                )
+                return
+            except CorruptedAudioError:
+                raise
+            except Exception:  # noqa: BLE001
+                logger.warning("Container probe failed for '%s': %s", ext, path.name)
+                raise CorruptedAudioError(
+                    path=str(path),
+                    detail=f"File header/container is invalid for {ext.upper()} format.",
+                ) from None
 
         signatures = _MAGIC_SIGNATURES.get(ext)
         if signatures is None:

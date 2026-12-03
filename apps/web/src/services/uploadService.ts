@@ -81,7 +81,9 @@ export async function uploadRecording(
     };
   }
 
-  const mimeType = draft.audioMimeType || draft.audioType || audio.type || 'audio/webm';
+  let mimeType = draft.audioMimeType || draft.audioType || audio.type || 'audio/webm';
+  if (mimeType.toLowerCase().startsWith('video/webm')) mimeType = 'audio/webm';
+  if (mimeType.toLowerCase().startsWith('video/mp4')) mimeType = 'audio/mp4';
 
   const headers: Record<string, string> = {
     Authorization: `Bearer ${token}`,

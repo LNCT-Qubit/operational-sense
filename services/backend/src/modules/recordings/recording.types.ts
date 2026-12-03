@@ -24,6 +24,22 @@ export interface RecordingRow {
   updated_at: string;
 }
 
+export interface TranscriptionSegmentDto {
+  start: number;
+  end: number;
+  text: string;
+  avg_logprob?: number | null;
+  no_speech_prob?: number | null;
+}
+
+export interface TranscriptionConfidenceSummary {
+  mean_avg_logprob: number | null;
+  mean_no_speech_prob: number | null;
+  tier: 'high' | 'medium' | 'low' | null;
+  is_calibrated_accuracy: false;
+  note: string;
+}
+
 export interface TranscriptionRow {
   transcription_id: string;
   recording_id: string;
@@ -32,6 +48,7 @@ export interface TranscriptionRow {
   transcript: string | null;
   detected_language: string | null;
   language_probability: number | null;
+  segments?: TranscriptionSegmentDto[];
   processing_duration_seconds: number | null;
   error_code: string | null;
   error_message: string | null;
@@ -61,12 +78,15 @@ export interface TranscriptionResultDto {
   transcript: string | null;
   detected_language: string | null;
   language_probability: number | null;
-  segments: { start: number; end: number; text: string }[];
+  segments: TranscriptionSegmentDto[];
   processing_duration_seconds: number | null;
   error_code: string | null;
   error_message: string | null;
   model_name: string;
   created_at: string;
+  profile?: string | null;
+  audio_duration_seconds?: number | null;
+  confidence_summary?: TranscriptionConfidenceSummary | null;
 }
 
 export interface NewRecording {

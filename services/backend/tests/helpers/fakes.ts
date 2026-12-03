@@ -49,7 +49,7 @@ export class InMemoryStore implements PipelineStore {
     if (!r || r.processing_status !== 'TRANSCRIBING') throw new ClaimLostError();   // same as the 0-row UPDATE: nothing is stored
     const ok = t.status === 'COMPLETED';
     const row = { org, transcription_id: t.transcription_id, recording_id: recordingId, attempt_number: t.attempt_number, status: t.status, transcript: t.transcript, detected_language: t.detected_language,
-      language_probability: t.language_probability, processing_duration_seconds: t.processing_duration_seconds, error_code: t.error_code, error_message: t.error_message, model_name: t.model_name, created_at: t.created_at };
+      language_probability: t.language_probability, segments: t.segments, processing_duration_seconds: t.processing_duration_seconds, error_code: t.error_code, error_message: t.error_message, model_name: t.model_name, created_at: t.created_at };
     this.trs.push(row);
     r.processing_status = ok ? 'TRANSCRIBED' : 'TRANSCRIPTION_FAILED'; r.processing_started_at = null;
     r.failure_code = ok ? null : t.status === 'EMPTY' ? 'NO_SPEECH_DETECTED' : t.error_code; r.failure_message = ok ? null : (t.error_message ?? 'failed');

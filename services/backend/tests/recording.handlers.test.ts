@@ -127,5 +127,10 @@ test('audio-format helpers', () => {
   assert.equal((checkAudio('audio/mpeg', Buffer.from([0xff, 0xfb, 0x90, 0]), ALLOWED) as any).ok, true);
   assert.equal((checkAudio('audio/flac', Buffer.from('fLaC....'), ALLOWED) as any).ok, true);
   assert.equal((checkAudio('audio/ogg', Buffer.from('OggS....'), ALLOWED) as any).ok, true);
+  const ALL_MEDIA = new Set([...ALLOWED, 'audio/webm', 'audio/mp4', 'audio/m4a', 'audio/x-m4a', 'audio/mp3']);
+  assert.equal((checkAudio('audio/webm;codecs=opus', Buffer.from([0x1a, 0x45, 0xdf, 0xa3, 0, 0]), ALL_MEDIA) as any).ext, 'webm');
+  assert.equal((checkAudio('audio/mp4', Buffer.from([0, 0, 0, 0x1c, 0x66, 0x74, 0x79, 0x70]), ALL_MEDIA) as any).ext, 'm4a');
+  assert.equal((checkAudio('audio/m4a', Buffer.from([0, 0, 0, 0x1c, 0x66, 0x74, 0x79, 0x70]), ALL_MEDIA) as any).ext, 'm4a');
+  assert.equal((checkAudio('audio/mp3', Buffer.from('ID3\x03\x00'), ALL_MEDIA) as any).ext, 'mp3');
   void ORG_A;
 });

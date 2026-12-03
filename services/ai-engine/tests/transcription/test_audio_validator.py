@@ -245,3 +245,34 @@ class TestAudioValidatorDuration:
             # Must not raise: the duration check is silently skipped.
             validator.validate(str(wav))
 
+    def test_corrupted_webm_container_raises_corrupted_audio_error(
+        self, tmp_path: Path
+    ) -> None:
+        """A .webm file with invalid container bytes must fail validation."""
+        validator = AudioValidator(TranscriptionConfig(max_duration_seconds=30.0))
+        bad_webm = tmp_path / "corrupt.webm"
+        bad_webm.write_bytes(b"\x1a\x45\xdf\xa3" + b"\x00" * 64)
+        with pytest.raises(CorruptedAudioError):
+            validator.validate(str(bad_webm))
+
+    def test_pyav_duration_fallback_rejects_oversized_container(
+        self, tmp_path: Path
+    ) -> None:
+        """When soundfile.info fails on a container, PyAV duration fallback enforces max_duration_seconds."""
+        from types import SimpleNamespace
+        validator = AudioValidator(TranscriptionConfig(max_duration_seconds=30.0))
+        webm = tmp_path / "long.webm"
+        webm.write_bytes(b"\x1a\x45\xdf\xa3" + b"\x00" * 64)
+
+        class _FakeContainer:
+            duration = 35_000_000  # 35s in AV_TIME_BASE (1_000_000)
+            streams = [SimpleNamespace(type="audio", duration=None, time_base=None)]
+            def __enter__(self): return self
+            def __exit__(self, *a): return False
+
+        with patch("soundfile.info", side_effect=RuntimeError("unsupported")), \
+             patch("av.open", return_value=_FakeContainer()), \
+             patch("av.time_base", 1_000_000, create=True):
+            with pytest.raises(AudioTooLongError):
+                validator.validate(str(webm))
+

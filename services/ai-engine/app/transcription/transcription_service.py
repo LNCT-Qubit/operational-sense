@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import datetime
 import logging
+import re
 import uuid
 from typing import Optional
 
@@ -44,11 +45,54 @@ from app.transcription.whisper_provider import WhisperProvider
 logger = logging.getLogger(__name__)
 
 
+_UNAMBIGUOUS_HINGLISH_FIXES: tuple[tuple[re.Pattern[str], str], ...] = (
+    (re.compile(r"\bcoupleing\b", re.IGNORECASE), "coupling"),
+    (re.compile(r"\bkapling\b", re.IGNORECASE), "coupling"),
+)
+
+
+def _normalize_hinglish_transcript(text: str) -> str:
+    """Apply strictly non-fabricating cleanup for unambiguous Hinglish spelling artifacts."""
+    cleaned = " ".join(text.split())
+
+    def _preserve_case(replacement: str):
+        def _sub(match: re.Match[str]) -> str:
+            tok = match.group(0)
+            if tok.isupper():
+                return replacement.upper()
+            if tok[:1].isupper():
+                return replacement.capitalize()
+            return replacement
+        return _sub
+
+    for pattern, replacement in _UNAMBIGUOUS_HINGLISH_FIXES:
+        cleaned = pattern.sub(_preserve_case(replacement), cleaned)
+    return cleaned
 def _as_float(value: object) -> Optional[float]:
     """Return *value* as ``float`` if it is a real number, else ``None``."""
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
     return float(value)
+
+
+def _build_confidence_summary(segments: list[TranscriptionSegment]) -> Optional[dict]:
+    """Summarize Whisper segment log-probability signals without claiming accuracy."""
+    logprobs = [s.avg_logprob for s in segments if s.avg_logprob is not None]
+    no_speech = [s.no_speech_prob for s in segments if s.no_speech_prob is not None]
+    if not logprobs and not no_speech:
+        return None
+    mean_logprob = (sum(logprobs) / len(logprobs)) if logprobs else None
+    mean_no_speech = (sum(no_speech) / len(no_speech)) if no_speech else None
+    tier: Optional[str] = None
+    if mean_logprob is not None:
+        tier = "high" if mean_logprob > -0.5 else ("medium" if mean_logprob > -1.0 else "low")
+    return {
+        "mean_avg_logprob": round(mean_logprob, 4) if mean_logprob is not None else None,
+        "mean_no_speech_prob": round(mean_no_speech, 4) if mean_no_speech is not None else None,
+        "tier": tier,
+        "is_calibrated_accuracy": False,
+        "note": "Derived from Whisper segment avg_logprob; indicates model confidence, not transcription accuracy.",
+    }
 
 
 class TranscriptionService:
@@ -124,6 +168,7 @@ class TranscriptionService:
                 error_message=error_message,
                 model_name=self._config.model_name,
                 created_at=created_at,
+                profile=self._config.profile,
             )
 
         # ----- 1. Validate audio ----------------------------------------
@@ -290,14 +335,22 @@ class TranscriptionService:
         # Join segment texts; strip outer whitespace only.
         transcript_parts = [seg.text for seg in segments if seg.text.strip()]
         full_transcript = " ".join(transcript_parts).strip() if transcript_parts else ""
+        if full_transcript and self._config.profile == "hinglish":
+            full_transcript = _normalize_hinglish_transcript(full_transcript)
 
         is_empty = not segments or not full_transcript
         status = TranscriptionStatus.EMPTY if is_empty else TranscriptionStatus.COMPLETED
 
         detected_language: Optional[str] = getattr(info, "language", None)
-        language_probability: Optional[float] = getattr(
-            info, "language_probability", None
+        if not isinstance(detected_language, str):
+            detected_language = None
+        language_probability: Optional[float] = _as_float(
+            getattr(info, "language_probability", None)
         )
+        audio_duration_seconds: Optional[float] = _as_float(
+            getattr(info, "duration", None)
+        )
+        confidence_summary = _build_confidence_summary(segments)
 
         if status == TranscriptionStatus.COMPLETED:
             logger.info(
@@ -328,6 +381,9 @@ class TranscriptionService:
             error_message=None,
             model_name=self._config.model_name,
             created_at=created_at,
+            profile=self._config.profile,
+            audio_duration_seconds=audio_duration_seconds,
+            confidence_summary=confidence_summary,
         )
 
 

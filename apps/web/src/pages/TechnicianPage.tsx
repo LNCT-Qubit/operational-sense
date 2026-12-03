@@ -13,7 +13,7 @@ import {
   type ServerCaseItem,
   type ServerDraftDetail,
 } from '../api/drafts';
-import { formatDuration, useAudioRecorder } from '../features/useAudioRecorder';
+import { extensionFromAudioMime, formatDuration, resolveAudioFileMimeType, useAudioRecorder } from '../features/useAudioRecorder';
 import {
   DraftStorageError,
   deleteDraft,
@@ -320,8 +320,20 @@ function CapturePage({
 
     const draftId = crypto.randomUUID();
     const recordedAt = new Date().toISOString();
-    const audio = recorder.audioBlob ?? undefined;
-    const audioMimeType = audio ? audio.type || recorder.mimeType || undefined : undefined;
+    let audio: Blob | undefined = recorder.audioBlob ?? undefined;
+    let audioMimeType = audio ? audio.type || recorder.mimeType || undefined : undefined;
+    let remainingFiles = files;
+
+    if (!audio && mode === 'voice') {
+      const audioIndex = files.findIndex((f) => resolveAudioFileMimeType(f) !== null);
+      if (audioIndex >= 0) {
+        const picked = files[audioIndex];
+        const resolved = resolveAudioFileMimeType(picked)!;
+        audio = picked.type === resolved ? picked : new Blob([picked], { type: resolved });
+        audioMimeType = resolved;
+        remainingFiles = files.filter((_, i) => i !== audioIndex);
+      }
+    }
     const currentUser = getCurrentUser();
 
     try {
@@ -338,7 +350,7 @@ function CapturePage({
         audioMimeType,
         audioSizeBytes: audio?.size,
         userId: currentUser?.id,
-        attachments: files.map((file) => ({
+        attachments: remainingFiles.map((file) => ({
           name: file.name,
           type: file.type,
           size: file.size,
@@ -625,21 +637,36 @@ function CapturePage({
                     </button>
                   )}
                   {!recording && !paused && !requesting && !preview && (
-                    <button
-                      type="button"
-                      className="button-primary"
-                      onClick={() => void recorder.startRecording()}
-                    >
-                      <Icon name="mic" />
-                      {recorder.status === 'error' ? 'Try again' : 'Start recording'}
-                    </button>
+                    <>
+                      <button
+                        type="button"
+                        className="button-primary"
+                        onClick={() => void recorder.startRecording()}
+                      >
+                        <Icon name="mic" />
+                        {recorder.status === 'error' ? 'Try again' : 'Start recording'}
+                      </button>
+                      <label className="button-light" style={{ cursor: 'pointer' }}>
+                        <Icon name="file" /> Upload audio
+                        <input
+                          type="file"
+                          accept=".wav,.mp3,.webm,.m4a,.mp4,.ogg,.flac,audio/*"
+                          style={{ display: 'none' }}
+                          onChange={(e) => {
+                            const picked = e.target.files?.[0];
+                            if (picked) recorder.loadAudioFile(picked);
+                            e.target.value = '';
+                          }}
+                        />
+                      </label>
+                    </>
                   )}
                 </div>
                 {recorder.errorMessage && <p className="error-message">{recorder.errorMessage}</p>}
                 {preview && recorder.audioUrl && (
                   <div className="audio-preview">
                     <audio controls src={recorder.audioUrl} />
-                    <a href={recorder.audioUrl} download="workshop-note-audio.webm">
+                    <a href={recorder.audioUrl} download={`workshop-note-audio.${extensionFromAudioMime(recorder.mimeType)}`}>
                       <Icon name="download" /> Download audio
                     </a>
                   </div>

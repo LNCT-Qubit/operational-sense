@@ -183,6 +183,9 @@ class TranscriptionResult:
     error_message: Optional[str]
     model_name: str
     created_at: str  # ISO 8601 UTC
+    profile: Optional[str] = None
+    audio_duration_seconds: Optional[float] = None
+    confidence_summary: Optional[dict] = None
 
     def to_dict(self) -> dict:
         """Return a JSON-serialisable dictionary representation.

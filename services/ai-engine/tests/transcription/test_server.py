@@ -94,7 +94,12 @@ class ServerTests(unittest.TestCase):
             target = Path(outside) / "secret.wav"
             target.write_bytes(b"RIFF")
             link = self.root / "link.wav"
-            link.symlink_to(target)
+            try:
+                link.symlink_to(target)
+            except OSError as exc:
+                if getattr(exc, "winerror", None) == 1314:
+                    self.skipTest("Creating symlinks on Windows requires elevated privilege")
+                raise
             status, _ = self.post(self.start(), {"audio_path": str(link)})
         self.assertEqual(status, 403)
         self.assertEqual(self.calls, [])
@@ -143,6 +148,42 @@ class ServerTests(unittest.TestCase):
         with self.assertRaises(urllib.error.HTTPError) as cm:
             urllib.request.urlopen(url + "/nope", timeout=10)
         self.assertEqual(cm.exception.code, 404)
+
+    def test_info_reports_configured_model_without_secrets(self):
+        from app.transcription.config import TranscriptionConfig
+        cfg = TranscriptionConfig.hinglish("fast")
+        url = self.start(internal_token="super-secret-token", config=cfg)
+        with urllib.request.urlopen(url + "/info", timeout=10) as r:
+            body = json.loads(r.read())
+        self.assertEqual(body["profile"], "hinglish")
+        self.assertEqual(body["model_name"], "MSpider3/whisper-hindi2hinglish-swift-ct2")
+        self.assertEqual(body["language"], "en")
+        self.assertTrue(body["auth_required"])
+        self.assertTrue(body["audio_root_configured"])
+        self.assertNotIn("super-secret-token", json.dumps(body))
+        self.assertNotIn(str(self.root), json.dumps(body))
+
+    def test_401_closes_connection_cleanly_for_subsequent_requests(self):
+        import http.client
+        from urllib.parse import urlparse
+
+        url = self.start(internal_token="s3cret")
+        parsed = urlparse(url)
+        conn = http.client.HTTPConnection(parsed.hostname, parsed.port, timeout=10)
+        try:
+            body = json.dumps({"audio_path": self.audio()}).encode()
+            conn.request("POST", "/transcribe", body=body, headers={"Content-Type": "application/json"})
+            r1 = conn.getresponse()
+            r1.read()
+            self.assertEqual(r1.status, 401)
+            self.assertEqual(r1.getheader("Connection"), "close")
+
+            conn.request("POST", "/transcribe", body=body, headers={"Content-Type": "application/json", "X-Internal-Token": "s3cret"})
+            r2 = conn.getresponse()
+            r2.read()
+            self.assertEqual(r2.status, 200)
+        finally:
+            conn.close()
 
 
 if __name__ == "__main__":

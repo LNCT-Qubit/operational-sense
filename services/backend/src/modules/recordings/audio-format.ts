@@ -20,7 +20,7 @@ export const KNOWN_FORMATS: Readonly<Record<string, Format>> = {
   'audio/flac': FLAC, 'audio/x-flac': FLAC,
   'audio/ogg': OGG,
   'audio/webm': WEBM,
-  'audio/mp4': M4A, 'audio/x-m4a': M4A,
+  'audio/mp4': M4A, 'audio/m4a': M4A, 'audio/x-m4a': M4A,
 };
 
 /** "audio/webm;codecs=opus" -> "audio/webm" */

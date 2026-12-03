@@ -210,6 +210,12 @@ class TranscriptionConfig:
             beam_size=5,
             temperature=0.0,
             vad_filter=True,
+            vad_parameters={
+                "onset": 0.35,
+                "offset": 0.25,
+                "min_silence_duration_ms": 500,
+                "speech_pad_ms": 400,
+            },
             profile="hinglish",
         )
         params.update(overrides)
@@ -300,6 +306,8 @@ class TranscriptionConfig:
             temperature = base.get("temperature")
 
         vad_min_silence_ms = int(env.get("TRANSCRIPTION_VAD_MIN_SILENCE_MS", "500"))
+        vad_parameters = dict(base.get("vad_parameters") or {})
+        vad_parameters["min_silence_duration_ms"] = vad_min_silence_ms
 
         return cls(
             model_name=env.get("TRANSCRIPTION_MODEL_NAME", "").strip()
@@ -315,7 +323,7 @@ class TranscriptionConfig:
             beam_size=int(env.get("TRANSCRIPTION_BEAM_SIZE", "5")),
             language=_opt_str("TRANSCRIPTION_LANGUAGE", base.get("language")),
             vad_filter=_bool(env.get("TRANSCRIPTION_VAD_FILTER", "true")),
-            vad_parameters={"min_silence_duration_ms": vad_min_silence_ms},
+            vad_parameters=vad_parameters,
             model_dir=_opt_str("TRANSCRIPTION_MODEL_DIR", None),
             local_files_only=_bool(env.get("TRANSCRIPTION_LOCAL_FILES_ONLY", "false")),
             initial_prompt=_opt_str("TRANSCRIPTION_INITIAL_PROMPT", None),

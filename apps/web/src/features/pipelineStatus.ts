@@ -24,6 +24,15 @@ export interface PipelineSnapshot {
   failure: { code: string; message: string; retryable: boolean } | null;
   transcript: string | null;
   language: string | null;
+  modelName?: string | null;
+  processingDurationSeconds?: number | null;
+  confidence?: {
+    mean_avg_logprob: number | null;
+    mean_no_speech_prob: number | null;
+    tier: 'high' | 'medium' | 'low' | null;
+    is_calibrated_accuracy: false;
+    note: string;
+  } | null;
   /** Null until the extraction draft exists. */
   extraction: { fields: PipelineField[]; missing: string[] } | null;
 }
@@ -100,7 +109,7 @@ export function buildPipelineSnapshotFromRecording(state: ServerRecordingState):
   const r = state.recording;
   const t = state.transcription;
   const d = state.draft;
-  return buildPipelineSnapshot({
+  const base = buildPipelineSnapshot({
     recording: {
       id: r.id,
       processing_status: r.status,
@@ -118,6 +127,13 @@ export function buildPipelineSnapshotFromRecording(state: ServerRecordingState):
       ? { id: d.id, status: d.status, missing_fields: d.missing_fields, extraction: d.extraction ?? {} }
       : null,
   });
+  if (!base) return null;
+  return {
+    ...base,
+    ...(t?.model_name ? { modelName: t.model_name } : {}),
+    ...(typeof t?.processing_duration_seconds === 'number' ? { processingDurationSeconds: t.processing_duration_seconds } : {}),
+    ...(t?.confidence ? { confidence: t.confidence } : {}),
+  };
 }
 
 /** One row of the capture-progress list. 'waiting' = not started yet, nothing is pretended to be running. */

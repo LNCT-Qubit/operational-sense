@@ -19,7 +19,10 @@ export interface AudioStorage {
 
 /** Local-disk storage. File names are built only from validated UUIDs and a server-chosen extension. */
 export class LocalAudioStorage implements AudioStorage {
-  constructor(private readonly root: string) {}
+  private readonly root: string;
+  constructor(root: string) {
+    this.root = path.resolve(root);
+  }
 
   async save(organizationId: string, recordingId: string, ext: string, data: Buffer): Promise<string> {
     if (!isUuid(organizationId) || !isUuid(recordingId) || !/^[a-z0-9]{2,5}$/.test(ext)) {
