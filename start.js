@@ -118,6 +118,7 @@ async function main() {
   console.log('\nStarting Operational Sense services...');
   console.log('  - AI Engine : http://127.0.0.1:8000/health');
   console.log('  - Backend   : http://127.0.0.1:3000/health');
+  console.log('  - DB Viewer : http://127.0.0.1:4000');
   console.log('  - Frontend  : http://localhost:5173');
   console.log('Press Ctrl+C to stop all services.\n');
 
@@ -125,6 +126,7 @@ async function main() {
   const children = [
     spawn(pythonExe, ['-m', 'app.transcription.server'], { cwd: aiDir, env, stdio: 'inherit' }),
     spawn('npm', ['run', 'dev'], { cwd: backendDir, env, stdio: 'inherit', shell: true }),
+    spawn('node', ['scripts/db-viewer.js'], { cwd: backendDir, env, stdio: 'inherit' }),
   ];
 
   // Wait for backend (port 3000) before starting Vite so open browser tabs don't hit ECONNREFUSED
