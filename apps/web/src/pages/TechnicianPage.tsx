@@ -801,19 +801,19 @@ function CapturePage({
 
             <div className="review-fields">
               <Field
-                label="Asset context"
+                label="Equipment"
                 value={form.equipment}
                 onChange={(value) => update('equipment', value)}
                 placeholder="Enter equipment"
               />
               <Field
-                label="Equipment class"
+                label="Subsystem"
                 value={form.subsystem}
                 onChange={(value) => update('subsystem', value)}
                 placeholder="Enter subsystem"
               />
               <Field
-                label="Subsystem"
+                label="Symptom"
                 value={form.symptom}
                 onChange={(value) => update('symptom', value)}
                 placeholder="Describe the symptom"
@@ -940,12 +940,7 @@ function CapturePage({
                 <button
                   type="button"
                   className="button-light"
-                  onClick={() => {
-                    setStage('capture');
-                    setReferenceId('');
-                    setMessage('');
-                    setConfirmed(false);
-                  }}
+                  onClick={() => window.location.assign('/technician')}
                 >
                   <Icon name="arrow-left" /> Back to Dashboard
                 </button>
