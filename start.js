@@ -72,11 +72,11 @@ function checkPort(host, port) {
 
 function initDatabaseIfNeeded(db) {
   if (spawnSync('psql', ['--version'], { stdio: 'ignore' }).status !== 0) return;
-  const list = spawnSync('psql', ['-h', db.host, '-p', String(db.port), '-U', 'postgres', '-lqt'], { encoding: 'utf8' });
+  const list = spawnSync('psql', ['-w', '-h', db.host, '-p', String(db.port), '-U', 'postgres', '-lqt'], { encoding: 'utf8' });
   if (list.status !== 0 || (list.stdout || '').split('\n').some((l) => l.trim().startsWith('opsense'))) return;
 
   console.log('[SETUP] Creating and initializing opsense database...');
-  const psql = (args, input) => spawnSync('psql', ['-v', 'ON_ERROR_STOP=1', '-h', db.host, '-p', String(db.port), '-U', 'postgres', ...args], { input, stdio: input ? ['pipe', 'inherit', 'inherit'] : 'inherit' });
+  const psql = (args, input) => spawnSync('psql', ['-w', '-v', 'ON_ERROR_STOP=1', '-h', db.host, '-p', String(db.port), '-U', 'postgres', ...args], { input, stdio: input ? ['pipe', 'inherit', 'inherit'] : 'inherit' });
   psql(['-c', 'CREATE DATABASE opsense;']);
   const migDir = path.join(root, 'database', 'migrations');
   for (const f of fs.readdirSync(migDir).filter((f) => f.endsWith('.sql')).sort()) {
@@ -91,15 +91,28 @@ function initDatabaseIfNeeded(db) {
   }
 }
 
+async function ensurePostgres(db) {
+  if (await checkPort(db.host, db.port)) return true;
+
+  console.log(`[SETUP] PostgreSQL not reachable at ${db.host}:${db.port}. Starting Docker opsense-db...`);
+  if (spawnSync('docker', ['start', 'opsense-db'], { stdio: 'inherit' }).status !== 0) {
+    spawnSync('docker', ['compose', '-f', path.join(root, 'database', 'docker-compose.yml'), 'up', '-d'], { stdio: 'inherit' });
+  }
+  for (let i = 0; i < 10; i++) {
+    await new Promise((r) => setTimeout(r, 1000));
+    if (await checkPort(db.host, db.port)) return true;
+  }
+  return false;
+}
+
 async function main() {
   const db = parseDbConfig();
-  if (await checkPort(db.host, db.port)) {
+  if (await ensurePostgres(db)) {
     console.log(`[OK] PostgreSQL is reachable at ${db.host}:${db.port}`);
     initDatabaseIfNeeded(db);
   } else {
     console.warn(`[WARN] PostgreSQL is NOT reachable at ${db.host}:${db.port}.`);
-    console.warn('       Windows: Start-Service postgresql*');
-    console.warn('       macOS:   brew services start postgresql@16');
+    console.warn('       Start Docker Desktop (opsense-db) or local PostgreSQL before using API routes.');
   }
 
   console.log('\nStarting Operational Sense services...');
@@ -112,8 +125,14 @@ async function main() {
   const children = [
     spawn(pythonExe, ['-m', 'app.transcription.server'], { cwd: aiDir, env, stdio: 'inherit' }),
     spawn('npm', ['run', 'dev'], { cwd: backendDir, env, stdio: 'inherit', shell: true }),
-    spawn('npm', ['run', 'dev'], { cwd: webDir, env, stdio: 'inherit', shell: true }),
   ];
+
+  // Wait for backend (port 3000) before starting Vite so open browser tabs don't hit ECONNREFUSED
+  for (let i = 0; i < 30; i++) {
+    if (await checkPort('127.0.0.1', 3000)) break;
+    await new Promise((r) => setTimeout(r, 500));
+  }
+  children.push(spawn('npm', ['run', 'dev'], { cwd: webDir, env, stdio: 'inherit', shell: true }));
 
   const shutdown = () => {
     console.log('\nStopping all Operational Sense services...');
