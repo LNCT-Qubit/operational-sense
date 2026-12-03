@@ -46,8 +46,13 @@ HINGLISH_MODELS: dict[str, str] = {
     "accurate": "Hub84/faster-whisper-hinglish-prime",
     "fast": "MSpider3/whisper-hindi2hinglish-swift-ct2",
 }
-HINGLISH_DEFAULT_QUALITY = "accurate"
+HINGLISH_DEFAULT_QUALITY = "fast"
 SUPPORTED_PROFILES: tuple[str, ...] = ("default", "hinglish")
+_DEFAULT_HINGLISH_PROMPT = (
+    "External fins, discharge temperature, oil cooler outlet, oil sludge, "
+    "centrifugal pump, induction motor, screw compressor, bearing housing, "
+    "coupling misalignment, vibration, overheating."
+)
 
 # Hugging Face repo id ("owner/name").
 _HF_REPO_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*/[A-Za-z0-9][A-Za-z0-9._-]*$")
@@ -207,8 +212,9 @@ class TranscriptionConfig:
         params: dict = dict(
             model_name=HINGLISH_MODELS[quality],
             language="en",
-            beam_size=5,
+            beam_size=2,
             temperature=0.0,
+            initial_prompt=_DEFAULT_HINGLISH_PROMPT,
             vad_filter=True,
             vad_parameters={
                 "onset": 0.35,
@@ -275,7 +281,7 @@ class TranscriptionConfig:
         def _bool(val: str) -> bool:
             return val.strip().lower() in ("1", "true", "yes", "on")
 
-        profile = env.get("TRANSCRIPTION_PROFILE", "default").strip().lower() or "default"
+        profile = env.get("TRANSCRIPTION_PROFILE", "hinglish").strip().lower() or "hinglish"
         if profile not in SUPPORTED_PROFILES:
             raise ValueError(
                 f"Unsupported profile '{profile}'. "
@@ -320,13 +326,13 @@ class TranscriptionConfig:
             max_file_size_bytes=int(
                 env.get("TRANSCRIPTION_MAX_FILE_SIZE_BYTES", str(15 * 1024 * 1024))
             ),
-            beam_size=int(env.get("TRANSCRIPTION_BEAM_SIZE", "5")),
+            beam_size=int(env.get("TRANSCRIPTION_BEAM_SIZE", str(base.get("beam_size", 5)))),
             language=_opt_str("TRANSCRIPTION_LANGUAGE", base.get("language")),
             vad_filter=_bool(env.get("TRANSCRIPTION_VAD_FILTER", "true")),
             vad_parameters=vad_parameters,
             model_dir=_opt_str("TRANSCRIPTION_MODEL_DIR", None),
             local_files_only=_bool(env.get("TRANSCRIPTION_LOCAL_FILES_ONLY", "false")),
-            initial_prompt=_opt_str("TRANSCRIPTION_INITIAL_PROMPT", None),
+            initial_prompt=_opt_str("TRANSCRIPTION_INITIAL_PROMPT", base.get("initial_prompt")),
             temperature=temperature,
             profile=profile,
         )

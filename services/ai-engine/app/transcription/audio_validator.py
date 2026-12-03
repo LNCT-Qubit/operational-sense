@@ -308,13 +308,22 @@ class AudioValidator:
 
         if ext == ".mp3":
             # MP3 has multiple valid magic patterns; use a dedicated helper.
-            if not _check_mp3_magic(header):
-                logger.warning("MP3 magic mismatch: %s", path.name)
-                raise CorruptedAudioError(
-                    path=str(path),
-                    detail="File header does not match MP3 format.",
-                )
-            return
+            # If the header at offset 0 doesn't match (e.g., leading padding or container mismatch),
+            # fall back to PyAV probe before rejecting.
+            if _check_mp3_magic(header):
+                return
+            try:
+                import av  # type: ignore[import]
+                with av.open(str(path)) as container:
+                    if any(s.type == "audio" for s in container.streams):
+                        return
+            except Exception:  # noqa: BLE001
+                pass
+            logger.warning("MP3 magic mismatch: %s", path.name)
+            raise CorruptedAudioError(
+                path=str(path),
+                detail="File header does not match MP3 format.",
+            )
 
         # For other formats: ALL (offset, signature) pairs must match.
         for offset, expected in signatures:

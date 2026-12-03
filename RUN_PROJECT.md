@@ -218,3 +218,20 @@ After editing any `.env`, **restart** that service (`Ctrl+C`, then start again).
 - **Never commit `.env` files or API keys** to Git.
 - Do not use `postgres` as the backend database user.
 - Ask in the team channel with the **exact error text** if you are stuck.
+
+---
+
+## 10. Sprint 2 Demo Runbook
+
+Use this quick checklist to demonstrate the full **offline voice recording → reconnect sync → Whisper transcription → LLM structured JSON extraction** flow:
+
+1. **Start all 4 services:**
+   - **Database:** `cd database && docker compose up -d` (verify `opsense-db` is healthy on port `5432`).
+   - **AI Engine (Whisper):** `cd services/ai-engine && python -m app.transcription.server` (verify `GET http://127.0.0.1:8000/health` returns `{"status":"ok"}`).
+   - **Backend API:** `cd services/backend && npm run dev` (verify `GET http://localhost:3000/health/ready` returns `{"status":"ready"}`).
+   - **Web App:** `cd apps/web && npm run dev` (open `http://localhost:5173`).
+2. **Sign Up & Sign In:** Create or sign in as a `TECHNICIAN` on `/` (account joins `Demo Org`).
+3. **Simulate Offline Capture:** Open browser DevTools → Network → set throttling to **Offline**. Record or upload a 10–20s audio note on `/technician` and click **Confirm and continue**. Verify the draft saves locally in IndexedDB with status **Pending** and header shows **Sync paused (offline)**.
+4. **Reconnect & Auto-Sync:** Switch DevTools Network back to **No throttling**. Verify `syncManager` automatically uploads the audio to `POST /api/v1/recordings` and syncs the draft to `POST /api/v1/drafts`.
+5. **Verify Transcription & Structured Extraction:** Watch the live pipeline progress (`RECEIVED` → `TRANSCRIBING` → `TRANSCRIBED` → `EXTRACTING` → `EXTRACTED`) and confirm the Whisper transcript and AJV-validated JSON fields (`equipment`, `symptom`, `operating_condition`, `observation`) appear on the Drafts page.
+6. **Supervisor Promotion:** Sign in as `SUPERVISOR` on `/supervisor/queue`, open the synced draft, and approve it to promote a `VERIFIED` record into `operational_case`.
