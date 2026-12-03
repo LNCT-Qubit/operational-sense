@@ -1,5 +1,8 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router';
+import { ApiRequestError, loginRequest, signupRequest, workspacePathForRole } from '../api/auth';
+import { clearSession, setSession } from '../api/session';
+import { syncPendingDrafts } from '../services/syncManager';
 
 export type UserRole = 'supervisor' | 'technician';
 export type AuthMode = 'login' | 'signup';
@@ -19,27 +22,70 @@ export const LandingPage: React.FC<LandingPageProps> = ({
   const [name, setName] = useState<string>('');
   const [email, setEmail] = useState<string>('');
   const [password, setPassword] = useState<string>('');
+  const [showPassword, setShowPassword] = useState<boolean>(false);
   const [selectedRole, setSelectedRole] = useState<UserRole>('supervisor');
   const [isLoading, setIsLoading] = useState<boolean>(false);
+  const [formMessage, setFormMessage] = useState<{ kind: 'error' | 'success'; text: string } | null>(null);
 
   const navigate = useNavigate();
 
+  const handleSignup = async () => {
+    setFormMessage(null);
+    setIsLoading(true);
+    try {
+      await signupRequest({ name: name.trim(), email: email.trim(), password, role: selectedRole });
+      // Account created. Login/session handling is a separate task, so send the user to the sign-in form.
+      setPassword('');
+      setName('');
+      setAuthMode('login');
+      setFormMessage({ kind: 'success', text: 'Account created successfully. Please sign in.' });
+    } catch (err) {
+      const issues = err instanceof ApiRequestError ? err.fieldIssues : [];
+      const text = issues.length > 0 ? issues.join(' ') : err instanceof Error ? err.message : 'Sign-up failed. Please try again.';
+      setFormMessage({ kind: 'error', text });
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const handleLogin = async () => {
+    setFormMessage(null);
+    setIsLoading(true);
+    try {
+      // Only email + password are sent. The backend looks the account up and decides the role.
+      const result = await loginRequest(email, password);
+      const target = workspacePathForRole(result.user.role);
+      if (!target) {
+        clearSession();
+        setFormMessage({ kind: 'error', text: 'Your account does not have a workspace in this app yet.' });
+        return;
+      }
+      setSession(result);      
+      if (result.user.role === 'TECHNICIAN') {
+  void syncPendingDrafts();
+}    // token is kept in memory only (see api/session.ts)
+      setPassword('');
+      if (onAuthSuccess) {
+        onAuthSuccess(result.user.email, result.user.role === 'SUPERVISOR' ? 'supervisor' : 'technician', 'login');
+      }
+      navigate(target);            // workspace comes from the role stored in the database, never from the screen
+    } catch (err) {
+      const issues = err instanceof ApiRequestError ? err.fieldIssues : [];
+      const text = issues.length > 0 ? issues.join(' ') : err instanceof Error ? err.message : 'Sign-in failed. Please try again.';
+      setFormMessage({ kind: 'error', text });
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
   const handleAuthSubmit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    setIsLoading(true);
-
-    setTimeout(() => {
-      setIsLoading(false);
-      if (onAuthSuccess) {
-        onAuthSuccess(email, selectedRole, authMode);
-      }
-
-      if (selectedRole === 'supervisor') {
-        navigate('/supervisor');
-      } else {
-        navigate('/technician');
-      }
-    }, 350);
+    if (isLoading) return; // ignore repeated submissions while a request is running
+    if (authMode === 'signup') {
+      void handleSignup();
+      return;
+    }
+    void handleLogin();
   };
 
   const bgImageUrl =
@@ -220,6 +266,9 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             </p>
           </div>
 
+          {/* Role picker is for SIGN UP only. At login the role comes from the database, never from this screen. */}
+          {authMode === 'signup' && (
+            <>
           {/* ========================================================= */}
           {/* ROLE SELECTOR (Supervisor vs Technician)                  */}
           {/* ========================================================= */}
@@ -275,6 +324,8 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               </button>
             </div>
           </div>
+            </>
+          )}
 
           {/* FORM */}
           <form onSubmit={handleAuthSubmit} className="mt-4 space-y-3.5">
@@ -307,17 +358,49 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             </div>
 
             {/* Password Input */}
-            <div>
-              <label className="block text-xs font-semibold text-[#64747C] mb-1">Password</label>
-              <input
-                type="password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder={authMode === 'signup' ? 'Create a secure password' : 'Enter your password'}
-                className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-[#D5E0E5] bg-white text-[#132535] outline-none transition focus:border-[#08677A] focus:ring-2 focus:ring-[#08677A]/20"
-                required
-              />
-            </div>
+            {/* Password Input */}
+<div>
+  <label className="block text-xs font-semibold text-[#64747C] mb-1">Password</label>
+
+  <div className="relative">
+    <input
+      type={showPassword ? 'text' : 'password'}
+      value={password}
+      onChange={(e) => setPassword(e.target.value)}
+      placeholder={authMode === 'signup' ? 'Create a secure password' : 'Enter your password'}
+      className="w-full px-3.5 py-2.5 pr-11 text-sm rounded-xl border border-[#D5E0E5] bg-white text-[#132535] outline-none transition focus:border-[#08677A] focus:ring-2 focus:ring-[#08677A]/20"
+      required
+    />
+
+    <button
+      type="button"
+      onClick={() => setShowPassword((current) => !current)}
+      className="absolute right-3 top-1/2 -translate-y-1/2 text-[#64747C] hover:text-[#08677A]"
+      aria-label={showPassword ? 'Hide password' : 'Show password'}
+    >
+      {showPassword ? (
+        <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M3 3l18 18M10.6 10.6a2 2 0 002.8 2.8M9.9 5.2A10.9 10.9 0 0112 5c5 0 9.3 3.1 11 7-0.7 1.7-1.9 3.1-3.4 4.3M6.2 6.2C4.4 7.3 3.1 9 2 12c1.7 3.9 6 7 10 7 1.2 0 2.3-.2 3.3-.6" />
+        </svg>
+      ) : (
+        <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z" />
+          <circle cx="12" cy="12" r="3" strokeWidth="2" />
+        </svg>
+      )}
+    </button>
+  </div>
+</div>
+
+            {/* Result of the last sign-up / sign-in attempt (renders only after one) */}
+            {formMessage && (
+              <p
+                role={formMessage.kind === 'error' ? 'alert' : 'status'}
+                className={`text-xs font-semibold ${formMessage.kind === 'error' ? 'text-red-600' : 'text-[#2E7D4F]'}`}
+              >
+                {formMessage.text}
+              </p>
+            )}
 
             {/* Submit Action Button */}
             <button
@@ -325,25 +408,36 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               disabled={isLoading}
               className="w-full text-white font-bold py-3 px-4 rounded-xl text-center text-sm transition-all duration-200 mt-5 shadow-md active:scale-[0.99] disabled:opacity-70 cursor-pointer flex items-center justify-center gap-2"
               style={{
-                backgroundColor: selectedRole === 'supervisor' ? '#08677A' : '#F47720',
+                backgroundColor: authMode === 'login' || selectedRole === 'supervisor' ? '#08677A' : '#F47720',
               }}
             >
               {isLoading ? (
-                <span>Authorizing…</span>
+                <span>{authMode === 'login' ? 'Signing in…' : 'Authorizing…'}</span>
               ) : (
                 <>
                   <span>
                     {authMode === 'signup'
                       ? `Sign Up as ${selectedRole === 'supervisor' ? 'Supervisor' : 'Technician'}`
-                      : `Enter ${selectedRole === 'supervisor' ? 'Supervisor Workspace' : 'Technician Portal'}`}
+                      : 'Sign In'}
                   </span>
                   <span>&rarr;</span>
                 </>
               )}
             </button>
 
-
-            
+            {/* Google Social Login */}
+            <button
+              type="button"
+              className="w-full border border-[#D5E0E5] bg-white hover:bg-[#E8F1F6] text-[#132535] font-semibold py-2.5 px-4 rounded-xl flex items-center justify-center gap-2.5 text-xs sm:text-sm transition duration-150 cursor-pointer shadow-xs"
+            >
+              <svg className="w-4 h-4" viewBox="0 0 24 24">
+                <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" />
+                <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" />
+                <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z" />
+                <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z" />
+              </svg>
+              <span>{authMode === 'signup' ? 'Sign up with Google SSO' : 'Continue with Google SSO'}</span>
+            </button>
 
             {/* New User / Sign Up Toggle Link */}
             <div className="pt-3 text-center text-xs sm:text-sm text-[#64747C]">
