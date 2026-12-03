@@ -25,6 +25,7 @@ export type TechnicianDraft = {
   action: string;
   parts: string;
   safety: string;
+  operatingCondition?: string;
   mode: string;
   duration: number;
   audio?: Blob;
@@ -120,6 +121,7 @@ interface StoredDraftRecord {
   action: string;
   parts: string;
   safety: string;
+  operatingCondition?: string;
   mode: string;
   duration: number;
   audioBuffer?: ArrayBuffer;
@@ -324,6 +326,7 @@ function hydrateRecord(record: StoredDraftRecord): HydratedTechnicianDraft {
     action: record.action ?? '',
     parts: record.parts ?? '',
     safety: record.safety ?? '',
+    ...(record.operatingCondition !== undefined ? { operatingCondition: record.operatingCondition } : {}),
     mode: record.mode ?? 'Text',
     duration,
     ...(audio ? { audio } : {}),
@@ -373,6 +376,7 @@ function toDraftSummary(record: StoredDraftRecord): DraftSummary {
     action: record.action ?? '',
     parts: record.parts ?? '',
     safety: record.safety ?? '',
+    ...(record.operatingCondition !== undefined ? { operatingCondition: record.operatingCondition } : {}),
     mode: record.mode ?? 'Text',
     duration,
     ...(audioMimeType ? { audioType: audioMimeType, audioMimeType } : {}),
@@ -727,6 +731,7 @@ export async function saveDraft(draft: SaveDraftInput): Promise<void> {
     action: draft.action ?? '',
     parts: draft.parts ?? '',
     safety: draft.safety ?? '',
+    ...(draft.operatingCondition !== undefined ? { operatingCondition: draft.operatingCondition } : {}),
     mode: draft.mode ?? 'Text',
     duration,
     ...(audioBuffer ? { audioBuffer } : {}),

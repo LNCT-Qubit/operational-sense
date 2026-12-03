@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { Icon } from './Icons';
 import { PipelineStatus } from './PipelineStatus';
 import { useCaptureProgress } from '../../features/useCaptureProgress';
@@ -20,9 +21,21 @@ function StepIcon({ step }: { step: CaptureStep }) {
  * Shown after an observation is saved. Every row is driven by real data (device sync record + backend recording
  * status); see useCaptureProgress. Reuses PipelineStatus for transcript, extracted fields, failures and retry.
  */
-export function CaptureProgress({ draftId, hasAudio }: { draftId: string; hasAudio: boolean }) {
+export function CaptureProgress({
+  draftId,
+  hasAudio,
+  onSettled,
+}: {
+  draftId: string;
+  hasAudio: boolean;
+  onSettled?: (settled: boolean) => void;
+}) {
   const progress = useCaptureProgress(draftId, hasAudio);
   const uploadFailed = progress.steps.some((s) => s.key === 'upload' && s.state === 'failed');
+
+  useEffect(() => {
+    onSettled?.(progress.settled);
+  }, [progress.settled, onSettled]);
 
   return (
     <div className="technician-processing-list" aria-live="polite">

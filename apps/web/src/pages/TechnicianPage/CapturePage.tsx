@@ -1,22 +1,36 @@
 import { useState } from 'react';
-import { getCurrentUser } from '../../api/session';
+import { getAccessToken, getCurrentUser } from '../../api/session';
+import { getServerRecordingState, upsertDraftRequest } from '../../api/drafts';
+import { EQUIPMENT_TAXONOMY } from '../../data/equipmentTaxonomy';
 import {
   extensionFromAudioMime,
   formatDuration,
   resolveAudioFileMimeType,
   useAudioRecorder,
 } from '../../features/useAudioRecorder';
-import { DraftStorageError } from '../../features/draftStore';
+import { DraftStorageError, getDraftById, saveDraft } from '../../features/draftStore';
+import { useNetworkStatus } from '../../hooks/useNetworkStatus';
+import { syncPendingDrafts } from '../../services/syncManager';
 import { Icon } from '../../component/technicainComponent/Icons';
 import { CaptureProgress } from '../../component/technicainComponent/CaptureProgress';
 import { Field, PageIntro, StorageAlertBanner } from './shared';
 import type { Draft } from './helpers';
 
-type CaptureStage = 'capture' | 'review' | 'processing' | 'success';
+type CaptureStage = 'capture' | 'pipeline' | 'review';
 
 const emptyDraft = (): Pick<
   Draft,
-  'observation' | 'equipment' | 'subsystem' | 'symptom' | 'cause' | 'action' | 'parts' | 'safety' | 'mode' | 'duration'
+  | 'observation'
+  | 'equipment'
+  | 'subsystem'
+  | 'symptom'
+  | 'cause'
+  | 'action'
+  | 'parts'
+  | 'safety'
+  | 'operatingCondition'
+  | 'mode'
+  | 'duration'
 > => ({
   observation: '',
   equipment: '',
@@ -26,6 +40,7 @@ const emptyDraft = (): Pick<
   action: '',
   parts: '',
   safety: '',
+  operatingCondition: '',
   mode: 'Text',
   duration: 0,
 });
@@ -41,17 +56,23 @@ export function CapturePage({
   storageError: string | null;
   onDismissStorageError: () => void;
 }) {
+  const online = useNetworkStatus();
   const recorder = useAudioRecorder();
   const [mode, setMode] = useState<'voice' | 'text'>('voice');
   const [form, setForm] = useState(emptyDraft);
+  const [equipmentClassId, setEquipmentClassId] = useState('');
   const [files, setFiles] = useState<File[]>([]);
   const [saving, setSaving] = useState(false);
+  const [loadingReview, setLoadingReview] = useState(false);
+  const [pipelineSettled, setPipelineSettled] = useState(false);
   const [message, setMessage] = useState('');
   const [confirmed, setConfirmed] = useState(false);
   const [stage, setStage] = useState<CaptureStage>('capture');
   const [referenceId, setReferenceId] = useState('');
+  const [transcript, setTranscript] = useState('');
   const [savedHasAudio, setSavedHasAudio] = useState(false);
 
+  const selectedClass = EQUIPMENT_TAXONOMY.find((c) => c.id === equipmentClassId);
   const recording = recorder.status === 'recording';
   const paused = recorder.status === 'paused';
   const requesting = recorder.status === 'requesting';
@@ -60,38 +81,49 @@ export function CapturePage({
   const update = (key: keyof typeof form, value: string) =>
     setForm((current) => ({ ...current, [key]: value }));
 
-  const resetToCapture = () => {
+  const resetAll = () => {
     setStage('capture');
+    setForm(emptyDraft());
+    setEquipmentClassId('');
+    setFiles([]);
     setReferenceId('');
+    setTranscript('');
+    setPipelineSettled(false);
     setMessage('');
     setConfirmed(false);
+    recorder.discardRecording();
   };
 
-  const save = async () => {
-    if (!form.observation.trim() && !form.symptom.trim() && !recorder.audioBlob && files.length === 0) {
-      setMessage('Add an observation, record audio, or attach media before saving.');
-      setStage('review');
-      return;
-    }
-
-    setSaving(true);
-    const draftId = crypto.randomUUID();
-    const recordedAt = new Date().toISOString();
+  const getSelectedAudio = () => {
     let audio: Blob | undefined = recorder.audioBlob ?? undefined;
     let audioMimeType = audio ? audio.type || recorder.mimeType || undefined : undefined;
     let remainingFiles = files;
 
     if (!audio && mode === 'voice') {
-      const audioIndex = files.findIndex((f) => resolveAudioFileMimeType(f) !== null);
-      if (audioIndex >= 0) {
-        const picked = files[audioIndex];
+      const idx = files.findIndex((f) => resolveAudioFileMimeType(f) !== null);
+      if (idx >= 0) {
+        const picked = files[idx];
         const resolved = resolveAudioFileMimeType(picked)!;
         audio = picked.type === resolved ? picked : new Blob([picked], { type: resolved });
         audioMimeType = resolved;
-        remainingFiles = files.filter((_, i) => i !== audioIndex);
+        remainingFiles = files.filter((_, i) => i !== idx);
       }
     }
-    const currentUser = getCurrentUser();
+    return { audio, audioMimeType, remainingFiles };
+  };
+
+  async function handleSaveAndProcess() {
+    const { audio, audioMimeType, remainingFiles } = getSelectedAudio();
+    if (!form.observation.trim() && !form.symptom.trim() && !audio && files.length === 0) {
+      setMessage('Add an observation, record audio, or attach media before saving.');
+      return;
+    }
+
+    onDismissStorageError();
+    setSaving(true);
+    setMessage('');
+    const draftId = crypto.randomUUID();
+    const recordedAt = new Date().toISOString();
 
     try {
       await onSave({
@@ -106,37 +138,101 @@ export function CapturePage({
         audioType: audioMimeType,
         audioMimeType,
         audioSizeBytes: audio?.size,
-        userId: currentUser?.id,
+        userId: getCurrentUser()?.id,
         attachments: remainingFiles.map((file) => ({ name: file.name, type: file.type, size: file.size, blob: file })),
         syncStatus: 'pending',
       });
 
-      setMessage('');
       setReferenceId(draftId);
       setSavedHasAudio(!!audio);
-      setForm(emptyDraft());
+      setPipelineSettled(!audio);
       setFiles([]);
       recorder.discardRecording();
-      setStage('success');
+      setStage('pipeline');
     } catch (error) {
-      setMessage(error instanceof DraftStorageError ? '' : 'Could not save this draft. Check available device storage and try again.');
-      setStage('review');
+      if (!(error instanceof DraftStorageError)) {
+        setMessage('Could not save this draft. Check available device storage and try again.');
+      }
     } finally {
       setSaving(false);
     }
-  };
+  }
 
-  const startProcessing = async () => {
-    if (!form.observation.trim() && !form.symptom.trim() && !recorder.audioBlob && files.length === 0) {
-      setMessage('Add an observation, record audio, or attach media before continuing.');
-      return;
+  async function openReview() {
+    setLoadingReview(true);
+    setMessage('');
+    try {
+      const localDraft = referenceId ? await getDraftById(referenceId) : null;
+      if (localDraft?.serverRecordingId && navigator.onLine && getAccessToken()) {
+        const state = await getServerRecordingState(localDraft.serverRecordingId);
+        const text = state.transcription?.transcript ?? '';
+        const ext = (state.draft?.extraction ?? {}) as Record<string, string | null | undefined>;
+        setTranscript(text);
+        setForm((cur) => ({
+          ...cur,
+          equipment: ext.equipment ?? cur.equipment,
+          symptom: ext.symptom ?? cur.symptom,
+          operatingCondition: ext.operating_condition ?? '',
+          observation: ext.observation ?? (cur.observation || text),
+        }));
+      }
+    } catch {
+      // Keep existing form values if server state could not be fetched
+    } finally {
+      setLoadingReview(false);
+      setStage('review');
     }
-    onDismissStorageError();
+  }
+
+  async function handleConfirmAndFinish() {
+    setSaving(true);
     setConfirmed(true);
     setMessage('');
-    setStage('processing');
-    await save();
-  };
+    try {
+      const existing = referenceId ? await getDraftById(referenceId) : null;
+      const recordedAt = existing?.recordedAt ?? new Date().toISOString();
+
+      await saveDraft({
+        ...(existing ?? {}),
+        ...form,
+        id: referenceId,
+        date: existing?.date ?? recordedAt,
+        recordedAt,
+        mode: existing?.mode ?? (savedHasAudio ? 'Voice' : 'Text'),
+        duration: existing?.duration ?? 0,
+        attachments: existing?.attachments ?? [],
+        syncStatus: 'pending',
+      });
+
+      if (navigator.onLine && getAccessToken()) {
+        await upsertDraftRequest({
+          clientDraftId: referenceId,
+          recordingId: existing?.serverRecordingId ?? null,
+          captureMode: (existing?.mode ?? (savedHasAudio ? 'Voice' : 'Text')).toLowerCase() === 'voice' ? 'voice' : 'text',
+          equipment: form.equipment,
+          subsystem: form.subsystem,
+          symptom: form.symptom,
+          observation: form.observation,
+          probableCause: form.cause,
+          actionTaken: form.action,
+          partsUsed: form.parts,
+          safetyNotes: form.operatingCondition || form.safety,
+          durationMs: existing?.durationMs ?? existing?.duration ?? null,
+          recordedAt,
+          status: 'PENDING_REVIEW',
+        });
+      } else {
+        void syncPendingDrafts();
+      }
+
+      resetAll();
+      onBackToDashboard();
+    } catch (error) {
+      setMessage(error instanceof DraftStorageError ? error.userMessage : 'Could not save your review changes.');
+    } finally {
+      setSaving(false);
+    }
+  }
 
   return (
     <>
@@ -253,19 +349,52 @@ export function CapturePage({
             )}
 
             <div className="context-fields">
+              <div className="field-row">
+                <label className="field">
+                  <span>Equipment class</span>
+                  <select
+                    value={equipmentClassId}
+                    onChange={(e) => {
+                      setEquipmentClassId(e.target.value);
+                      update('subsystem', '');
+                    }}
+                  >
+                    <option value="">Select equipment class…</option>
+                    {EQUIPMENT_TAXONOMY.map((c) => (
+                      <option key={c.id} value={c.id}>{c.name}</option>
+                    ))}
+                  </select>
+                </label>
+
+                <label className="field">
+                  <span>Subsystem</span>
+                  <select
+                    value={form.subsystem}
+                    disabled={!selectedClass}
+                    onChange={(e) => update('subsystem', e.target.value)}
+                  >
+                    <option value="">{selectedClass ? 'Select subsystem…' : 'Select equipment class first…'}</option>
+                    {(selectedClass?.subsystems ?? []).map((sub) => (
+                      <option key={sub} value={sub}>{sub}</option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+
               <label className="field">
                 <span>Asset context <small>(optional)</small></span>
-                <div className="input-icon">
-                  <Icon name="search" />
-                  <input placeholder="Search or select asset…" value={form.equipment} onChange={(e) => update('equipment', e.target.value)} />
-                  <Icon name="chevron" />
-                </div>
+                <input
+                  list="equipment-models"
+                  placeholder="Pick a model or enter asset tag…"
+                  value={form.equipment}
+                  onChange={(e) => update('equipment', e.target.value)}
+                />
+                <datalist id="equipment-models">
+                  {(selectedClass?.models ?? []).map((model) => (
+                    <option key={model} value={model} />
+                  ))}
+                </datalist>
               </label>
-
-              <div className="field-row">
-                <Field label="Equipment class" value={form.subsystem} onChange={(v) => update('subsystem', v)} placeholder="Select equipment class…" />
-                <Field label="Subsystem" value={form.symptom} onChange={(v) => update('symptom', v)} placeholder="Select subsystem…" />
-              </div>
 
               <div className="attach-row">
                 <strong><Icon name="paperclip" /> Attach media <small>(optional)</small></strong>
@@ -308,82 +437,17 @@ export function CapturePage({
             <button
               type="button"
               className="button-primary save-button"
-              onClick={() => {
-                setMessage('');
-                setStage('review');
-              }}
+              disabled={saving}
+              onClick={() => void handleSaveAndProcess()}
             >
-              <Icon name="check" /> Continue to review
+              <Icon name="check" /> {saving ? 'Saving…' : 'Save & Process'}
             </button>
 
             {message && <p className="form-message" role="status">{message}</p>}
           </section>
         )}
 
-        {stage === 'review' && (
-          <section className="panel review-panel technician-flow-panel">
-            <div className="section-heading">
-              <div>
-                <h2>Post-capture review</h2>
-                <p>Review the captured information and complete the fields below.</p>
-              </div>
-              <span className={confirmed ? 'review-badge confirmed' : 'review-badge'}>
-                {confirmed ? 'Confirmed' : 'Needs review'}
-              </span>
-            </div>
-
-            <div className="review-fields">
-              <Field label="Equipment" value={form.equipment} onChange={(v) => update('equipment', v)} placeholder="Enter equipment" />
-              <Field label="Subsystem" value={form.subsystem} onChange={(v) => update('subsystem', v)} placeholder="Enter subsystem" />
-              <Field label="Symptom" value={form.symptom} onChange={(v) => update('symptom', v)} placeholder="Describe the symptom" />
-              <Field label="Probable cause" value={form.cause} onChange={(v) => update('cause', v)} placeholder="Add probable cause" />
-              <Field label="Action taken" value={form.action} onChange={(v) => update('action', v)} placeholder="Describe action taken" />
-              <Field label="Parts used" value={form.parts} onChange={(v) => update('parts', v)} placeholder="List parts used" />
-              <Field label="Safety notes" value={form.safety} onChange={(v) => update('safety', v)} placeholder="Add safety notes" />
-            </div>
-
-            <div className="review-actions">
-              <button
-                type="button"
-                className="button-light"
-                onClick={() => {
-                  setConfirmed(false);
-                  setMessage('');
-                  setStage('capture');
-                }}
-              >
-                <Icon name="edit" /> Correct
-              </button>
-              <button type="button" className="button-primary" onClick={() => void startProcessing()} disabled={saving}>
-                <Icon name="check" /> Confirm and continue
-              </button>
-            </div>
-
-            {message && <p className="form-message" role="status">{message}</p>}
-
-            <div className="review-note">
-              <Icon name="shield" />
-              <span>Similarity is not a diagnosis. Follow approved plant procedures and verify findings.</span>
-            </div>
-          </section>
-        )}
-
-        {stage === 'processing' && (
-          <section className="panel technician-flow-panel">
-            <div className="technician-processing-content">
-              <div className="technician-processing-main-icon">
-                <span className="technician-processing-spinner"><Icon name="refresh" /></span>
-              </div>
-              <h2>Saving your observation</h2>
-              <p className="technician-processing-active">Saving on this device…</p>
-              <p className="storage-hint" style={{ marginTop: '24px' }}>
-                Next you will see the real upload, transcription and extraction progress from the server.
-              </p>
-            </div>
-          </section>
-        )}
-
-        {stage === 'success' && (
+        {stage === 'pipeline' && (
           <section className="panel technician-flow-panel">
             <div className="technician-processing-content">
               <div className="technician-success-icon"><Icon name="check" /></div>
@@ -399,27 +463,104 @@ export function CapturePage({
                 <p style={{ margin: '8px 0 0', fontWeight: 600 }}>{referenceId}</p>
               </div>
 
-              <CaptureProgress key={referenceId} draftId={referenceId} hasAudio={savedHasAudio} />
+              <CaptureProgress
+                key={referenceId}
+                draftId={referenceId}
+                hasAudio={savedHasAudio}
+                onSettled={setPipelineSettled}
+              />
 
               <p className="storage-hint">
                 Notes, audio, and attachments sync automatically in the background when online and signed in. Offline recordings are kept on this device and upload when you reconnect.
               </p>
 
               <div className="technician-flow-actions">
-                <button type="button" className="button-primary" onClick={resetToCapture}>
-                  <Icon name="file" /> New Observation
-                </button>
                 <button
                   type="button"
-                  className="button-light"
-                  onClick={() => {
-                    resetToCapture();
-                    onBackToDashboard();
-                  }}
+                  className="button-primary"
+                  disabled={(savedHasAudio && online && !pipelineSettled) || loadingReview}
+                  onClick={() => void openReview()}
                 >
-                  <Icon name="arrow-left" /> Back to Dashboard
+                  {loadingReview
+                    ? 'Loading review…'
+                    : savedHasAudio && online && !pipelineSettled
+                      ? 'Waiting for extraction…'
+                      : 'Continue to Post-Capture Review →'}
                 </button>
+                {savedHasAudio && online && !pipelineSettled && (
+                  <button
+                    type="button"
+                    className="button-light"
+                    disabled={loadingReview}
+                    onClick={() => void openReview()}
+                  >
+                    Skip &amp; Review Manually
+                  </button>
+                )}
               </div>
+            </div>
+          </section>
+        )}
+
+        {stage === 'review' && (
+          <section className="panel review-panel technician-flow-panel">
+            <div className="section-heading">
+              <div>
+                <h2>Post-capture review</h2>
+                <p>Review the captured information and complete the fields below.</p>
+              </div>
+              <span className={confirmed ? 'review-badge confirmed' : 'review-badge'}>
+                {confirmed ? 'Confirmed' : 'Needs review'}
+              </span>
+            </div>
+
+            {transcript && (
+              <div className="review-note" style={{ marginBottom: '16px' }}>
+                <Icon name="mic" />
+                <span><strong>Transcribed Audio:</strong> {transcript}</span>
+              </div>
+            )}
+
+            <div className="review-fields">
+              <Field label="Equipment" value={form.equipment} onChange={(v) => update('equipment', v)} placeholder="Enter equipment" />
+              <Field label="Symptom" value={form.symptom} onChange={(v) => update('symptom', v)} placeholder="Describe the symptom" />
+              <Field
+                label="Operating condition"
+                value={form.operatingCondition ?? ''}
+                onChange={(v) => update('operatingCondition', v)}
+                placeholder="Describe operating condition"
+              />
+              <Field
+                label="Observation"
+                value={form.observation}
+                onChange={(v) => update('observation', v)}
+                placeholder="Describe the observation"
+                multiline
+              />
+            </div>
+
+            <div className="review-actions">
+              <button
+                type="button"
+                className="button-light"
+                onClick={() => {
+                  setConfirmed(false);
+                  setMessage('');
+                  setStage('pipeline');
+                }}
+              >
+                ← Back
+              </button>
+              <button type="button" className="button-primary" onClick={() => void handleConfirmAndFinish()} disabled={saving}>
+                <Icon name="check" /> {saving ? 'Saving…' : 'Confirm & Finish'}
+              </button>
+            </div>
+
+            {message && <p className="form-message" role="status">{message}</p>}
+
+            <div className="review-note">
+              <Icon name="shield" />
+              <span>Similarity is not a diagnosis. Follow approved plant procedures and verify findings.</span>
             </div>
           </section>
         )}

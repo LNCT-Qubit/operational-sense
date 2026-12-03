@@ -34,10 +34,12 @@ from __future__ import annotations
 
 from pathlib import Path
 
+_AI_ENGINE_ROOT = Path(__file__).resolve().parents[2]
+
 try:
     from dotenv import load_dotenv
 
-    _ENV_FILE = Path(__file__).resolve().parents[2] / ".env"
+    _ENV_FILE = _AI_ENGINE_ROOT / ".env"
     load_dotenv(_ENV_FILE)
 except ImportError:
     pass  # dotenv is optional when environment variables are injected directly
@@ -84,7 +86,11 @@ class TranscriptionHTTPServer(ThreadingHTTPServer):
         config: Optional[TranscriptionConfig] = None,
     ) -> None:
         super().__init__(address, _Handler)
-        self.audio_root: Optional[Path] = Path(audio_root).resolve() if audio_root else None
+        if audio_root:
+            p = Path(audio_root)
+            self.audio_root: Optional[Path] = (p if p.is_absolute() else _AI_ENGINE_ROOT / p).resolve()
+        else:
+            self.audio_root = None
         self.internal_token = internal_token or None
         self._transcribe = transcribe
         self._config = config
