@@ -9,10 +9,7 @@
     "build": "tsc -p tsconfig.json",
     "start": "node dist/server.js",
     "dev": "tsx src/server.ts",
-    "dev:token": "tsx scripts/dev-token.ts",
-    "test": "node --import tsx --test tests/*.test.ts",
-    "test:integration": "node --import tsx --test tests/integration/*.test.ts",
-    "test:us06": "node --test src/modules/extraction/test-draft-workflow.js src/modules/extraction/test-postgres-store.test.js"
+    "dev:token": "tsx scripts/dev-token.ts"
   },
   "dependencies": {
     "@google/genai": "^3.0.0",

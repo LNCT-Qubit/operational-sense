@@ -21,7 +21,7 @@ export interface AppConfig {
 }
 
 const DEFAULT_MIME =
-  'audio/wav,audio/x-wav,audio/wave,audio/mpeg,audio/mp3,audio/flac,audio/x-flac,audio/ogg,audio/webm,audio/mp4,audio/m4a,audio/x-m4a';
+  'audio/wav,audio/x-wav,audio/wave,audio/mpeg,audio/mp3,audio/flac,audio/x-flac,audio/ogg,audio/opus,audio/webm,audio/mp4,audio/m4a,audio/x-m4a,audio/aac,audio/x-aac,audio/amr';
 
 function int(env: NodeJS.ProcessEnv, name: string, fallback: number, min: number, max: number, errors: string[]): number {
   const raw = env[name];

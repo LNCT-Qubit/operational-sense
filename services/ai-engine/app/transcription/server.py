@@ -34,10 +34,15 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from dotenv import load_dotenv
+_AI_ENGINE_ROOT = Path(__file__).resolve().parents[2]
 
-_ENV_FILE = Path(__file__).resolve().parents[2] / ".env"
-load_dotenv(_ENV_FILE)
+try:
+    from dotenv import load_dotenv
+
+    _ENV_FILE = _AI_ENGINE_ROOT / ".env"
+    load_dotenv(_ENV_FILE)
+except ImportError:
+    pass  # dotenv is optional when environment variables are injected directly
 
 
 import hmac
@@ -81,7 +86,11 @@ class TranscriptionHTTPServer(ThreadingHTTPServer):
         config: Optional[TranscriptionConfig] = None,
     ) -> None:
         super().__init__(address, _Handler)
-        self.audio_root: Optional[Path] = Path(audio_root).resolve() if audio_root else None
+        if audio_root:
+            p = Path(audio_root)
+            self.audio_root: Optional[Path] = (p if p.is_absolute() else _AI_ENGINE_ROOT / p).resolve()
+        else:
+            self.audio_root = None
         self.internal_token = internal_token or None
         self._transcribe = transcribe
         self._config = config
@@ -246,6 +255,11 @@ def main() -> None:
     if not token and host not in ("127.0.0.1", "localhost", "::1"):
         logger.warning("listening on %s without TRANSCRIBER_INTERNAL_TOKEN: anyone who can reach the port can transcribe", host)
     cfg = TranscriptionConfig.from_env()
+    from app.transcription.whisper_provider import WhisperProvider
+    try:
+        WhisperProvider(cfg)._load_model()
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("model pre-warm failed (%s); will retry on first request", type(exc).__name__)
     server = make_server(host, port, audio_root=audio_root, internal_token=token, config=cfg)
     logger.info(
         "transcription service listening on %s:%s (profile=%s, model=%s, language=%s, auth=%s, audio_root_configured=%s)",

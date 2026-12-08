@@ -42,9 +42,11 @@ export function useCaptureProgress(draftId: string, hasAudio: boolean) {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const controller = new AbortController();
     const startedAt = Date.now();
-    setSettled(false);
 
     const poll = async () => {
+      await Promise.resolve();
+      if (cancelled) return;
+      setSettled(false);
       let nextLocal: CaptureStepInput['local'] = null;
       try {
         const d = await getDraftById(draftId);
@@ -101,7 +103,8 @@ export function useCaptureProgress(draftId: string, hasAudio: boolean) {
   // Coming back online while the device still holds un-uploaded audio: resume polling (the sync manager does the upload).
   useEffect(() => {
     if (online && settled && hasAudio && local && !local.serverRecordingId && local.syncStatus !== 'failed') {
-      setRestartKey((k) => k + 1);
+      const id = window.setTimeout(() => setRestartKey((k) => k + 1), 0);
+      return () => window.clearTimeout(id);
     }
   }, [online, settled, hasAudio, local]);
 
