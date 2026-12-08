@@ -1,3 +1,4 @@
+<<<<<<< Updated upstream
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
@@ -25,6 +26,12 @@ import {
   type StorageQuotaStatus,
   type TechnicianDraft,
 } from '../features/draftStore';
+=======
+import React, { useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router';
+import { formatDuration, useAudioRecorder } from '../features/useAudioRecorder';
+import { deleteDraft, getDrafts, saveDraft, type TechnicianDraft } from '../features/draftStore';
+>>>>>>> Stashed changes
 import { useNetworkStatus } from '../hooks/useNetworkStatus';
 import { useSyncStatus } from '../hooks/useSyncStatus';
 import { syncPendingDrafts, type SyncStateSnapshot } from '../services/syncManager';

@@ -358,22 +358,38 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             </div>
 
             {/* Password Input */}
+<<<<<<< Updated upstream
             {/* Password Input */}
 <div>
   <label className="block text-xs font-semibold text-[#64747C] mb-1">Password</label>
+=======
+<div>
+  <label className="block text-xs font-semibold text-[#64747C] mb-1">
+    Password
+  </label>
+>>>>>>> Stashed changes
 
   <div className="relative">
     <input
       type={showPassword ? 'text' : 'password'}
       value={password}
       onChange={(e) => setPassword(e.target.value)}
+<<<<<<< Updated upstream
       placeholder={authMode === 'signup' ? 'Create a secure password' : 'Enter your password'}
+=======
+      placeholder={
+        authMode === 'signup'
+          ? 'Create a secure password'
+          : 'Enter your password'
+      }
+>>>>>>> Stashed changes
       className="w-full px-3.5 py-2.5 pr-11 text-sm rounded-xl border border-[#D5E0E5] bg-white text-[#132535] outline-none transition focus:border-[#08677A] focus:ring-2 focus:ring-[#08677A]/20"
       required
     />
 
     <button
       type="button"
+<<<<<<< Updated upstream
       onClick={() => setShowPassword((current) => !current)}
       className="absolute right-3 top-1/2 -translate-y-1/2 text-[#64747C] hover:text-[#08677A]"
       aria-label={showPassword ? 'Hide password' : 'Show password'}
@@ -401,6 +417,42 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 {formMessage.text}
               </p>
             )}
+=======
+      onClick={() => setShowPassword((prev) => !prev)}
+      aria-label={showPassword ? 'Hide password' : 'Show password'}
+      className="absolute inset-y-0 right-0 flex items-center justify-center px-3 text-[#64747C] hover:text-[#08677A] cursor-pointer"
+    >
+      <svg
+        className="w-5 h-5"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        aria-hidden="true"
+      >
+        
+{showPassword ? (
+  // Open eye when password is visible
+  <>
+    <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z" />
+    <circle cx="12" cy="12" r="3" />
+  </>
+) : (
+  // Closed eye when password is hidden
+  <>
+    <path d="M3 3l18 18" />
+    <path d="M10.6 10.6a2 2 0 0 0 2.8 2.8" />
+    <path d="M9.9 5.2A10.8 10.8 0 0 1 12 5c5 0 8.5 4.5 9.5 7-.4 1-1.2 2.2-2.3 3.3" />
+    <path d="M6.2 6.2C3.9 7.7 2.5 10 2 12c1 2.5 4.5 7 10 7 1.2 0 2.3-.2 3.3-.6" />
+  </>
+)}
+      </svg>
+    </button>
+  </div>
+</div>
+>>>>>>> Stashed changes
 
             {/* Submit Action Button */}
             <button
@@ -425,7 +477,11 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               )}
             </button>
 
+<<<<<<< Updated upstream
             {/* Google Social Login */}
+=======
+            {/* Google Social Login
+>>>>>>> Stashed changes
             <button
               type="button"
               className="w-full border border-[#D5E0E5] bg-white hover:bg-[#E8F1F6] text-[#132535] font-semibold py-2.5 px-4 rounded-xl flex items-center justify-center gap-2.5 text-xs sm:text-sm transition duration-150 cursor-pointer shadow-xs"
@@ -437,7 +493,11 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z" />
               </svg>
               <span>{authMode === 'signup' ? 'Sign up with Google SSO' : 'Continue with Google SSO'}</span>
+<<<<<<< Updated upstream
             </button>
+=======
+            </button> */}
+>>>>>>> Stashed changes
 
             {/* New User / Sign Up Toggle Link */}
             <div className="pt-3 text-center text-xs sm:text-sm text-[#64747C]">
