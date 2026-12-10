@@ -1,0 +1,96 @@
+{
+  "meta": {
+    "label": "mock-perfect",
+    "setSha256": "45542bba0f41a551d0bcfd982c2f4f203ce09a6bb18867872fcb535358fa5046",
+    "date": "2026-12-10T06:45:24.275Z",
+    "count": 6
+  },
+  "results": [
+    {
+      "id": "S01",
+      "result": {
+        "ok": true,
+        "data": {
+          "equipment": "pump",
+          "symptom": "keeps tripping",
+          "operating_condition": null,
+          "observation": null,
+          "uncertain_fields": [
+            "equipment"
+          ]
+        }
+      },
+      "ms": 0
+    },
+    {
+      "id": "S02",
+      "result": {
+        "ok": true,
+        "data": {
+          "equipment": "packaging machine sealer",
+          "symptom": "jams",
+          "operating_condition": "running at high speed",
+          "observation": "saw film wrinkling before the jaw closes",
+          "uncertain_fields": []
+        }
+      },
+      "ms": 0
+    },
+    {
+      "id": "S03",
+      "result": {
+        "ok": true,
+        "data": {
+          "equipment": null,
+          "symptom": "overheating",
+          "operating_condition": "after about an hour of continuous running",
+          "observation": "Temperature reading was 90 degrees",
+          "uncertain_fields": []
+        }
+      },
+      "ms": 1
+    },
+    {
+      "id": "S04",
+      "result": {
+        "ok": true,
+        "data": {
+          "equipment": "fan",
+          "symptom": "vibrating",
+          "operating_condition": null,
+          "observation": null,
+          "uncertain_fields": []
+        }
+      },
+      "ms": 0
+    },
+    {
+      "id": "S05",
+      "result": {
+        "ok": true,
+        "data": {
+          "equipment": null,
+          "symptom": null,
+          "operating_condition": null,
+          "observation": null,
+          "uncertain_fields": []
+        }
+      },
+      "ms": 0
+    },
+    {
+      "id": "S06",
+      "result": {
+        "ok": true,
+        "data": {
+          "equipment": "Compressor 2",
+          "symptom": "leaking oil",
+          "operating_condition": null,
+          "observation": null,
+          "uncertain_fields": []
+        }
+      },
+      "ms": 0
+    }
+  ]
+}
