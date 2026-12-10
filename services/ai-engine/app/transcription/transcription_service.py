@@ -48,6 +48,16 @@ logger = logging.getLogger(__name__)
 _UNAMBIGUOUS_HINGLISH_FIXES: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"\bcoupleing\b", re.IGNORECASE), "coupling"),
     (re.compile(r"\bkapling\b", re.IGNORECASE), "coupling"),
+    (re.compile(r"\bbaering\b", re.IGNORECASE), "bearing"),
+    (re.compile(r"\bbeering\b", re.IGNORECASE), "bearing"),
+    (re.compile(r"\bbairing\b", re.IGNORECASE), "bearing"),
+    (re.compile(r"\bover[\s-]+heating\b", re.IGNORECASE), "overheating"),
+    (re.compile(r"\bvibretion\b", re.IGNORECASE), "vibration"),
+    (re.compile(r"\bvaibration\b", re.IGNORECASE), "vibration"),
+    (re.compile(r"\bcompressar\b", re.IGNORECASE), "compressor"),
+    (re.compile(r"\bkompressor\b", re.IGNORECASE), "compressor"),
+    (re.compile(r"\bimpellar\b", re.IGNORECASE), "impeller"),
+    (re.compile(r"\bcavitetion\b", re.IGNORECASE), "cavitation"),
 )
 
 
