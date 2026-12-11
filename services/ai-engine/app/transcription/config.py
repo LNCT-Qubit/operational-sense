@@ -42,17 +42,124 @@ SUPPORTED_MODELS: list[str] = [
 #
 # These are third-party models: validate accuracy on your own recordings
 # (see scripts/evaluate_wer.py) and check the model licence before shipping.
-HINGLISH_MODELS: dict[str, str] = {
-    "accurate": "Hub84/faster-whisper-hinglish-prime",
-    "fast": "MSpider3/whisper-hindi2hinglish-swift-ct2",
-}
-HINGLISH_DEFAULT_QUALITY = "fast"
+HINGLISH_DEFAULT_QUALITY = "accurate"
 SUPPORTED_PROFILES: tuple[str, ...] = ("default", "hinglish")
-_DEFAULT_HINGLISH_PROMPT = (
-    "External fins, discharge temperature, oil cooler outlet, oil sludge, "
-    "centrifugal pump, induction motor, screw compressor, bearing housing, "
-    "coupling misalignment, vibration, overheating."
-)
+SUPPORTED_BACKENDS: tuple[str, ...] = ("faster_whisper", "transformers")
+
+
+@dataclass(frozen=True)
+class ModelSpec:
+    """Metadata and default runtime settings for a registered Hinglish/benchmark model."""
+
+    quality: str
+    model_id: str
+    backend: str = "faster_whisper"
+    compute_type: str = "int8"
+    model_subdirectory: Optional[str] = None
+    default_language: Optional[str] = "en"
+    task: str = "transcribe"
+    without_timestamps: bool = False
+    experimental: bool = False
+    output_script: str = "roman_hinglish"
+    approx_size_mb: Optional[int] = None
+    license_info: str = "Verify upstream license"
+    notes: str = ""
+
+
+TRANSCRIPTION_MODELS: dict[str, ModelSpec] = {
+    "fast": ModelSpec(
+        quality="fast",
+        model_id="MSpider3/whisper-hindi2hinglish-swift-ct2",
+        backend="faster_whisper",
+        compute_type="int8",
+        default_language="en",
+        experimental=False,
+        output_script="roman_hinglish",
+        approx_size_mb=78,
+        license_info="Apache-2.0 (Oriserve Whisper-Hindi2Hinglish-Swift derivative)",
+        notes="Shipped/default fast Hinglish model; cached and verified across B3.",
+    ),
+    "accurate": ModelSpec(
+        quality="accurate",
+        model_id="Hub84/faster-whisper-hinglish-prime",
+        backend="faster_whisper",
+        compute_type="int8",
+        default_language="en",
+        experimental=False,
+        output_script="roman_hinglish",
+        approx_size_mb=1500,
+        license_info="Apache-2.0 (Oriserve Whisper-Hindi2Hinglish-Prime derivative)",
+        notes="Existing accurate Hinglish option; requires full weights in HF cache.",
+    ),
+    "base_hinglish": ModelSpec(
+        quality="base_hinglish",
+        model_id="abhishekgautamm/whisper-base-hinglish",
+        backend="faster_whisper",
+        model_subdirectory="ct2/int8",
+        compute_type="int8",
+        default_language="en",
+        task="transcribe",
+        without_timestamps=True,
+        experimental=False,
+        output_script="roman_hinglish",
+        approx_size_mb=76,
+        license_info="MIT base (verify upstream training dataset licenses)",
+        notes="Uses repo subdirectory ct2/int8 with language='en' and without_timestamps=True.",
+    ),
+    "small": ModelSpec(
+        quality="small",
+        model_id="small",
+        backend="faster_whisper",
+        compute_type="int8",
+        default_language="en",
+        experimental=False,
+        output_script="unverified_multilingual",
+        approx_size_mb=244,
+        license_info="MIT (OpenAI Whisper / Systran faster-whisper-small)",
+        notes="General multilingual Whisper small; Roman Hinglish behavior must be benchmarked.",
+    ),
+    "medium": ModelSpec(
+        quality="medium",
+        model_id="medium",
+        backend="faster_whisper",
+        compute_type="int8",
+        default_language="en",
+        experimental=True,
+        output_script="unverified_multilingual",
+        approx_size_mb=769,
+        license_info="MIT (OpenAI Whisper / Systran faster-whisper-medium)",
+        notes="Experimental CPU high-accuracy candidate; verify latency and peak RAM.",
+    ),
+    "large_v3_turbo": ModelSpec(
+        quality="large_v3_turbo",
+        model_id="deepdml/faster-whisper-large-v3-turbo-ct2",
+        backend="faster_whisper",
+        compute_type="int8",
+        default_language="en",
+        experimental=True,
+        output_script="unverified_multilingual",
+        approx_size_mb=1620,
+        license_info="MIT",
+        notes="FP16 weights dynamically quantized to int8 on CPU if compatible.",
+    ),
+    "large_v3_turbo_hinglish": ModelSpec(
+        quality="large_v3_turbo_hinglish",
+        model_id="Deepro713/whisper-large-v3-turbo-hinglish",
+        backend="transformers",
+        compute_type="float32",
+        default_language=None,
+        experimental=True,
+        output_script="mixed_script",
+        approx_size_mb=None,
+        license_info="MIT (merged LoRA; verify dataset licenses)",
+        notes="Experimental Transformers/Safetensors backend; output can mix Devanagari Hindi and Roman English.",
+    ),
+}
+
+# Preserve HINGLISH_MODELS mapping for existing callers and QualityReport compatibility.
+HINGLISH_MODELS: dict[str, str] = {
+    key: spec.model_id for key, spec in TRANSCRIPTION_MODELS.items()
+}
 
 # Hugging Face repo id ("owner/name").
 _HF_REPO_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*/[A-Za-z0-9][A-Za-z0-9._-]*$")
@@ -151,6 +258,17 @@ class TranscriptionConfig:
     initial_prompt: Optional[str] = None
     temperature: Optional[float] = None
     profile: str = "default"
+    backend: str = "faster_whisper"
+    model_subdirectory: Optional[str] = None
+    task: str = "transcribe"
+    without_timestamps: bool = False
+    repetition_penalty: Optional[float] = None
+    no_repeat_ngram_size: Optional[int] = None
+    hotwords: Optional[str] = None
+    cpu_threads: int = 0
+    num_workers: int = 1
+    output_script: str = "unknown"
+    experimental: bool = False
 
     # ------------------------------------------------------------------
     # Validation
@@ -169,6 +287,18 @@ class TranscriptionConfig:
                 f"Unsupported profile '{self.profile}'. "
                 f"Choose from: {', '.join(SUPPORTED_PROFILES)}"
             )
+        if self.backend not in SUPPORTED_BACKENDS:
+            raise ValueError(
+                f"Unsupported backend '{self.backend}'. "
+                f"Choose from: {', '.join(SUPPORTED_BACKENDS)}"
+            )
+        if self.task not in ("transcribe", "translate"):
+            raise ValueError("task must be 'transcribe' or 'translate'.")
+        if self.model_subdirectory is not None:
+            norm_sub = self.model_subdirectory.strip().replace("\\", "/")
+            if not norm_sub or norm_sub.startswith("/") or ".." in norm_sub.split("/"):
+                raise ValueError("model_subdirectory must be a clean relative path.")
+            self.model_subdirectory = norm_sub.strip("/")
         if self.temperature is not None and self.temperature < 0:
             raise ValueError("temperature must be >= 0 or None.")
         if self.max_duration_seconds <= 0:
@@ -177,6 +307,14 @@ class TranscriptionConfig:
             raise ValueError("max_file_size_bytes must be positive.")
         if self.beam_size < 1:
             raise ValueError("beam_size must be >= 1.")
+        if self.cpu_threads < 0:
+            raise ValueError("cpu_threads must be >= 0.")
+        if self.num_workers < 1:
+            raise ValueError("num_workers must be >= 1.")
+        if self.repetition_penalty is not None and self.repetition_penalty <= 0:
+            raise ValueError("repetition_penalty must be > 0 or None.")
+        if self.no_repeat_ngram_size is not None and self.no_repeat_ngram_size < 0:
+            raise ValueError("no_repeat_ngram_size must be >= 0 or None.")
 
     # ------------------------------------------------------------------
     # Factories
@@ -204,17 +342,17 @@ class TranscriptionConfig:
           interpreted as "the speaker used English".
         * ``temperature=0.0`` makes decoding deterministic.
         """
-        if quality not in HINGLISH_MODELS:
+        if quality not in TRANSCRIPTION_MODELS:
             raise ValueError(
                 f"Unknown Hinglish quality '{quality}'. "
-                f"Choose from: {', '.join(HINGLISH_MODELS)}"
+                f"Choose from: {', '.join(TRANSCRIPTION_MODELS)}"
             )
+        spec = TRANSCRIPTION_MODELS[quality]
         params: dict = dict(
-            model_name=HINGLISH_MODELS[quality],
-            language="en",
-            beam_size=2,
+            model_name=spec.model_id,
+            language=spec.default_language,
+            beam_size=5,
             temperature=0.0,
-            initial_prompt=_DEFAULT_HINGLISH_PROMPT,
             vad_filter=True,
             vad_parameters={
                 "onset": 0.35,
@@ -223,6 +361,13 @@ class TranscriptionConfig:
                 "speech_pad_ms": 400,
             },
             profile="hinglish",
+            backend=spec.backend,
+            compute_type=spec.compute_type,
+            model_subdirectory=spec.model_subdirectory,
+            task=spec.task,
+            without_timestamps=spec.without_timestamps,
+            output_script=spec.output_script,
+            experimental=spec.experimental,
         )
         params.update(overrides)
         return cls(**params)
@@ -281,7 +426,7 @@ class TranscriptionConfig:
         def _bool(val: str) -> bool:
             return val.strip().lower() in ("1", "true", "yes", "on")
 
-        profile = env.get("TRANSCRIPTION_PROFILE", "hinglish").strip().lower() or "hinglish"
+        profile = env.get("TRANSCRIPTION_PROFILE", "default").strip().lower() or "default"
         if profile not in SUPPORTED_PROFILES:
             raise ValueError(
                 f"Unsupported profile '{profile}'. "
@@ -315,24 +460,44 @@ class TranscriptionConfig:
         vad_parameters = dict(base.get("vad_parameters") or {})
         vad_parameters["min_silence_duration_ms"] = vad_min_silence_ms
 
+        explicit_model = env.get("TRANSCRIPTION_MODEL_NAME", "").strip()
+        model_name = explicit_model or base.get("model_name", "tiny")
+        # Do not carry a model-specific repo subdirectory or backend onto a manually overridden model.
+        overridden_model = bool(explicit_model and explicit_model != base.get("model_name"))
+        default_sub = None if overridden_model else base.get("model_subdirectory")
+        default_backend = "faster_whisper" if overridden_model else base.get("backend", "faster_whisper")
+        repetition_raw = env.get("TRANSCRIPTION_REPETITION_PENALTY", "").strip()
+        ngram_raw = env.get("TRANSCRIPTION_NO_REPEAT_NGRAM_SIZE", "").strip()
+        without_ts_default = "true" if base.get("without_timestamps") else "false"
+
         return cls(
-            model_name=env.get("TRANSCRIPTION_MODEL_NAME", "").strip()
-            or base.get("model_name", "tiny"),
+            model_name=model_name,
             device=env.get("TRANSCRIPTION_DEVICE", "cpu"),
-            compute_type=env.get("TRANSCRIPTION_COMPUTE_TYPE", "int8"),
+            compute_type=env.get("TRANSCRIPTION_COMPUTE_TYPE", base.get("compute_type", "int8")),
             max_duration_seconds=float(
                 env.get("TRANSCRIPTION_MAX_DURATION_SECONDS", "30.0")
             ),
             max_file_size_bytes=int(
                 env.get("TRANSCRIPTION_MAX_FILE_SIZE_BYTES", str(15 * 1024 * 1024))
             ),
-            beam_size=int(env.get("TRANSCRIPTION_BEAM_SIZE", str(base.get("beam_size", 5)))),
+            beam_size=int(env.get("TRANSCRIPTION_BEAM_SIZE", "5")),
             language=_opt_str("TRANSCRIPTION_LANGUAGE", base.get("language")),
             vad_filter=_bool(env.get("TRANSCRIPTION_VAD_FILTER", "true")),
             vad_parameters=vad_parameters,
             model_dir=_opt_str("TRANSCRIPTION_MODEL_DIR", None),
             local_files_only=_bool(env.get("TRANSCRIPTION_LOCAL_FILES_ONLY", "false")),
-            initial_prompt=_opt_str("TRANSCRIPTION_INITIAL_PROMPT", base.get("initial_prompt")),
+            initial_prompt=_opt_str("TRANSCRIPTION_INITIAL_PROMPT", None),
             temperature=temperature,
             profile=profile,
+            backend=env.get("TRANSCRIPTION_BACKEND", default_backend).strip().lower(),
+            model_subdirectory=_opt_str("TRANSCRIPTION_MODEL_SUBDIRECTORY", default_sub),
+            task=env.get("TRANSCRIPTION_TASK", base.get("task", "transcribe")).strip().lower(),
+            without_timestamps=_bool(env.get("TRANSCRIPTION_WITHOUT_TIMESTAMPS", without_ts_default)),
+            repetition_penalty=float(repetition_raw) if repetition_raw else base.get("repetition_penalty"),
+            no_repeat_ngram_size=int(ngram_raw) if ngram_raw else base.get("no_repeat_ngram_size"),
+            hotwords=_opt_str("TRANSCRIPTION_HOTWORDS", None),
+            cpu_threads=int(env.get("TRANSCRIPTION_CPU_THREADS", "0")),
+            num_workers=int(env.get("TRANSCRIPTION_NUM_WORKERS", "1")),
+            output_script=base.get("output_script", "unknown"),
+            experimental=bool(base.get("experimental", False)),
         )

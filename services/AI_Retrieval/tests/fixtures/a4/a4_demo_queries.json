@@ -1,0 +1,131 @@
+{
+  "dataset_id": "a4-demo-queries-v1",
+  "test_only": true,
+  "expert_verified": false,
+  "notice": "Test-only demo queries for Sprint 3 A4. Similarity indicates semantic resemblance, not diagnostic confidence. All relevance labels are provisional pending domain expert review.",
+  "supported_equipment_classes": {
+    "EQ-PUMP": "Centrifugal Pump",
+    "EQ-MOTOR": "Three-Phase Induction Motor",
+    "EQ-COMP": "Rotary Screw Air Compressor"
+  },
+  "relevance_label_template": {
+    "required_fields": [
+      "query_id",
+      "case_reference",
+      "relevance_category",
+      "reviewer",
+      "rationale",
+      "review_status"
+    ],
+    "allowed_relevance_categories": [
+      "relevant",
+      "partially_relevant",
+      "irrelevant"
+    ],
+    "allowed_review_statuses": [
+      "PENDING_EXPERT_REVIEW",
+      "EXPERT_VERIFIED",
+      "REJECTED"
+    ]
+  },
+  "queries": [
+    {
+      "query_id": "A4-DQ-PUMP-01",
+      "equipment_class_id": "EQ-PUMP",
+      "subsystem_hint": "Mechanical Seal",
+      "operating_condition": "Restarted after low suction tank level",
+      "query": "Centrifugal pump restarted after tank emptied; water is steadily dripping near the shaft seal and pooling on the baseplate.",
+      "notes": "Tests English symptom + operating history retrieval for centrifugal pumps."
+    },
+    {
+      "query_id": "A4-DQ-PUMP-02",
+      "equipment_class_id": "EQ-PUMP",
+      "subsystem_hint": "Suction Line",
+      "operating_condition": "Running with partially throttled suction valve",
+      "query": "Pump me kankar chalne jaisi awaaz aa rahi hai aur discharge pressure gauge needle hil rahi hai jab suction valve aadha band hai.",
+      "notes": "Tests Hinglish symptom + throttled operating condition for centrifugal pumps."
+    },
+    {
+      "query_id": "A4-DQ-MOTOR-01",
+      "equipment_class_id": "EQ-MOTOR",
+      "subsystem_hint": "Bearing Assembly",
+      "operating_condition": "Continuous peak ambient temperature operation",
+      "query": "Three-phase induction motor drive-end bearing feels very hot with dry black grease and a sharp squeal during afternoon peak ambient load.",
+      "notes": "Tests thermal/lubrication symptom + ambient operating condition for induction motors."
+    },
+    {
+      "query_id": "A4-DQ-MOTOR-02",
+      "equipment_class_id": "EQ-MOTOR",
+      "subsystem_hint": "Stator & Windings",
+      "operating_condition": "Loaded run after monsoon humidity",
+      "query": "Motor ke teen phase ka current barabar nahi hai aur terminal box garam ho raha hai, ek lug ka rang badal gaya hai.",
+      "notes": "Tests Hinglish electrical imbalance symptom for induction motors."
+    },
+    {
+      "query_id": "A4-DQ-COMP-01",
+      "equipment_class_id": "EQ-COMP",
+      "subsystem_hint": "Oil Separation System",
+      "operating_condition": "Running loaded at rated pressure",
+      "query": "Rotary screw compressor builds receiver pressure very slowly under full load while motor current is elevated and separator differential pressure gauge reads high.",
+      "notes": "Tests performance + differential pressure symptom for rotary screw compressors."
+    },
+    {
+      "query_id": "A4-DQ-COMP-02",
+      "equipment_class_id": "EQ-COMP",
+      "subsystem_hint": "Cooling System",
+      "operating_condition": "High ambient summer operation",
+      "query": "Compressor high discharge temperature par trip ho raha hai, oil cooler ke fins par dhool jami hai aur ventilation louvre block lag raha hai.",
+      "notes": "Tests Hinglish high-temperature trip + cooling airflow condition for compressors."
+    }
+  ],
+  "provisional_relevance_labels": [
+    {
+      "query_id": "A4-DQ-PUMP-01",
+      "case_reference": "CASE-PUMP-002",
+      "relevance_category": "relevant",
+      "reviewer": null,
+      "rationale": "Provisional engineering reading: matches dry-run shaft seal leak in synthetic_cases.json; not expert-verified.",
+      "review_status": "PENDING_EXPERT_REVIEW"
+    },
+    {
+      "query_id": "A4-DQ-PUMP-01",
+      "case_reference": "CASE-PUMP-006",
+      "relevance_category": "partially_relevant",
+      "reviewer": null,
+      "rationale": "Provisional engineering reading: mechanical seal leak symptom matches, though cause/history differs (chemistry change vs. dry run).",
+      "review_status": "PENDING_EXPERT_REVIEW"
+    },
+    {
+      "query_id": "A4-DQ-MOTOR-01",
+      "case_reference": "CASE-MOT-006",
+      "relevance_category": "relevant",
+      "reviewer": null,
+      "rationale": "Provisional engineering reading: matches DE bearing overheating with dry black grease.",
+      "review_status": "PENDING_EXPERT_REVIEW"
+    },
+    {
+      "query_id": "A4-DQ-COMP-01",
+      "case_reference": "CASE-COMP-001",
+      "relevance_category": "relevant",
+      "reviewer": null,
+      "rationale": "Provisional engineering reading: matches slow pressure build, elevated motor current, and high separator delta-P.",
+      "review_status": "PENDING_EXPERT_REVIEW"
+    },
+    {
+      "query_id": "A4-DQ-COMP-02",
+      "case_reference": "CASE-COMP-002",
+      "relevance_category": "relevant",
+      "reviewer": null,
+      "rationale": "Provisional engineering reading: matches dust-blocked oil cooler / louvre high-temperature trip.",
+      "review_status": "PENDING_EXPERT_REVIEW"
+    },
+    {
+      "query_id": "A4-DQ-COMP-02",
+      "case_reference": "CASE-COMP-003",
+      "relevance_category": "partially_relevant",
+      "reviewer": null,
+      "rationale": "Provisional engineering reading: same high discharge temperature symptom, different subsystem issue (internal oil sludge vs. external fins).",
+      "review_status": "PENDING_EXPERT_REVIEW"
+    }
+  ]
+}

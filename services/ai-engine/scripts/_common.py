@@ -14,6 +14,8 @@ if str(_ROOT) not in sys.path:
 
 def add_config_args(parser: argparse.ArgumentParser) -> None:
     """Add the model/profile options shared by all scripts."""
+    from app.transcription.config import HINGLISH_MODELS
+
     parser.add_argument(
         "--profile",
         choices=["default", "hinglish"],
@@ -21,8 +23,8 @@ def add_config_args(parser: argparse.ArgumentParser) -> None:
     )
     parser.add_argument(
         "--quality",
-        choices=["accurate", "fast"],
-        help="Hinglish model size: 'accurate' (larger) or 'fast' (small).",
+        choices=list(HINGLISH_MODELS),
+        help="Hinglish / benchmark model selector (e.g. 'fast', 'accurate', 'base_hinglish', 'small', 'medium', 'large_v3_turbo', 'large_v3_turbo_hinglish').",
     )
     parser.add_argument("--model", help="Model size, Hugging Face repo id or local dir.")
     parser.add_argument(
@@ -39,6 +41,19 @@ def add_config_args(parser: argparse.ArgumentParser) -> None:
         "--no-vad",
         action="store_true",
         help="Disable VAD filtering (useful for noisy audio where speech may be cut off).",
+    )
+    parser.add_argument(
+        "--cpu-threads",
+        type=int,
+        help="Optional CTranslate2 CPU thread count (0 = runtime default).",
+    )
+    parser.add_argument(
+        "--initial-prompt",
+        help="Optional domain vocabulary initial prompt.",
+    )
+    parser.add_argument(
+        "--hotwords",
+        help="Optional hotwords string forwarded to faster-whisper when supported.",
     )
 
 
@@ -58,6 +73,12 @@ def build_config(args: argparse.Namespace):
         os.environ["TRANSCRIPTION_MODEL_DIR"] = args.model_dir
     if args.offline:
         os.environ["TRANSCRIPTION_LOCAL_FILES_ONLY"] = "true"
+    if getattr(args, "cpu_threads", None) is not None:
+        os.environ["TRANSCRIPTION_CPU_THREADS"] = str(args.cpu_threads)
+    if getattr(args, "initial_prompt", None) is not None:
+        os.environ["TRANSCRIPTION_INITIAL_PROMPT"] = args.initial_prompt
+    if getattr(args, "hotwords", None) is not None:
+        os.environ["TRANSCRIPTION_HOTWORDS"] = args.hotwords
 
     from app.transcription.config import TranscriptionConfig
 

@@ -1,0 +1,92 @@
+{
+  "scope": "Human-verified calibration set only (Test01 + Test02 across clean/medium/high)",
+  "corpus_wer": 0.2869198312236287,
+  "total_errors": 68,
+  "total_reference_words": 237,
+  "items": [
+    {
+      "audio_path": "C:\\Users\\ASUS\\Downloads\\operational-sense-main (1)\\operational-sense-main\\services\\ai-engine\\data\\b3_noisy_eval\\references\\..\\..\\..\\tests\\transcription\\fixtures\\Test01.wav",
+      "reference": "To operational sense hamaara ek aisa project hai jismen ham jo old technician ke experience apne data milenge and jo bhi naya technician aaega usko us data se help milegi jisse usne technician ko vaapas shuroo se start nahin karna hoga",
+      "hypothesis": "To operational sense hamaara ek aisa project hai jismen ham jo old technician ke experience apne data milenge and jo bhi naya technician aaega usko us data se help milegi jisse usne technician ko vaapas shuroo se start nahin karna hoga.",
+      "status": "COMPLETED",
+      "errors": 0,
+      "ref_words": 41,
+      "wer": 0.0,
+      "seconds": 1.1431923999916762,
+      "error_code": null,
+      "cer": 0.0,
+      "word_accuracy_proxy_pct": 100.0,
+      "avg_logprob": -0.09799910325270433
+    },
+    {
+      "audio_path": "C:\\Users\\ASUS\\Downloads\\operational-sense-main (1)\\operational-sense-main\\services\\ai-engine\\data\\b3_noisy_eval\\references\\..\\audio\\medium\\B3-CAL-01_medium.wav",
+      "reference": "To operational sense hamaara ek aisa project hai jismen ham jo old technician ke experience apne data milenge and jo bhi naya technician aaega usko us data se help milegi jisse usne technician ko vaapas shuroo se start nahin karna hoga",
+      "hypothesis": "To operational sense hamaara ek aisa project hai jismen ham jo whole technician ke experience apne data milengi and jo bhi naya technician aaega usko us data se help milegi jisse usne technician vah vahaan par choose start nahin karna hoga.",
+      "status": "COMPLETED",
+      "errors": 6,
+      "ref_words": 41,
+      "wer": 0.14634146341463414,
+      "seconds": 1.182934100041166,
+      "error_code": null,
+      "cer": 0.06808510638297872,
+      "word_accuracy_proxy_pct": 85.36585365853658,
+      "avg_logprob": -0.14625643216646633
+    },
+    {
+      "audio_path": "C:\\Users\\ASUS\\Downloads\\operational-sense-main (1)\\operational-sense-main\\services\\ai-engine\\data\\b3_noisy_eval\\references\\..\\audio\\high\\B3-CAL-01_high.wav",
+      "reference": "To operational sense hamaara ek aisa project hai jismen ham jo old technician ke experience apne data milenge and jo bhi naya technician aaega usko us data se help milegi jisse usne technician ko vaapas shuroo se start nahin karna hoga",
+      "hypothesis": "To operation mein sir hamaara hai jaisa project hai jismen apni bold technologies hain, phir vijay apne data milengi. And jo bhi is naya technician aaya tha usko us data se help milegi. Isse kuchh naya technician hua aapak shuroo se start nahin karna hoga.",
+      "status": "COMPLETED",
+      "errors": 20,
+      "ref_words": 41,
+      "wer": 0.4878048780487805,
+      "seconds": 1.2302784998901188,
+      "error_code": null,
+      "cer": 0.251063829787234,
+      "word_accuracy_proxy_pct": 51.21951219512195,
+      "avg_logprob": -0.36068903672985914
+    },
+    {
+      "audio_path": "C:\\Users\\ASUS\\Downloads\\operational-sense-main (1)\\operational-sense-main\\services\\ai-engine\\data\\b3_noisy_eval\\references\\..\\..\\..\\tests\\transcription\\fixtures\\Test02.wav",
+      "reference": "To main yah record kar raha hoon sirf testing ke liye ki jo bhi maine banaaya hai audio to text jo system se kaam kar rahe hain na English mein and accuracy kitni achi ho pa rahi hai",
+      "hypothesis": "To main yah record kar raha hoon sirph testing ke lie ki jo bhi mainne banaaya hai audio to text watch se kaam kar rahe hain na English mein and accuracy kitni achchhi ho pa rahi hai.",
+      "status": "COMPLETED",
+      "errors": 6,
+      "ref_words": 38,
+      "wer": 0.15789473684210525,
+      "seconds": 1.0502331000752747,
+      "error_code": null,
+      "cer": 0.08241758241758242,
+      "word_accuracy_proxy_pct": 84.21052631578947,
+      "avg_logprob": -0.13020607660401542
+    },
+    {
+      "audio_path": "C:\\Users\\ASUS\\Downloads\\operational-sense-main (1)\\operational-sense-main\\services\\ai-engine\\data\\b3_noisy_eval\\references\\..\\audio\\medium\\B3-CAL-02_medium.wav",
+      "reference": "To main yah record kar raha hoon sirf testing ke liye ki jo bhi maine banaaya hai audio to text jo system se kaam kar rahe hain na English mein and accuracy kitni achi ho pa rahi hai",
+      "hypothesis": "To main yah record kar raha hoon kuchh testing ke lie ki jo bhi mainne banaaya hai aur yah auto test WhatsApp kaam kar rahe hain in English mein and accuracy kitni achchhi ho pa rahi hai.",
+      "status": "COMPLETED",
+      "errors": 11,
+      "ref_words": 38,
+      "wer": 0.2894736842105263,
+      "seconds": 0.9836412000004202,
+      "error_code": null,
+      "cer": 0.17032967032967034,
+      "word_accuracy_proxy_pct": 71.05263157894737,
+      "avg_logprob": -0.255162857748844
+    },
+    {
+      "audio_path": "C:\\Users\\ASUS\\Downloads\\operational-sense-main (1)\\operational-sense-main\\services\\ai-engine\\data\\b3_noisy_eval\\references\\..\\audio\\high\\B3-CAL-02_high.wav",
+      "reference": "To main yah record kar raha hoon sirf testing ke liye ki jo bhi maine banaaya hai audio to text jo system se kaam kar rahe hain na English mein and accuracy kitni achi ho pa rahi hai",
+      "hypothesis": "To main yah report kar raha hoon uske lie ki jo din hai mainne banaaya hai aur vah to report se naam kar rahe hain.",
+      "status": "COMPLETED",
+      "errors": 25,
+      "ref_words": 38,
+      "wer": 0.6578947368421053,
+      "seconds": 0.945682100020349,
+      "error_code": null,
+      "cer": 0.510989010989011,
+      "word_accuracy_proxy_pct": 34.210526315789465,
+      "avg_logprob": -0.44797593838459737
+    }
+  ]
+}

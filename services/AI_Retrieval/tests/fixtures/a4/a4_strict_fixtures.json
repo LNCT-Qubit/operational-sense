@@ -1,0 +1,400 @@
+{
+  "fixture_set_id": "a4-strict-retrieval-v1",
+  "test_only": true,
+  "expert_verified": false,
+  "is_synthetic": true,
+  "notice": "TEST-ONLY synthetic fixtures for Sprint 3 A4 retrieval tests. Separate from synthetic_cases.json. Never treat as verified operational evidence.",
+  "tenants": {
+    "org_a": "11111111-1111-1111-1111-111111111111",
+    "org_b": "22222222-2222-2222-2222-222222222222"
+  },
+  "default_filters": {
+    "equipment_class_id": "EQ-PUMP",
+    "subsystem_id": 101
+  },
+  "query_text": "[A4Q:STRICT] Pump bearing running hot with grinding noise at normal load",
+  "cardinality_pool": [
+    {
+      "case_reference": "A4-CARD-001",
+      "organization_id": "11111111-1111-1111-1111-111111111111",
+      "equipment_class_id": "EQ-PUMP",
+      "subsystem_id": 101,
+      "subsystem_source_label": "Bearing Assembly",
+      "equipment_model_id": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaa1",
+      "component_name": "Drive-End Rolling Bearing",
+      "symptom_category": "Thermal/Noise",
+      "symptom_text": "[A4C:001] Pump drive-end bearing hot with continuous grinding sound during steady flow.",
+      "symptom_structured": "Bearing overheating with continuous grinding noise.",
+      "operating_status": "Running, steady load",
+      "symptom_frequency": "Continuous",
+      "case_status": "VERIFIED",
+      "retrieval_eligibility": "eligible",
+      "is_synthetic": true,
+      "deleted_at": null,
+      "target_similarity": 0.91,
+      "test_only_note": "In-memory test fixture only"
+    },
+    {
+      "case_reference": "A4-CARD-002",
+      "organization_id": "11111111-1111-1111-1111-111111111111",
+      "equipment_class_id": "EQ-PUMP",
+      "subsystem_id": 101,
+      "subsystem_source_label": "Bearing Assembly",
+      "equipment_model_id": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaa1",
+      "component_name": "Non-Drive-End Bearing",
+      "symptom_category": "Vibration/Noise",
+      "symptom_text": "[A4C:002] Pump bearing housing warm with light whine after shift startup.",
+      "symptom_structured": "Warm bearing housing with light startup whine.",
+      "operating_status": "Running, post-startup",
+      "symptom_frequency": "Intermittent",
+      "case_status": "VERIFIED",
+      "retrieval_eligibility": "eligible",
+      "is_synthetic": true,
+      "deleted_at": null,
+      "target_similarity": 0.84,
+      "test_only_note": "In-memory test fixture only"
+    },
+    {
+      "case_reference": "A4-CARD-003",
+      "organization_id": "11111111-1111-1111-1111-111111111111",
+      "equipment_class_id": "EQ-PUMP",
+      "subsystem_id": 101,
+      "subsystem_source_label": "Bearing Assembly",
+      "equipment_model_id": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaa2",
+      "component_name": "Bearing Housing",
+      "symptom_category": "Thermal",
+      "symptom_text": "[A4C:003] Pump bearing temperature creeping upward during continuous recirculation.",
+      "symptom_structured": "Gradual bearing temperature rise.",
+      "operating_status": "Running, partial load",
+      "symptom_frequency": "Progressive",
+      "case_status": "VERIFIED",
+      "retrieval_eligibility": "eligible",
+      "is_synthetic": true,
+      "deleted_at": null,
+      "target_similarity": 0.76,
+      "test_only_note": "In-memory test fixture only"
+    },
+    {
+      "case_reference": "A4-CARD-004",
+      "organization_id": "11111111-1111-1111-1111-111111111111",
+      "equipment_class_id": "EQ-PUMP",
+      "subsystem_id": 101,
+      "subsystem_source_label": "Bearing Assembly",
+      "equipment_model_id": null,
+      "component_name": "Grease Seal",
+      "symptom_category": "Lubrication",
+      "symptom_text": "[A4C:004] Slight bearing hum and darkened grease observed near bearing cap.",
+      "symptom_structured": "Mild hum with darkened grease.",
+      "operating_status": "Running, normal load",
+      "symptom_frequency": "Continuous",
+      "case_status": "VERIFIED",
+      "retrieval_eligibility": "eligible",
+      "is_synthetic": true,
+      "deleted_at": null,
+      "target_similarity": 0.63,
+      "test_only_note": "In-memory test fixture only"
+    },
+    {
+      "case_reference": "A4-CARD-005",
+      "organization_id": "11111111-1111-1111-1111-111111111111",
+      "equipment_class_id": "EQ-PUMP",
+      "subsystem_id": 101,
+      "subsystem_source_label": "Bearing Assembly",
+      "equipment_model_id": null,
+      "component_name": "Oil Ring",
+      "symptom_category": "Lubrication",
+      "symptom_text": "[A4C:005] Minor bearing casing vibration noted during routine round.",
+      "symptom_structured": "Minor casing vibration.",
+      "operating_status": "Running, low load",
+      "symptom_frequency": "Occasional",
+      "case_status": "VERIFIED",
+      "retrieval_eligibility": "eligible",
+      "is_synthetic": true,
+      "deleted_at": null,
+      "target_similarity": 0.51,
+      "test_only_note": "In-memory test fixture only"
+    }
+  ],
+  "tie_break_pool": [
+    {
+      "case_reference": "A4-TIE-003",
+      "organization_id": "11111111-1111-1111-1111-111111111111",
+      "equipment_class_id": "EQ-PUMP",
+      "subsystem_id": 101,
+      "subsystem_source_label": "Bearing Assembly",
+      "symptom_text": "[A4T:003] Tied similarity bearing symptom C.",
+      "case_status": "VERIFIED",
+      "retrieval_eligibility": "eligible",
+      "is_synthetic": true,
+      "deleted_at": null,
+      "target_similarity": 0.8
+    },
+    {
+      "case_reference": "A4-TIE-001",
+      "organization_id": "11111111-1111-1111-1111-111111111111",
+      "equipment_class_id": "EQ-PUMP",
+      "subsystem_id": 101,
+      "subsystem_source_label": "Bearing Assembly",
+      "symptom_text": "[A4T:001] Tied similarity bearing symptom A.",
+      "case_status": "VERIFIED",
+      "retrieval_eligibility": "eligible",
+      "is_synthetic": true,
+      "deleted_at": null,
+      "target_similarity": 0.8
+    },
+    {
+      "case_reference": "A4-TIE-004",
+      "organization_id": "11111111-1111-1111-1111-111111111111",
+      "equipment_class_id": "EQ-PUMP",
+      "subsystem_id": 101,
+      "subsystem_source_label": "Bearing Assembly",
+      "symptom_text": "[A4T:004] Tied similarity bearing symptom D.",
+      "case_status": "VERIFIED",
+      "retrieval_eligibility": "eligible",
+      "is_synthetic": true,
+      "deleted_at": null,
+      "target_similarity": 0.8
+    },
+    {
+      "case_reference": "A4-TIE-002",
+      "organization_id": "11111111-1111-1111-1111-111111111111",
+      "equipment_class_id": "EQ-PUMP",
+      "subsystem_id": 101,
+      "subsystem_source_label": "Bearing Assembly",
+      "symptom_text": "[A4T:002] Tied similarity bearing symptom B.",
+      "case_status": "VERIFIED",
+      "retrieval_eligibility": "eligible",
+      "is_synthetic": true,
+      "deleted_at": null,
+      "target_similarity": 0.8
+    }
+  ],
+  "eligible_baseline": [
+    {
+      "case_reference": "A4-BASE-001",
+      "organization_id": "11111111-1111-1111-1111-111111111111",
+      "equipment_class_id": "EQ-PUMP",
+      "subsystem_id": 101,
+      "subsystem_source_label": "Bearing Assembly",
+      "symptom_text": "[A4B:001] Eligible baseline pump bearing overheating.",
+      "case_status": "VERIFIED",
+      "retrieval_eligibility": "eligible",
+      "is_synthetic": true,
+      "deleted_at": null,
+      "target_similarity": 0.72
+    },
+    {
+      "case_reference": "A4-BASE-002",
+      "organization_id": "11111111-1111-1111-1111-111111111111",
+      "equipment_class_id": "EQ-PUMP",
+      "subsystem_id": 101,
+      "subsystem_source_label": "Bearing Assembly",
+      "symptom_text": "[A4B:002] Eligible baseline pump bearing slight grinding.",
+      "case_status": "VERIFIED",
+      "retrieval_eligibility": "eligible",
+      "is_synthetic": true,
+      "deleted_at": null,
+      "target_similarity": 0.58
+    }
+  ],
+  "exclusion_scenarios": [
+    {
+      "scenario_id": "EX-01-DRAFT",
+      "description": "DRAFT case with high similarity must never enter strict retrieval",
+      "case": {
+        "case_reference": "A4-EXCL-DRAFT",
+        "organization_id": "11111111-1111-1111-1111-111111111111",
+        "equipment_class_id": "EQ-PUMP",
+        "subsystem_id": 101,
+        "subsystem_source_label": "Bearing Assembly",
+        "symptom_text": "[A4X:HIGH] High-similarity DRAFT bearing case.",
+        "case_status": "DRAFT",
+        "retrieval_eligibility": "demo_only_until_expert_review",
+        "is_synthetic": true,
+        "deleted_at": null,
+        "target_similarity": 0.96
+      },
+      "force_embed": true
+    },
+    {
+      "scenario_id": "EX-02-SUBMITTED",
+      "description": "SUBMITTED case with high similarity must never enter strict retrieval",
+      "case": {
+        "case_reference": "A4-EXCL-SUBMITTED",
+        "organization_id": "11111111-1111-1111-1111-111111111111",
+        "equipment_class_id": "EQ-PUMP",
+        "subsystem_id": 101,
+        "subsystem_source_label": "Bearing Assembly",
+        "symptom_text": "[A4X:HIGH] High-similarity SUBMITTED bearing case.",
+        "case_status": "SUBMITTED",
+        "retrieval_eligibility": "demo_only_until_expert_review",
+        "is_synthetic": true,
+        "deleted_at": null,
+        "target_similarity": 0.96
+      },
+      "force_embed": true
+    },
+    {
+      "scenario_id": "EX-03-REVOKED",
+      "description": "REVOKED case must never enter strict retrieval even if retrieval_eligibility='eligible'",
+      "case": {
+        "case_reference": "A4-EXCL-REVOKED",
+        "organization_id": "11111111-1111-1111-1111-111111111111",
+        "equipment_class_id": "EQ-PUMP",
+        "subsystem_id": 101,
+        "subsystem_source_label": "Bearing Assembly",
+        "symptom_text": "[A4X:HIGH] High-similarity REVOKED bearing case.",
+        "case_status": "REVOKED",
+        "retrieval_eligibility": "eligible",
+        "is_synthetic": true,
+        "deleted_at": null,
+        "target_similarity": 0.96
+      },
+      "force_embed": true
+    },
+    {
+      "scenario_id": "EX-04-WRONG-TENANT",
+      "description": "Wrong-tenant VERIFIED case (org_b) must not appear in org_a retrieval (enforced via PostgreSQL RLS; gap in InMemoryRepository)",
+      "case": {
+        "case_reference": "A4-EXCL-TENANT",
+        "organization_id": "22222222-2222-2222-2222-222222222222",
+        "equipment_class_id": "EQ-PUMP",
+        "subsystem_id": 101,
+        "subsystem_source_label": "Bearing Assembly",
+        "symptom_text": "[A4X:HIGH] High-similarity org_b bearing case.",
+        "case_status": "VERIFIED",
+        "retrieval_eligibility": "eligible",
+        "is_synthetic": true,
+        "deleted_at": null,
+        "target_similarity": 0.96
+      },
+      "force_embed": true
+    },
+    {
+      "scenario_id": "EX-05-WRONG-CLASS",
+      "description": "Wrong equipment class (EQ-MOTOR) must be excluded when filtering EQ-PUMP",
+      "case": {
+        "case_reference": "A4-EXCL-CLASS",
+        "organization_id": "11111111-1111-1111-1111-111111111111",
+        "equipment_class_id": "EQ-MOTOR",
+        "subsystem_id": 101,
+        "subsystem_source_label": "Bearing Assembly",
+        "symptom_text": "[A4X:HIGH] High-similarity EQ-MOTOR bearing case.",
+        "case_status": "VERIFIED",
+        "retrieval_eligibility": "eligible",
+        "is_synthetic": true,
+        "deleted_at": null,
+        "target_similarity": 0.96
+      },
+      "force_embed": false
+    },
+    {
+      "scenario_id": "EX-06-WRONG-SUBSYSTEM",
+      "description": "Wrong subsystem (102) must be excluded when filtering subsystem_id=101",
+      "case": {
+        "case_reference": "A4-EXCL-SUBSYS",
+        "organization_id": "11111111-1111-1111-1111-111111111111",
+        "equipment_class_id": "EQ-PUMP",
+        "subsystem_id": 102,
+        "subsystem_source_label": "Mechanical Seal",
+        "symptom_text": "[A4X:HIGH] High-similarity wrong-subsystem case.",
+        "case_status": "VERIFIED",
+        "retrieval_eligibility": "eligible",
+        "is_synthetic": true,
+        "deleted_at": null,
+        "target_similarity": 0.96
+      },
+      "force_embed": false
+    },
+    {
+      "scenario_id": "EX-07-MISSING-EMBEDDING",
+      "description": "VERIFIED case with missing embedding (NULL) must be excluded without error",
+      "case": {
+        "case_reference": "A4-EXCL-NOEMB",
+        "organization_id": "11111111-1111-1111-1111-111111111111",
+        "equipment_class_id": "EQ-PUMP",
+        "subsystem_id": 101,
+        "subsystem_source_label": "Bearing Assembly",
+        "symptom_text": "[A4X:HIGH] High-similarity case missing embedding.",
+        "case_status": "VERIFIED",
+        "retrieval_eligibility": "eligible",
+        "is_synthetic": true,
+        "deleted_at": null,
+        "target_similarity": 0.96
+      },
+      "omit_embedding": true
+    },
+    {
+      "scenario_id": "EX-08-STALE-STATUS",
+      "description": "Case whose operational_case.case_status became REVOKED while historical_case.status remains VERIFIED must be excluded",
+      "case": {
+        "case_reference": "A4-EXCL-STALE",
+        "organization_id": "11111111-1111-1111-1111-111111111111",
+        "equipment_class_id": "EQ-PUMP",
+        "subsystem_id": 101,
+        "subsystem_source_label": "Bearing Assembly",
+        "symptom_text": "[A4X:HIGH] High-similarity stale-status case.",
+        "case_status": "VERIFIED",
+        "retrieval_eligibility": "eligible",
+        "is_synthetic": true,
+        "deleted_at": null,
+        "target_similarity": 0.96
+      },
+      "mutate_after_embed_status": "REVOKED"
+    },
+    {
+      "scenario_id": "EX-09-MODEL-MISMATCH",
+      "description": "Vector generated by an older/different embedding_model must be excluded from ranking",
+      "case": {
+        "case_reference": "A4-EXCL-MODEL",
+        "organization_id": "11111111-1111-1111-1111-111111111111",
+        "equipment_class_id": "EQ-PUMP",
+        "subsystem_id": 101,
+        "subsystem_source_label": "Bearing Assembly",
+        "symptom_text": "[A4X:HIGH] High-similarity wrong-model vector case.",
+        "case_status": "VERIFIED",
+        "retrieval_eligibility": "eligible",
+        "is_synthetic": true,
+        "deleted_at": null,
+        "target_similarity": 0.96
+      },
+      "override_embedding_model": "other-embedding-model-v0"
+    },
+    {
+      "scenario_id": "EX-10-NULL-SUBSYSTEM",
+      "description": "Case with subsystem_id=NULL must never match strict subsystem_id=101 filter",
+      "case": {
+        "case_reference": "A4-EXCL-NULLSUB",
+        "organization_id": "11111111-1111-1111-1111-111111111111",
+        "equipment_class_id": "EQ-PUMP",
+        "subsystem_id": null,
+        "subsystem_source_label": "Bearing Assembly",
+        "symptom_text": "[A4X:HIGH] High-similarity NULL-subsystem case.",
+        "case_status": "VERIFIED",
+        "retrieval_eligibility": "eligible",
+        "is_synthetic": true,
+        "deleted_at": null,
+        "target_similarity": 0.96
+      },
+      "force_embed": false
+    },
+    {
+      "scenario_id": "EX-11-SOFT-DELETED",
+      "description": "Soft-deleted case (deleted_at set per migration 012) must be excluded (gap in current PostgresRepository SQL & InMemoryRepository)",
+      "case": {
+        "case_reference": "A4-EXCL-DELETED",
+        "organization_id": "11111111-1111-1111-1111-111111111111",
+        "equipment_class_id": "EQ-PUMP",
+        "subsystem_id": 101,
+        "subsystem_source_label": "Bearing Assembly",
+        "symptom_text": "[A4X:HIGH] High-similarity soft-deleted case.",
+        "case_status": "VERIFIED",
+        "retrieval_eligibility": "eligible",
+        "is_synthetic": true,
+        "deleted_at": "2026-12-08T10:00:00Z",
+        "target_similarity": 0.96
+      },
+      "force_embed": false
+    }
+  ]
+}
