@@ -29,7 +29,7 @@ class ReferenceData:
 def load_reference(db_dir: str = DEFAULT_DB_DIR) -> ReferenceData:
     m06 = L.load_m06(db_dir)
     names, subs = {}, {}
-    with open(os.path.join(db_dir, L.PROJECT_FILES["seed_ref"]), encoding="utf-8") as fh:
+    with open(L.resolve_project_file(db_dir, "seed_ref"), encoding="utf-8") as fh:
         seed = fh.read()
     for cid, cname in re.findall(r"\('(EQ-[A-Z]+)', '([^']+)', '[^']*', 'PENDING_REVIEW', 'Equipment_Reference'", seed):
         names[cid] = cname

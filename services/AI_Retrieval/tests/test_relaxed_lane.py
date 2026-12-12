@@ -63,8 +63,27 @@ class TestRelaxedLane(unittest.TestCase):
         self.assertTrue(result.warning_required)
 
     def test_invalid_strict_count_raises_error(self):
-        with self.assertRaises(ValueError):
-            decide_relaxed_lane(4)
+        for bad in (4, -1, True, False, 2.0, None, "1"):
+            with self.assertRaises(ValueError, msg=f"Should reject strict_count={bad!r}"):
+                decide_relaxed_lane(bad)
+
+    def test_non_bool_policy_arguments_raise_error_and_outputs_are_strict_bools(self):
+        for kw in (
+            {"verified": None},
+            {"same_tenant": "false"},
+            {"revoked": 1},
+            {"equipment_present": None},
+            {"subsystem_present": "true"},
+            {"weak_match": 0},
+            {"model_mismatch": "yes"},
+            {"model_missing": None},
+        ):
+            with self.assertRaises(ValueError, msg=f"Should reject {kw!r}"):
+                decide_relaxed_lane(1, **kw)
+
+        decision = decide_relaxed_lane(1, equipment_present=False, subsystem_present=False, weak_match=True)
+        for field_name in ("enabled", "background_only", "informational_only", "warning_required", "counted_as_strict"):
+            self.assertIs(type(getattr(decision, field_name)), bool)
 
 
 if __name__ == "__main__":

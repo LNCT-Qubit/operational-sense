@@ -378,11 +378,15 @@ class A4DemoQueriesAndIsolationTests(unittest.TestCase):
         self.assertEqual(classes, {"EQ-PUMP", "EQ-MOTOR", "EQ-COMP"})
         required_fields = set(dq["relevance_label_template"]["required_fields"])
         allowed_cats = set(dq["relevance_label_template"]["allowed_relevance_categories"])
+        labelled_qids = set()
         for lbl in dq["provisional_relevance_labels"]:
             self.assertEqual(set(lbl.keys()), required_fields)
             self.assertIn(lbl["relevance_category"], allowed_cats)
             self.assertEqual(lbl["review_status"], "PENDING_EXPERT_REVIEW")
             self.assertIsNone(lbl["reviewer"])
+            labelled_qids.add(lbl["query_id"])
+        expected_qids = {q["query_id"] for q in dq["queries"]}
+        self.assertEqual(labelled_qids, expected_qids)
 
 
 if __name__ == "__main__":

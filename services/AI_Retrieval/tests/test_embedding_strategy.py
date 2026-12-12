@@ -7,7 +7,7 @@ import unittest
 from retrieval import text_builder as tb
 from retrieval.embedder import EmbeddingService, to_pgvector_literal
 from retrieval.embedding_config import DEFAULT_DIMENSION, DEFAULT_MODEL, EmbeddingSettings
-from tests.common import ROOT
+from tests.common import ROOT, db_path
 from tests.fakes import HashingBackend, small_settings
 from tests.test_synthetic_dataset import CASES
 
@@ -46,7 +46,7 @@ class EmbeddingText(unittest.TestCase):
         self.assertEqual(tb.build_case_text({"symptom_text": "x", "equipment_class_id": "EQ-UNKNOWN"}), "Symptom (technician): x")
 
     def test_equipment_labels_match_the_database_seed(self):
-        seed = open(os.path.join(ROOT, "database", "seed_data", "010_seed_reference_from_m06.sql"), encoding="utf-8").read()
+        seed = open(db_path("seed_data", "010_seed_reference_from_m06.sql"), encoding="utf-8").read()
         for cid, label in tb.EQUIPMENT_LABELS.items():
             self.assertIn(f"('{cid}', '{label}'", seed)
 
@@ -78,11 +78,13 @@ class Metadata(unittest.TestCase):
 class VectorDimensions(unittest.TestCase):
     def test_configured_model_and_dimension_consistent(self):
         self.assertEqual((DEFAULT_MODEL, DEFAULT_DIMENSION), ("intfloat/multilingual-e5-small", 384))
-        for path in ("database/migrations/006_historical_case_vector.sql", "retrieval/embedding_config.py",
-                     "embedding_strategy/embedding_config.yaml", ".env.example"):
-            txt = open(os.path.join(ROOT, path), encoding="utf-8").read()
+        for path in (db_path("migrations", "006_historical_case_vector.sql"),
+                     os.path.join(ROOT, "retrieval/embedding_config.py"),
+                     os.path.join(ROOT, "embedding_strategy/embedding_config.yaml"),
+                     os.path.join(ROOT, ".env.example")):
+            txt = open(path, encoding="utf-8").read()
             self.assertTrue("384" in txt, path)
-        self.assertIn("vector(384)", open(os.path.join(ROOT, "database/migrations/006_historical_case_vector.sql"), encoding="utf-8").read())
+        self.assertIn("vector(384)", open(db_path("migrations", "006_historical_case_vector.sql"), encoding="utf-8").read())
 
     def test_service_output_has_configured_dimension_and_unit_length(self):
         s = small_settings(); svc = EmbeddingService(s, HashingBackend(s.dimension))
@@ -94,6 +96,17 @@ class VectorDimensions(unittest.TestCase):
 
     def test_default_settings_would_use_384(self):
         self.assertEqual(EmbeddingSettings().dimension, 384)
+
+    def test_reconciled_strategy_docs_cover_unknown_class_and_migration_014(self):
+        strategy_md = open(os.path.join(ROOT, "embedding_strategy", "EMBEDDING_STRATEGY.md"), encoding="utf-8").read()
+        config_yaml = open(os.path.join(ROOT, "embedding_strategy", "embedding_config.yaml"), encoding="utf-8").read()
+        origin_md = open(os.path.join(ROOT, "documentation", "origin", "M08", "embedding_strategy.md"), encoding="utf-8").read()
+        self.assertIn("014_embedding_metadata.sql", strategy_md)
+        self.assertIn("omits the `Equipment:` line", strategy_md)
+        self.assertIn("unpinned", config_yaml)
+        self.assertIn("014_embedding_metadata.sql", config_yaml)
+        self.assertIn("ARCHIVED ORIGIN DOC", origin_md)
+        self.assertEqual(tb.build_case_text({"symptom_text": "abc", "equipment_class_id": "EQ-TURBINE"}), "Symptom (technician): abc")
 
 
 if __name__ == "__main__":

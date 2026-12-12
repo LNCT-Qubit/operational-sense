@@ -1,5 +1,7 @@
 # M08 Embedding Strategy
 
+> **ARCHIVED ORIGIN DOC (M08 v1):** Superseded for Sprint 3 (`symptom-side-v2` with `Equipment:` / `Subsystem:` lines and `database/migrations/014_embedding_metadata.sql` provenance columns) by [`embedding_strategy/EMBEDDING_STRATEGY.md`](../../../embedding_strategy/EMBEDDING_STRATEGY.md). Retained below for historical M08 design traceability only.
+
 **Status: PROVISIONAL — not approved by the team.** Nothing below has been validated with a real model run (no model could be downloaded or executed in the environment where this was written). Model facts (dimensions, token limits, licences, prefixes) are quoted from my memory of the public model cards and **must be re-checked on the model pages before approval**.
 
 ## 1. Selected model (provisional)

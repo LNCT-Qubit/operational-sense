@@ -7,9 +7,9 @@ import unittest
 from case_schema import case_validation as cv, validator
 from case_schema.reference_data import load_reference
 from integration import mapping
-from tests.common import ROOT
+from tests.common import PROJECT, ROOT, db_path
 
-REF = load_reference(os.path.join(ROOT, "database"))
+REF = load_reference(PROJECT)
 SCHEMA = cv.load_schema()
 
 
@@ -123,7 +123,7 @@ class SchemaToDatabaseMapping(unittest.TestCase):
         self.assertEqual(cov["columns_without_property"], [])
 
     def test_mapped_columns_exist_in_migration_005(self):
-        sql = open(os.path.join(ROOT, "database", "migrations", "005_cases.sql"), encoding="utf-8").read()
+        sql = open(db_path("migrations", "005_cases.sql"), encoding="utf-8").read()
         for col in mapping.CASE_COLUMNS:
             self.assertIn(col, sql, col)
 

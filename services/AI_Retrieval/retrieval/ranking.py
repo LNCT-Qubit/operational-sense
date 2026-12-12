@@ -30,7 +30,7 @@ def _extract_sort_key(candidate: object, index: int) -> tuple[float, str]:
         )
 
     case_id = candidate.get("case_id")
-    if case_id is None or (isinstance(case_id, str) and not case_id.strip()):
+    if case_id is None or isinstance(case_id, bool) or (isinstance(case_id, str) and not case_id.strip()):
         raise RankingInputError(f"Candidate at index {index} is missing a valid 'case_id'.")
 
     case_reference = candidate.get("case_reference")
@@ -65,6 +65,8 @@ def _extract_sort_key(candidate: object, index: int) -> tuple[float, str]:
 
 def rank_eligible_candidates(
     candidates: Sequence[Mapping[str, Any]],
+    *,
+    query_context: Mapping[str, Any] | str | None = None,
 ) -> list[dict[str, Any]]:
     """Order already-eligible candidate cases by similarity descending, tie-breaking by case_reference ascending.
 
@@ -75,6 +77,16 @@ def rank_eligible_candidates(
         ``PostgresRepository.search()`` or ``InMemoryRepository.search()``),
         each carrying ``case_id``, ``case_reference``, and precomputed finite
         ``similarity``.
+    query_context:
+        Optional query context passed by retrieval callers for interface parity.
+        Never used for filtering or score invention inside the ranker.
+
+    Notes
+    -----
+    Preserves duplicate ``case_id`` entries and finite out-of-range numeric
+    ``similarity`` values without silent filtering, deduplication, or score
+    clipping; upstream eligibility and deduplication remain caller/repository
+    responsibilities.
 
     Returns
     -------
@@ -83,6 +95,7 @@ def rank_eligible_candidates(
         metadata field, and similarity value, ordered deterministically without
         filtering or top-K slicing.
     """
+    _ = query_context  # accepted for contract parity; ranking depends solely on precomputed similarity & case_reference
     if candidates is None or isinstance(candidates, (str, bytes, Mapping)):
         raise RankingInputError(
             f"candidates must be a sequence of candidate mappings, got {type(candidates).__name__}."

@@ -24,7 +24,9 @@ from .search import search_similar_cases
 ROOT = Path(__file__).resolve().parent.parent
 DATASET_PATH = ROOT / "retrieval" / "evaluation" / "m08_eval_dataset.json"
 REPORT_DIR = ROOT / "retrieval" / "evaluation" / "reports"
-SEED_CASES_SQL = ROOT / "database" / "Operational_Sense_Step4_5_Import_Operational_Cases.sql"
+_LOCAL_SEED_SQL = ROOT / "database" / "Operational_Sense_Step4_5_Import_Operational_Cases.sql"
+_REPO_SEED_SQL = ROOT.parent.parent / "database" / "scripts" / "Operational_Sense_Step4_5_Import_Operational_Cases.sql"
+SEED_CASES_SQL = _LOCAL_SEED_SQL if _LOCAL_SEED_SQL.is_file() else _REPO_SEED_SQL
 
 
 def load_dataset(path: Path = DATASET_PATH) -> dict:
