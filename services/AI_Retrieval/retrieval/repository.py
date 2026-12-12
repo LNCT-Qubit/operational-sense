@@ -7,6 +7,7 @@ documentation/m08/M08_FINAL_REPORT.md.
 """
 from __future__ import annotations
 
+from contextlib import nullcontext
 import json
 import re
 import uuid
@@ -25,6 +26,16 @@ CASE_TEXT_COLUMNS = (
     "symptom_text", "symptom_structured", "component_name", "subsystem_source_label",
     "symptom_category", "operating_status", "symptom_frequency",
 )
+WITHDRAW_ALLOWED_STATUSES = frozenset({"REVOKED", "REJECTED"})
+
+
+def _parse_uuid(value: Any, field_name: str) -> uuid.UUID:
+    if value is None or not str(value).strip():
+        raise ValueError(f"{field_name} is required and must be a valid UUID.")
+    try:
+        return uuid.UUID(str(value).strip())
+    except ValueError:
+        raise ValueError(f"{field_name} must be a valid UUID, got {value!r}.") from None
 
 
 def _wrap(exc: Exception) -> StorageError:
@@ -61,7 +72,7 @@ class PostgresRepository:
             "SELECT c.case_id, c.case_reference, c.organization_id, c.equipment_class_id, "
             "c.subsystem_id, c.equipment_model_id, c.case_status, c.retrieval_eligibility, "
             + ", ".join("c." + col for col in CASE_TEXT_COLUMNS)
-            + f" FROM operational_case c WHERE {cond} ORDER BY c.case_reference"
+            + f" FROM operational_case c WHERE c.deleted_at IS NULL AND {cond} ORDER BY c.case_reference"
         )
         params: list = []
         if limit is not None:
@@ -108,16 +119,71 @@ class PostgresRepository:
             raise _wrap(exc) from None
 
     def withdraw_ineligible(self, include_demo: bool) -> int:
-        """Clear vectors of cases that are no longer eligible (and mirror their new status)."""
+        """Clear vectors of cases that are no longer eligible or are soft-deleted."""
         cond = eligibility.sql_condition("c", include_demo)
         sql = (
-            "UPDATE historical_case h SET status = c.case_status, embedding = NULL, embedding_model = NULL, "
-            "embedding_dimension = NULL, embedding_text_sha256 = NULL, embedding_text_version = NULL "
+            "UPDATE historical_case h "
+            "SET status = CASE WHEN c.deleted_at IS NOT NULL THEN 'REVOKED' ELSE c.case_status END, "
+            "embedding = NULL, embedding_model = NULL, embedding_dimension = NULL, "
+            "embedding_text_sha256 = NULL, embedding_text_version = NULL, embedded_at = NULL "
             "FROM operational_case c WHERE c.case_id = h.case_id AND h.embedding IS NOT NULL "
-            f"AND NOT {cond}"
+            f"AND (c.deleted_at IS NOT NULL OR NOT {cond})"
         )
         try:
             return self.conn.execute(sql).rowcount
+        except _DB_ERRORS as exc:
+            raise _wrap(exc) from None
+
+    def withdraw_case(self, case_id: str, *, actor: str, reason: str, new_status: str = "REVOKED") -> int:
+        """Invalidate stored vector for one tenant-owned revoked/rejected case and atomically log audit_log."""
+        org_uuid = _parse_uuid(self.organization_id, "organization_id")
+        case_uuid = _parse_uuid(case_id, "case_id")
+        if not isinstance(new_status, str) or new_status not in WITHDRAW_ALLOWED_STATUSES:
+            allowed = ", ".join(sorted(WITHDRAW_ALLOWED_STATUSES))
+            raise ValueError(f"Invalid revocation status {new_status!r}; allowed statuses: {allowed}.")
+        if not isinstance(actor, str) or not actor.strip():
+            raise ValueError("actor must be a non-empty string.")
+        if not isinstance(reason, str) or not reason.strip():
+            raise ValueError("reason must be a non-empty string.")
+
+        actor_clean = actor.strip()
+        reason_clean = reason.strip()
+        tx_ctx = self.conn.transaction() if callable(getattr(self.conn, "transaction", None)) else nullcontext()
+        try:
+            with tx_ctx:
+                res = self.conn.execute(
+                    "UPDATE historical_case h "
+                    "SET status = %s, embedding = NULL, embedding_model = NULL, "
+                    "embedding_dimension = NULL, embedding_text_sha256 = NULL, embedding_text_version = NULL, "
+                    "embedded_at = NULL "
+                    "FROM operational_case c "
+                    "WHERE h.case_id = c.case_id AND h.case_id = %s "
+                    "AND h.organization_id = %s AND c.organization_id = %s",
+                    (new_status, case_uuid, org_uuid, org_uuid),
+                )
+                updated = int(res.rowcount or 0)
+                if updated <= 0:
+                    return 0
+                self.conn.execute(
+                    "INSERT INTO audit_log (organization_id, actor, action, entity_type, entity_id, details) "
+                    "VALUES (%s, %s, 'CASE_REVOCATION_PROPAGATED', 'historical_case', %s, %s::jsonb)",
+                    (
+                        org_uuid,
+                        actor_clean,
+                        case_uuid,
+                        json.dumps(
+                            {
+                                "case_id": str(case_uuid),
+                                "organization_id": str(org_uuid),
+                                "actor": actor_clean,
+                                "reason": reason_clean,
+                                "status": new_status,
+                            },
+                            default=str,
+                        ),
+                    ),
+                )
+                return updated
         except _DB_ERRORS as exc:
             raise _wrap(exc) from None
 
@@ -137,11 +203,13 @@ class PostgresRepository:
                equipment_class_id: Optional[str] = None, subsystem_id: Optional[int] = None,
                equipment_model_id: Optional[str] = None, taxonomy_code: Optional[str] = None,
                failure_mode_id: Optional[str] = None, is_synthetic: Optional[bool] = None,
-               embedding_model: Optional[str] = None) -> list[dict]:
+               embedding_model: Optional[str] = None,
+               exclude_case_ids: Optional[Sequence[Any]] = None) -> list[dict]:
         cond = eligibility.sql_condition("c", include_demo)
         where = [
             "h.embedding IS NOT NULL",
             "h.status = c.case_status",  # ignore a stale status copy in historical_case
+            "c.deleted_at IS NULL",
             cond,
         ]
         params: dict[str, Any] = {"q": query_literal, "limit": int(limit)}
@@ -155,6 +223,9 @@ class PostgresRepository:
             where.append("c.equipment_model_id = %(mdl)s"); params["mdl"] = equipment_model_id
         if is_synthetic is not None:
             where.append("c.is_synthetic = %(syn)s"); params["syn"] = bool(is_synthetic)
+        if exclude_case_ids:
+            where.append("NOT (c.case_id = ANY(%(exclude_ids)s))")
+            params["exclude_ids"] = [uuid.UUID(str(c)) for c in exclude_case_ids]
         if taxonomy_code is not None or failure_mode_id is not None:
             # case_failure_mapping is covered by RLS through its parent case; values are bound parameters.
             sub = ["m.case_id = c.case_id"]
@@ -164,7 +235,7 @@ class PostgresRepository:
                 sub.append("m.failure_mode_id = %(fm)s"); params["fm"] = failure_mode_id
             where.append("EXISTS (SELECT 1 FROM case_failure_mapping m WHERE " + " AND ".join(sub) + ")")
         sql = (
-            "SELECT c.case_id, c.case_reference, c.case_status, c.retrieval_eligibility, "
+            "SELECT c.case_id, c.organization_id, c.case_reference, c.case_status, c.retrieval_eligibility, "
             "c.equipment_class_id, c.subsystem_id, c.subsystem_source_label, c.equipment_model_id, "
             "c.component_name, c.symptom_category, c.symptom_text, c.symptom_structured, "
             "c.source_reliability, c.is_synthetic, c.primary_suspected_cause, c.corrective_action_text, "

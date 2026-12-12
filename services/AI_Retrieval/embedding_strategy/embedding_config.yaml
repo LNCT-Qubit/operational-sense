@@ -5,7 +5,9 @@ text_builder_version: symptom-side-v2
 model:
   provider: sentence-transformers
   name: intfloat/multilingual-e5-small
-  dimension: 384            # must equal historical_case.embedding vector(384) in migration 006
+  revision: unpinned        # HF commit revision not yet pinned; verify & pin on first real inference run
+  dimension: 384            # must equal historical_case.embedding vector(384) in database/migrations/006_historical_case_vector.sql
+  provenance_migration: database/migrations/014_embedding_metadata.sql
   query_prefix: "query: "
   document_prefix: "passage: "
   normalization: l2         # cosine distance == dot-product ranking
@@ -17,6 +19,7 @@ similarity:
   top_k: 3
 index:
   type: none                # exact scan; ~50 vectors. HNSW (vector_cosine_ops) only when thousands of vectors exist
+# equipment_class_id renders via EQUIPMENT_LABELS in retrieval/text_builder.py; unknown class IDs omit the Equipment line.
 embedded_fields: [symptom_text, symptom_structured, equipment_class_id, subsystem_source_label, component_name, symptom_category, operating_status, symptom_frequency]
 metadata_filters: [equipment_class_id, subsystem_id, equipment_model_id, taxonomy_code, failure_mode_id, case_status, retrieval_eligibility, is_synthetic]
 excluded_from_embedding: [primary_suspected_cause, alternative_causes, confirmed_cause, failure_mechanism, differential_diagnosis, corrective_action_text, required_spares_text, acceptance_criteria, troubleshooting_steps, observed_outcome]

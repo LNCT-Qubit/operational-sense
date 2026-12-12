@@ -9,6 +9,7 @@ import logging
 from dataclasses import dataclass, field, asdict
 from typing import Any, Optional
 
+from . import eligibility
 from .embedder import EmbeddingService, to_pgvector_literal
 from .errors import DimensionMismatchError
 from .text_builder import TEXT_BUILDER_VERSION, build_case_text, text_sha256
@@ -48,7 +49,7 @@ def check_dimension_matches_database(repo: Any, service: EmbeddingService) -> No
 
 def run_ingestion(repo: Any, service: EmbeddingService, *, include_demo: bool = False,
                   limit: Optional[int] = None, dry_run: bool = False,
-                  withdraw_ineligible: bool = False, actor: str = "m08-embed-cases") -> IngestSummary:
+                  withdraw_ineligible: bool = True, actor: str = "m08-embed-cases") -> IngestSummary:
     summary = IngestSummary(model=service.model_name, dimension=service.dimension,
                             include_demo=include_demo, dry_run=dry_run)
     if service.is_mock and not getattr(repo, "ALLOWS_MOCK_VECTORS", False):
@@ -62,6 +63,13 @@ def run_ingestion(repo: Any, service: EmbeddingService, *, include_demo: bool = 
 
     prepared: list[tuple[dict, str]] = []
     for case in cases:
+        # Defense-in-depth: never allow revoked/soft-deleted/ineligible cases into vector storage.
+        if case.get("deleted_at") is not None:
+            log.warning("Skipping %s: case is soft-deleted", case.get("case_reference"))
+            continue
+        if eligibility.evidence_level(case.get("case_status"), case.get("retrieval_eligibility"), include_demo=include_demo) is None:
+            log.warning("Skipping %s: case is not eligible", case.get("case_reference"))
+            continue
         text = build_case_text(case)
         if text is None:
             summary.skipped_no_text.append(case.get("case_reference"))

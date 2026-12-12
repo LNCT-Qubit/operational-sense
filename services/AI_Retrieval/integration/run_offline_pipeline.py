@@ -18,7 +18,7 @@ import platform
 import sys
 from datetime import datetime, timezone
 
-from case_schema.reference_data import load_reference
+from case_schema.reference_data import DEFAULT_DB_DIR, load_reference
 from retrieval.embedder import EmbeddingService
 from retrieval.ingest import run_ingestion
 from retrieval.search import search_similar_cases
@@ -36,7 +36,8 @@ QUERIES = [  # technician-style queries; NOT a measured evaluation set
 
 
 def run(dataset_path: str) -> dict:
-    ref = load_reference(os.path.join(ROOT, "database"))
+    local_db = os.path.join(ROOT, "database")
+    ref = load_reference(local_db if os.path.isdir(local_db) else DEFAULT_DB_DIR)
     cases = load_dataset(dataset_path)
     rep = prepare(cases, ref)
     settings = small_settings()

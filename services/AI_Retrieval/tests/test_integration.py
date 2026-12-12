@@ -8,12 +8,12 @@ from integration.run_offline_pipeline import run
 from retrieval.embedder import EmbeddingService
 from retrieval.ingest import run_ingestion
 from retrieval.search import search_similar_cases
-from tests.common import ROOT
+from tests.common import PROJECT, ROOT
 from tests.fakes import HashingBackend, InMemoryRepository, small_settings
 from tests.test_synthetic_dataset import CASES, DATA
 import os
 
-REF = load_reference(os.path.join(ROOT, "database"))
+REF = load_reference(PROJECT)
 
 
 def stack(cases):

@@ -254,7 +254,7 @@
     },
     {
       "scenario_id": "EX-04-WRONG-TENANT",
-      "description": "Wrong-tenant VERIFIED case (org_b) must not appear in org_a retrieval (enforced via PostgreSQL RLS; gap in InMemoryRepository)",
+      "description": "Wrong-tenant VERIFIED case (org_b) must not appear in org_a retrieval (enforced by PostgreSQL RLS, InMemoryRepository tenant isolation, and fail-closed search checks; live PG/RLS execution pending)",
       "case": {
         "case_reference": "A4-EXCL-TENANT",
         "organization_id": "22222222-2222-2222-2222-222222222222",
@@ -380,7 +380,7 @@
     },
     {
       "scenario_id": "EX-11-SOFT-DELETED",
-      "description": "Soft-deleted case (deleted_at set per migration 012) must be excluded (gap in current PostgresRepository SQL & InMemoryRepository)",
+      "description": "Soft-deleted case (deleted_at set per migration 012) must be excluded by c.deleted_at IS NULL in PostgresRepository SQL, InMemoryRepository, and _filter_and_rank_rows() (live PG execution pending)",
       "case": {
         "case_reference": "A4-EXCL-DELETED",
         "organization_id": "11111111-1111-1111-1111-111111111111",

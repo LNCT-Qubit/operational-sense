@@ -25,8 +25,20 @@ M06_COLS = ["equipment_class_id", "equipment_class", "subsystem_assembly", "subs
             "model_information_note", "review_status"]
 
 
+def resolve_project_file(project, key):
+    rel = PROJECT_FILES[key]
+    direct = os.path.join(project, rel)
+    if os.path.exists(direct):
+        return direct
+    subdir = "seeds" if key in ("seed_ref", "seed_assets") else "scripts"
+    cand = os.path.join(project, subdir, os.path.basename(rel))
+    if os.path.exists(cand):
+        return cand
+    return direct
+
+
 def _read(project, key):
-    with open(os.path.join(project, PROJECT_FILES[key]), encoding="utf-8") as fh:
+    with open(resolve_project_file(project, key), encoding="utf-8") as fh:
         return fh.read()
 
 

@@ -10,11 +10,13 @@ from retrieval.embedding_config import ConfigError, check_known_dimension, load_
 from retrieval.errors import DimensionMismatchError, MockEmbeddingError
 from retrieval.repository import PostgresRepository
 from retrieval.search import search_similar_cases
-from tests.common import ROOT
+from tests.common import ROOT, db_path
 from tests.fakes import HashingBackend, InMemoryRepository, WrongDimensionBackend, make_case, small_settings, DIM
 
 
 def read(*p):
+    if p and p[0] == "database":
+        return open(db_path(*p[1:]), encoding="utf-8").read()
     return open(os.path.join(ROOT, *p), encoding="utf-8").read()
 
 
