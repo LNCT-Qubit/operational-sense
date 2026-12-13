@@ -89,11 +89,11 @@ def _to_repo_case(spec: dict) -> dict:
     return case
 
 
-def _build_controlled_stack(specs: list[dict], *, extra_embed: list[dict] | None = None):
+def _build_controlled_stack(specs: list[dict], *, extra_embed: list[dict] | None = None, organization_id: str | None = None):
     sim_map = {s["symptom_text"]: s["target_similarity"] for s in specs}
     cases = [_to_repo_case(s) for s in specs]
     service = EmbeddingService(small_settings(), ControlledMockBackend(sim_map))
-    repo = InMemoryRepository(cases)
+    repo = InMemoryRepository(cases, organization_id=organization_id)
     run_ingestion(repo, service, include_demo=False)
     for spec in extra_embed or []:
         row = _to_repo_case(spec["case"])
@@ -238,14 +238,13 @@ class A4ExclusionTests(unittest.TestCase):
 
     def _run_exclusion(self, scenario_id: str):
         sc = self.scenarios[scenario_id]
+        org_a = self.data["tenants"]["org_a"]
         specs = list(self.baseline)
-        extra_embed = []
         if sc.get("omit_embedding"):
-            specs_to_ingest = list(self.baseline)
             all_cases = [_to_repo_case(s) for s in self.baseline] + [_to_repo_case(sc["case"])]
             sim_map = {s["symptom_text"]: s["target_similarity"] for s in self.baseline + [sc["case"]]}
             service = EmbeddingService(small_settings(), ControlledMockBackend(sim_map))
-            repo = InMemoryRepository(all_cases)
+            repo = InMemoryRepository(all_cases, organization_id=org_a)
             # Embed only baseline; leave target case with no historical_case vector
             for base in all_cases[:-1]:
                 vec = service.embed_documents([base["symptom_text"]])[0]
@@ -255,7 +254,7 @@ class A4ExclusionTests(unittest.TestCase):
             sim_map = {s["symptom_text"]: s["target_similarity"] for s in specs_all}
             cases = [_to_repo_case(s) for s in specs_all]
             service = EmbeddingService(small_settings(), ControlledMockBackend(sim_map))
-            repo = InMemoryRepository(cases)
+            repo = InMemoryRepository(cases, organization_id=org_a)
             for row in cases[:-1]:
                 vec = service.embed_documents([row["symptom_text"]])[0]
                 repo.upsert_embedding(row, to_pgvector_literal(vec), {"model": service.model_name})
@@ -265,7 +264,7 @@ class A4ExclusionTests(unittest.TestCase):
             repo.upsert_embedding(bad_row, to_pgvector_literal(vec), {"model": model_name})
         else:
             specs.append(sc["case"])
-            repo, service, _ = _build_controlled_stack(specs)
+            repo, service, _ = _build_controlled_stack(specs, organization_id=org_a)
             if sc.get("mutate_after_embed_status"):
                 for c in repo.cases:
                     if c["case_reference"] == sc["case"]["case_reference"]:

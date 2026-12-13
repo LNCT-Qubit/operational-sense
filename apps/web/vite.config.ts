@@ -9,8 +9,9 @@ export default defineConfig(({ mode }) => {
     plugins: [react(), tailwindcss()],
     // Dev only: forward /api calls to the backend so the browser sees one origin (no CORS setup needed).
     server: {
+      host: '127.0.0.1',
       proxy: {
-        '/api': { target: env.VITE_DEV_API_TARGET || 'http://localhost:3000', changeOrigin: true },
+        '/api': { target: env.VITE_DEV_API_TARGET || 'http://127.0.0.1:3000', changeOrigin: true },
       },
     },
   }

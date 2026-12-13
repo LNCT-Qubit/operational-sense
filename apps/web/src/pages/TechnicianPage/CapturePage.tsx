@@ -1,22 +1,46 @@
 import { useState } from 'react';
 import { getAccessToken, getCurrentUser } from '../../api/session';
 import { getServerRecordingState, upsertDraftRequest } from '../../api/drafts';
-import { EQUIPMENT_TAXONOMY } from '../../data/equipmentTaxonomy';
+import {
+  createDraftCaseRequest,
+  resolveServerSubsystemId,
+  searchSimilarCases,
+  type GuidedSessionStep,
+  type SearchSimilarResponse,
+} from '../../api/search';
+import {
+  EQUIPMENT_TAXONOMY,
+  getSubsystemsForClass,
+  normalizeSubsystem,
+  resolveEquipmentClass,
+} from '../../data/equipmentTaxonomy';
 import {
   extensionFromAudioMime,
   formatDuration,
   resolveAudioFileMimeType,
   useAudioRecorder,
 } from '../../features/useAudioRecorder';
-import { DraftStorageError, getDraftById, saveDraft } from '../../features/draftStore';
+import { DraftStorageError, getDraftById, markDraftServerSynced, saveDraft } from '../../features/draftStore';
 import { useNetworkStatus } from '../../hooks/useNetworkStatus';
 import { syncPendingDrafts } from '../../services/syncManager';
 import { Icon } from '../../component/technicainComponent/Icons';
 import { CaptureProgress } from '../../component/technicainComponent/CaptureProgress';
+import { MatchesPage } from './MatchesPage';
+import { TroubleshootPage } from './TroubleshootPage';
+import { ResolvePage } from './ResolvePage';
 import { Field, PageIntro, StorageAlertBanner } from './shared';
 import type { Draft } from './helpers';
 
-type CaptureStage = 'capture' | 'pipeline' | 'review';
+type CaptureStage = 'capture' | 'pipeline' | 'review' | 'matches' | 'troubleshoot' | 'resolve';
+
+const STEPPER_ITEMS: Array<{ id: CaptureStage; label: string }> = [
+  { id: 'capture', label: 'Capture' },
+  { id: 'pipeline', label: 'Pipeline' },
+  { id: 'review', label: 'Review' },
+  { id: 'matches', label: 'Matches' },
+  { id: 'troubleshoot', label: 'Troubleshoot' },
+  { id: 'resolve', label: 'Resolve' },
+];
 
 const emptyDraft = (): Pick<
   Draft,
@@ -45,6 +69,8 @@ const emptyDraft = (): Pick<
   duration: 0,
 });
 
+const emptyMeasurements = () => ({ rpm: '', temp_c: '', pressure: '', load_pct: '' });
+
 export function CapturePage({
   onSave,
   onBackToDashboard,
@@ -52,7 +78,7 @@ export function CapturePage({
   onDismissStorageError,
 }: {
   onSave: (draft: Draft) => Promise<void>;
-  onBackToDashboard: () => void;
+  onBackToDashboard: (noticeMessage?: string) => void;
   storageError: string | null;
   onDismissStorageError: () => void;
 }) {
@@ -60,19 +86,26 @@ export function CapturePage({
   const recorder = useAudioRecorder();
   const [mode, setMode] = useState<'voice' | 'text'>('voice');
   const [form, setForm] = useState(emptyDraft);
+  const [measurements, setMeasurements] = useState(emptyMeasurements);
   const [equipmentClassId, setEquipmentClassId] = useState('');
   const [files, setFiles] = useState<File[]>([]);
   const [saving, setSaving] = useState(false);
   const [loadingReview, setLoadingReview] = useState(false);
   const [pipelineSettled, setPipelineSettled] = useState(false);
   const [message, setMessage] = useState('');
-  const [confirmed, setConfirmed] = useState(false);
   const [stage, setStage] = useState<CaptureStage>('capture');
   const [referenceId, setReferenceId] = useState('');
+  const [caseId, setCaseId] = useState<string | null>(null);
   const [transcript, setTranscript] = useState('');
   const [savedHasAudio, setSavedHasAudio] = useState(false);
 
+  const [searchingMatches, setSearchingMatches] = useState(false);
+  const [matchesError, setMatchesError] = useState<string | null>(null);
+  const [matchesResponse, setMatchesResponse] = useState<SearchSimilarResponse | null>(null);
+  const [guidedSteps, setGuidedSteps] = useState<GuidedSessionStep[]>([]);
+
   const selectedClass = EQUIPMENT_TAXONOMY.find((c) => c.id === equipmentClassId);
+  const canonicalSubsystems = getSubsystemsForClass(equipmentClassId);
   const recording = recorder.status === 'recording';
   const paused = recorder.status === 'paused';
   const requesting = recorder.status === 'requesting';
@@ -81,16 +114,28 @@ export function CapturePage({
   const update = (key: keyof typeof form, value: string) =>
     setForm((current) => ({ ...current, [key]: value }));
 
+  const buildMeasurementMap = (): Record<string, string> | null => {
+    const cleaned: Record<string, string> = {};
+    for (const [k, v] of Object.entries(measurements)) {
+      if (v.trim()) cleaned[k] = v.trim();
+    }
+    return Object.keys(cleaned).length > 0 ? cleaned : null;
+  };
+
   const resetAll = () => {
     setStage('capture');
     setForm(emptyDraft());
+    setMeasurements(emptyMeasurements());
     setEquipmentClassId('');
     setFiles([]);
     setReferenceId('');
+    setCaseId(null);
     setTranscript('');
     setPipelineSettled(false);
     setMessage('');
-    setConfirmed(false);
+    setMatchesError(null);
+    setMatchesResponse(null);
+    setGuidedSteps([]);
     recorder.discardRecording();
   };
 
@@ -124,10 +169,13 @@ export function CapturePage({
     setMessage('');
     const draftId = crypto.randomUUID();
     const recordedAt = new Date().toISOString();
+    const mMap = buildMeasurementMap();
 
     try {
       await onSave({
         ...form,
+        ...(equipmentClassId ? { equipmentClassId } : {}),
+        ...(mMap ? { measurements: mMap } : {}),
         id: draftId,
         date: recordedAt,
         recordedAt,
@@ -168,13 +216,18 @@ export function CapturePage({
         const text = state.transcription?.transcript ?? '';
         const ext = (state.draft?.extraction ?? {}) as Record<string, string | null | undefined>;
         setTranscript(text);
-        setForm((cur) => ({
-          ...cur,
-          equipment: ext.equipment ?? cur.equipment,
-          symptom: ext.symptom ?? cur.symptom,
-          operatingCondition: ext.operating_condition ?? '',
-          observation: ext.observation ?? (cur.observation || text),
-        }));
+        setForm((cur) => {
+          const nextEquip = ext.equipment ?? cur.equipment;
+          const normSub = normalizeSubsystem(equipmentClassId || nextEquip, cur.subsystem)?.name ?? cur.subsystem;
+          return {
+            ...cur,
+            equipment: nextEquip,
+            subsystem: normSub,
+            symptom: ext.symptom ?? cur.symptom,
+            operatingCondition: ext.operating_condition ?? '',
+            observation: ext.observation ?? (cur.observation || text),
+          };
+        });
       }
     } catch {
       // Keep existing form values if server state could not be fetched
@@ -184,33 +237,44 @@ export function CapturePage({
     }
   }
 
-  async function handleConfirmAndFinish() {
+  async function persistReviewLocally(syncStatus: 'pending' | 'completed', linkedCaseId?: string | null) {
+    const existing = referenceId ? await getDraftById(referenceId) : null;
+    const recordedAt = existing?.recordedAt ?? new Date().toISOString();
+    const resolvedClass = resolveEquipmentClass(equipmentClassId || form.equipment);
+    const normSub = normalizeSubsystem(resolvedClass?.id, form.subsystem)?.name ?? form.subsystem;
+    const mMap = buildMeasurementMap();
+
+    await saveDraft({
+      ...(existing ?? {}),
+      ...form,
+      subsystem: normSub,
+      ...(resolvedClass ? { equipmentClassId: resolvedClass.id } : {}),
+      ...(mMap ? { measurements: mMap } : {}),
+      ...(linkedCaseId ? { caseId: linkedCaseId } : {}),
+      id: referenceId || existing?.id || crypto.randomUUID(),
+      date: existing?.date ?? recordedAt,
+      recordedAt,
+      mode: existing?.mode ?? (savedHasAudio ? 'Voice' : 'Text'),
+      duration: existing?.duration ?? 0,
+      attachments: existing?.attachments ?? [],
+      syncStatus,
+    });
+    return { existing, recordedAt, resolvedClass, normSub, mMap };
+  }
+
+  async function handleSaveDraftOnly() {
     setSaving(true);
-    setConfirmed(true);
     setMessage('');
     try {
-      const existing = referenceId ? await getDraftById(referenceId) : null;
-      const recordedAt = existing?.recordedAt ?? new Date().toISOString();
-
-      await saveDraft({
-        ...(existing ?? {}),
-        ...form,
-        id: referenceId,
-        date: existing?.date ?? recordedAt,
-        recordedAt,
-        mode: existing?.mode ?? (savedHasAudio ? 'Voice' : 'Text'),
-        duration: existing?.duration ?? 0,
-        attachments: existing?.attachments ?? [],
-        syncStatus: 'pending',
-      });
-
+      const { existing, recordedAt, normSub } = await persistReviewLocally('pending', caseId);
       if (navigator.onLine && getAccessToken()) {
-        await upsertDraftRequest({
+        const upRes = await upsertDraftRequest({
           clientDraftId: referenceId,
           recordingId: existing?.serverRecordingId ?? null,
+          caseId,
           captureMode: (existing?.mode ?? (savedHasAudio ? 'Voice' : 'Text')).toLowerCase() === 'voice' ? 'voice' : 'text',
           equipment: form.equipment,
-          subsystem: form.subsystem,
+          subsystem: normSub,
           symptom: form.symptom,
           observation: form.observation,
           probableCause: form.cause,
@@ -219,14 +283,115 @@ export function CapturePage({
           safetyNotes: form.operatingCondition || form.safety,
           durationMs: existing?.durationMs ?? existing?.duration ?? null,
           recordedAt,
-          status: 'PENDING_REVIEW',
+          status: 'DRAFT',
         });
+        if (upRes.data?.draft?.id) {
+          await markDraftServerSynced(referenceId, upRes.data.draft.id).catch(() => {});
+        }
       } else {
         void syncPendingDrafts();
       }
-
       resetAll();
-      onBackToDashboard();
+      onBackToDashboard('Draft saved locally.');
+    } catch (error) {
+      setMessage(error instanceof DraftStorageError ? error.userMessage : 'Could not save your draft.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function runSimilarCaseSearch(
+    resolvedClassId: string,
+    canonicalSub: string,
+    linkedCaseId: string | null,
+    mMap: Record<string, string> | null,
+  ) {
+    if (!navigator.onLine || !getAccessToken()) {
+      setMatchesResponse(null);
+      setMatchesError('Connect to the network and sign in to retrieve similar verified cases.');
+      return;
+    }
+    setSearchingMatches(true);
+    setMatchesError(null);
+    try {
+      const numericSubId = await resolveServerSubsystemId(resolvedClassId, canonicalSub);
+      let activeCaseId = linkedCaseId;
+      if (!activeCaseId && referenceId) {
+        try {
+          const created = await createDraftCaseRequest({
+            clientCaptureId: referenceId,
+            equipmentClassId: resolvedClassId,
+            subsystemId: numericSubId,
+            subsystemSourceLabel: canonicalSub || null,
+            symptomText: form.symptom.trim() || form.observation.trim() || 'Field capture observation',
+            operatingStatus: form.operatingCondition?.trim() || null,
+            caseStatus: 'DRAFT',
+          });
+          activeCaseId = created.case.case_id;
+          setCaseId(activeCaseId);
+          await persistReviewLocally('completed', activeCaseId);
+        } catch {
+          // Non-fatal: similar case search works even without case_id audit binding
+        }
+      }
+
+      const simRes = await searchSimilarCases({
+        case_id: activeCaseId,
+        equipment_class_id: resolvedClassId,
+        subsystem_id: numericSubId,
+        symptom: form.symptom.trim() || form.observation.trim() || form.equipment.trim() || 'Machine inspection',
+        operating_condition: form.operatingCondition?.trim() || null,
+        observation: form.observation.trim() || null,
+        measurements: mMap,
+        top_k: 5,
+        mode: 'hybrid',
+      });
+      setMatchesResponse(simRes);
+    } catch (err) {
+      setMatchesError(err instanceof Error ? err.message : 'Could not retrieve similar verified cases.');
+    } finally {
+      setSearchingMatches(false);
+    }
+  }
+
+  async function handleConfirmAndFindMatches() {
+    setSaving(true);
+    setMessage('');
+    try {
+      const { existing, recordedAt, resolvedClass, normSub, mMap } = await persistReviewLocally('pending', caseId);
+      const effectiveClassId = equipmentClassId || resolvedClass?.id || 'EQ-PUMP';
+      if (!equipmentClassId) setEquipmentClassId(effectiveClassId);
+      setStage('matches');
+
+      if (navigator.onLine && getAccessToken()) {
+        await runSimilarCaseSearch(effectiveClassId, normSub, caseId, mMap);
+        const currentDraft = referenceId ? await getDraftById(referenceId) : null;
+        const activeCaseId = currentDraft?.caseId ?? caseId;
+        const upRes = await upsertDraftRequest({
+          clientDraftId: referenceId,
+          recordingId: existing?.serverRecordingId ?? null,
+          caseId: activeCaseId ?? null,
+          captureMode: (existing?.mode ?? (savedHasAudio ? 'Voice' : 'Text')).toLowerCase() === 'voice' ? 'voice' : 'text',
+          equipment: form.equipment,
+          subsystem: normSub,
+          symptom: form.symptom,
+          observation: form.observation,
+          probableCause: form.cause,
+          actionTaken: form.action,
+          partsUsed: form.parts,
+          safetyNotes: form.operatingCondition || form.safety,
+          durationMs: existing?.durationMs ?? existing?.duration ?? null,
+          recordedAt,
+          status: 'DRAFT',
+        });
+        if (upRes.data?.draft?.id) {
+          await markDraftServerSynced(referenceId, upRes.data.draft.id).catch(() => {});
+        }
+      } else {
+        setMatchesResponse(null);
+        setMatchesError('Offline mode — connect to run hybrid search, or continue offline troubleshooting.');
+        void syncPendingDrafts();
+      }
     } catch (error) {
       setMessage(error instanceof DraftStorageError ? error.userMessage : 'Could not save your review changes.');
     } finally {
@@ -234,12 +399,27 @@ export function CapturePage({
     }
   }
 
+  const activeStageIndex = STEPPER_ITEMS.findIndex((s) => s.id === stage);
+  const resolvedClassId = equipmentClassId || resolveEquipmentClass(form.equipment)?.id || 'EQ-PUMP';
+
   return (
     <>
       <PageIntro
-        title="Technician capture — Field Note"
-        description="Record a voice note or enter text, add context, and attach media as needed."
+        title="Technician capture — Field Workflow"
+        description="Capture observation, review structured details, check verified evidence, troubleshoot safely, and submit."
       />
+
+      <nav className="capture-stepper" aria-label="Capture workflow steps">
+        {STEPPER_ITEMS.map((item, idx) => (
+          <div
+            key={item.id}
+            className={`stepper-item ${stage === item.id ? 'active' : idx < activeStageIndex ? 'done' : ''}`}
+          >
+            <span className="stepper-num">{idx < activeStageIndex ? '✓' : idx + 1}</span>
+            <span>{idx + 1}. {item.label}</span>
+          </div>
+        ))}
+      </nav>
 
       {storageError && <StorageAlertBanner message={storageError} onDismiss={onDismissStorageError} />}
 
@@ -248,8 +428,9 @@ export function CapturePage({
           <section className="panel capture-panel technician-flow-panel">
             <div className="section-heading">
               <div>
+                <span className="eyebrow">STEP 1 OF 6 · FIELD CAPTURE</span>
                 <h2>Capture observation</h2>
-                <p>Start with what you noticed in the field.</p>
+                <p>Select equipment &amp; subsystem, record Hinglish audio or text, and save locally.</p>
               </div>
               <span className="required-tag">30 sec max</span>
             </div>
@@ -355,37 +536,42 @@ export function CapturePage({
                   <select
                     value={equipmentClassId}
                     onChange={(e) => {
-                      setEquipmentClassId(e.target.value);
+                      const nextId = e.target.value;
+                      setEquipmentClassId(nextId);
                       update('subsystem', '');
+                      if (!form.equipment.trim() && nextId) {
+                        const cls = EQUIPMENT_TAXONOMY.find((c) => c.id === nextId);
+                        if (cls) update('equipment', cls.name);
+                      }
                     }}
                   >
                     <option value="">Select equipment class…</option>
                     {EQUIPMENT_TAXONOMY.map((c) => (
-                      <option key={c.id} value={c.id}>{c.name}</option>
+                      <option key={c.id} value={c.id}>{c.name} ({c.id})</option>
                     ))}
                   </select>
                 </label>
 
                 <label className="field">
-                  <span>Subsystem</span>
+                  <span>Canonical Subsystem</span>
                   <select
                     value={form.subsystem}
                     disabled={!selectedClass}
                     onChange={(e) => update('subsystem', e.target.value)}
                   >
                     <option value="">{selectedClass ? 'Select subsystem…' : 'Select equipment class first…'}</option>
-                    {(selectedClass?.subsystems ?? []).map((sub) => (
-                      <option key={sub} value={sub}>{sub}</option>
+                    {canonicalSubsystems.map((sub) => (
+                      <option key={sub.code} value={sub.name}>{sub.code} · {sub.name}</option>
                     ))}
                   </select>
                 </label>
               </div>
 
               <label className="field">
-                <span>Asset context <small>(optional)</small></span>
+                <span>Asset context / model <small>(optional)</small></span>
                 <input
                   list="equipment-models"
-                  placeholder="Pick a model or enter asset tag…"
+                  placeholder="Pick an illustrative model or enter asset tag…"
                   value={form.equipment}
                   onChange={(e) => update('equipment', e.target.value)}
                 />
@@ -395,6 +581,41 @@ export function CapturePage({
                   ))}
                 </datalist>
               </label>
+
+              <div className="readings-grid">
+                <label className="field">
+                  <span>RPM <small>(opt)</small></span>
+                  <input
+                    value={measurements.rpm}
+                    placeholder="e.g. 1480"
+                    onChange={(e) => setMeasurements((m) => ({ ...m, rpm: e.target.value }))}
+                  />
+                </label>
+                <label className="field">
+                  <span>Temp °C <small>(opt)</small></span>
+                  <input
+                    value={measurements.temp_c}
+                    placeholder="e.g. 92"
+                    onChange={(e) => setMeasurements((m) => ({ ...m, temp_c: e.target.value }))}
+                  />
+                </label>
+                <label className="field">
+                  <span>Pressure <small>(opt)</small></span>
+                  <input
+                    value={measurements.pressure}
+                    placeholder="e.g. 6.8 bar"
+                    onChange={(e) => setMeasurements((m) => ({ ...m, pressure: e.target.value }))}
+                  />
+                </label>
+                <label className="field">
+                  <span>Load % <small>(opt)</small></span>
+                  <input
+                    value={measurements.load_pct}
+                    placeholder="e.g. 85%"
+                    onChange={(e) => setMeasurements((m) => ({ ...m, load_pct: e.target.value }))}
+                  />
+                </label>
+              </div>
 
               <div className="attach-row">
                 <strong><Icon name="paperclip" /> Attach media <small>(optional)</small></strong>
@@ -454,8 +675,8 @@ export function CapturePage({
               <h2>Observation saved on this device.</h2>
               <p>
                 {savedHasAudio
-                  ? 'Your recording is uploading and being processed. The steps below show the real status from the server.'
-                  : 'Your observation has been saved on this device.'}
+                  ? 'Your recording is uploading and being processed. The steps below show real server status.'
+                  : 'Your observation has been saved to IndexedDB on this device.'}
               </p>
 
               <div className="technician-reference">
@@ -471,7 +692,7 @@ export function CapturePage({
               />
 
               <p className="storage-hint">
-                Notes, audio, and attachments sync automatically in the background when online and signed in. Offline recordings are kept on this device and upload when you reconnect.
+                Notes, audio, and attachments sync automatically when online and signed in.
               </p>
 
               <div className="technician-flow-actions">
@@ -506,16 +727,15 @@ export function CapturePage({
           <section className="panel review-panel technician-flow-panel">
             <div className="section-heading">
               <div>
-                <h2>Post-capture review</h2>
-                <p>Review the captured information and complete the fields below.</p>
+                <span className="eyebrow">STEP 3 OF 6 · POST-CAPTURE REVIEW</span>
+                <h2>Review extracted observation</h2>
+                <p>Verify the extracted Hinglish details before retrieving matching historical cases.</p>
               </div>
-              <span className={confirmed ? 'review-badge confirmed' : 'review-badge'}>
-                {confirmed ? 'Confirmed' : 'Needs review'}
-              </span>
+              <span className="review-badge">Needs review</span>
             </div>
 
             {transcript && (
-              <div className="review-note" style={{ marginBottom: '16px' }}>
+              <div className="review-note" style={{ marginTop: 0, marginBottom: '16px' }}>
                 <Icon name="mic" />
                 <span><strong>Transcribed Audio:</strong> {transcript}</span>
               </div>
@@ -544,15 +764,27 @@ export function CapturePage({
                 type="button"
                 className="button-light"
                 onClick={() => {
-                  setConfirmed(false);
                   setMessage('');
                   setStage('pipeline');
                 }}
               >
                 ← Back
               </button>
-              <button type="button" className="button-primary" onClick={() => void handleConfirmAndFinish()} disabled={saving}>
-                <Icon name="check" /> {saving ? 'Saving…' : 'Confirm & Finish'}
+              <button
+                type="button"
+                className="button-light"
+                onClick={() => void handleSaveDraftOnly()}
+                disabled={saving}
+              >
+                Save Draft Only
+              </button>
+              <button
+                type="button"
+                className="button-primary"
+                onClick={() => void handleConfirmAndFindMatches()}
+                disabled={saving}
+              >
+                {saving ? 'Preparing…' : 'Confirm & Find Similar Cases →'}
               </button>
             </div>
 
@@ -560,9 +792,63 @@ export function CapturePage({
 
             <div className="review-note">
               <Icon name="shield" />
-              <span>Similarity is not a diagnosis. Follow approved plant procedures and verify findings.</span>
+              <span>Similarity ≠ Diagnosis. Follow approved plant procedures and verify findings physically.</span>
             </div>
           </section>
+        )}
+
+        {stage === 'matches' && (
+          <MatchesPage
+            equipmentClassId={resolvedClassId}
+            subsystem={form.subsystem}
+            symptom={form.symptom || form.observation}
+            online={online}
+            loading={searchingMatches}
+            error={matchesError}
+            response={matchesResponse}
+            onRetrySearch={() =>
+              void runSimilarCaseSearch(resolvedClassId, form.subsystem, caseId, buildMeasurementMap())
+            }
+            onBackToReview={() => setStage('review')}
+            onSkipToResolution={() => setStage('resolve')}
+            onStartTroubleshoot={() => setStage('troubleshoot')}
+          />
+        )}
+
+        {stage === 'troubleshoot' && (
+          <TroubleshootPage
+            caseId={caseId}
+            online={online}
+            equipmentLabel={form.equipment || selectedClass?.name || resolvedClassId}
+            initialSteps={guidedSteps}
+            onBackToMatches={() => setStage('matches')}
+            onProceedToResolution={(steps) => {
+              setGuidedSteps(steps);
+              setStage('resolve');
+            }}
+          />
+        )}
+
+        {stage === 'resolve' && (
+          <ResolvePage
+            draftId={referenceId}
+            caseId={caseId}
+            online={online}
+            summary={{
+              equipment: form.equipment || selectedClass?.name || resolvedClassId,
+              subsystem: form.subsystem,
+              symptom: form.symptom,
+              observation: form.observation,
+            }}
+            initialCause={form.cause}
+            initialAction={form.action}
+            guidedSteps={guidedSteps}
+            onBackToTroubleshoot={() => setStage('troubleshoot')}
+            onResolved={(noticeMsg) => {
+              resetAll();
+              onBackToDashboard(noticeMsg);
+            }}
+          />
         )}
       </div>
     </>

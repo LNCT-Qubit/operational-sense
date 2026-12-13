@@ -7,7 +7,8 @@ import unittest
 from retrieval import text_builder as tb
 from retrieval.embedder import EmbeddingService, to_pgvector_literal
 from retrieval.embedding_config import DEFAULT_DIMENSION, DEFAULT_MODEL, EmbeddingSettings
-from tests.common import ROOT
+from m09 import loaders as L
+from tests.common import DATABASE_DIR, ROOT
 from tests.fakes import HashingBackend, small_settings
 from tests.test_synthetic_dataset import CASES
 
@@ -46,7 +47,7 @@ class EmbeddingText(unittest.TestCase):
         self.assertEqual(tb.build_case_text({"symptom_text": "x", "equipment_class_id": "EQ-UNKNOWN"}), "Symptom (technician): x")
 
     def test_equipment_labels_match_the_database_seed(self):
-        seed = open(os.path.join(ROOT, "database", "seed_data", "010_seed_reference_from_m06.sql"), encoding="utf-8").read()
+        seed = L._read(DATABASE_DIR, "seed_ref")
         for cid, label in tb.EQUIPMENT_LABELS.items():
             self.assertIn(f"('{cid}', '{label}'", seed)
 
@@ -78,11 +79,13 @@ class Metadata(unittest.TestCase):
 class VectorDimensions(unittest.TestCase):
     def test_configured_model_and_dimension_consistent(self):
         self.assertEqual((DEFAULT_MODEL, DEFAULT_DIMENSION), ("intfloat/multilingual-e5-small", 384))
-        for path in ("database/migrations/006_historical_case_vector.sql", "retrieval/embedding_config.py",
+        mig_006 = os.path.join(DATABASE_DIR, "migrations", "006_historical_case_vector.sql")
+        self.assertIn("384", open(mig_006, encoding="utf-8").read(), mig_006)
+        for path in ("retrieval/embedding_config.py",
                      "embedding_strategy/embedding_config.yaml", ".env.example"):
             txt = open(os.path.join(ROOT, path), encoding="utf-8").read()
             self.assertTrue("384" in txt, path)
-        self.assertIn("vector(384)", open(os.path.join(ROOT, "database/migrations/006_historical_case_vector.sql"), encoding="utf-8").read())
+        self.assertIn("vector(384)", open(mig_006, encoding="utf-8").read())
 
     def test_service_output_has_configured_dimension_and_unit_length(self):
         s = small_settings(); svc = EmbeddingService(s, HashingBackend(s.dimension))

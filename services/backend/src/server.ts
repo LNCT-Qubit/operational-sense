@@ -20,6 +20,9 @@ import { CaseService } from './modules/cases/case.service';
 import { PostgresAssetStore } from './modules/assets/asset.repository';
 import { AssetService } from './modules/assets/asset.service';
 import { PostgresTaxonomyStore, TaxonomyService } from './modules/taxonomy/taxonomy.routes';
+import { HttpRetrievalClient } from './modules/search/retrieval.client';
+import { PostgresSearchStore } from './modules/search/search.repository';
+import { SearchService } from './modules/search/search.service';
 
 async function main(): Promise<void> {
   try { require('dotenv').config(); } catch { /* dotenv is optional: real environments inject variables */ }
@@ -42,12 +45,16 @@ async function main(): Promise<void> {
     logger,
   );
 
+  const retrievalClient = new HttpRetrievalClient(config.retrieval);
+
   const draftService = new TechnicianDraftService(
     new PostgresDraftSyncStore(pool),
     new LocalAttachmentStorage(config.uploadDir),
     logger,
+    retrievalClient,
   );
-  const caseService = new CaseService(new PostgresCaseStore(pool));
+  const caseService = new CaseService(new PostgresCaseStore(pool), retrievalClient);
+  const searchService = new SearchService(new PostgresSearchStore(pool), retrievalClient, logger);
   const assetService = new AssetService(new PostgresAssetStore(pool));
   const taxonomyService = new TaxonomyService(new PostgresTaxonomyStore(pool));
 
@@ -69,6 +76,7 @@ async function main(): Promise<void> {
     signup: { service: signupService, loginService, corsAllowedOrigins: config.signup.corsAllowedOrigins },
     drafts: { service: draftService },
     cases: { service: caseService },
+    search: { service: searchService },
     assets: { service: assetService },
     taxonomy: { service: taxonomyService },
     ping: async () => { await pool.query('SELECT 1'); },

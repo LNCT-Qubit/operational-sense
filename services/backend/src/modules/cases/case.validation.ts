@@ -1,7 +1,17 @@
 import { badRequest } from '../../http/errors';
 import { compileValidator } from '../../http/validation';
 import { isUuid } from '../../middleware/auth';
-import type { CaseStatus, CreateCaseInput, PatchCaseInput, RetrievalEligibility, SourceReliability } from './case.types';
+import type {
+  CaseStatus,
+  CreateCaseInput,
+  GuidedStepResult,
+  LogGuidedStepInput,
+  ObservedOutcome,
+  PatchCaseInput,
+  ResolveCaseInput,
+  RetrievalEligibility,
+  SourceReliability,
+} from './case.types';
 
 const CASE_STATUSES: CaseStatus[] = ['DRAFT', 'SUBMITTED', 'VERIFIED', 'REJECTED', 'REVOKED'];
 const ELIGIBILITIES: RetrievalEligibility[] = ['demo_only_until_expert_review', 'eligible', 'excluded'];
@@ -156,4 +166,100 @@ export function parseCaseListQuery(query: Record<string, unknown>) {
   }
 
   return { status, equipmentClassId, subsystemId, q };
+}
+
+const LOG_STEP_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['step_order', 'tier', 'recommended_check', 'procedure_text', 'technician_result'],
+  properties: {
+    step_order: { type: 'integer', minimum: 1, maximum: 500 },
+    tier: { type: 'integer', enum: [1, 2, 3] },
+    recommended_check: { type: 'string', minLength: 1, maxLength: 500 },
+    procedure_text: { type: 'string', minLength: 1, maxLength: 4000 },
+    cited_case_ids: { type: 'array', maxItems: 20, items: { type: 'string', maxLength: 100 } },
+    differentiates_between: { type: 'array', maxItems: 20, items: { type: 'string', maxLength: 300 } },
+    supervisor_preapproved_by: { type: ['string', 'null'] },
+    technician_result: { type: 'string', enum: ['NORMAL', 'ABNORMAL', 'UNABLE_TO_VERIFY'] },
+    measurement_json: { type: 'object' },
+    technician_notes: { type: ['string', 'null'], maxLength: 4000 },
+  },
+};
+
+const RESOLVE_CASE_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['confirmed_root_cause', 'repair_action_taken', 'outcome'],
+  properties: {
+    confirmed_root_cause: { type: 'string', minLength: 1, maxLength: 4000 },
+    repair_action_taken: { type: 'string', minLength: 1, maxLength: 4000 },
+    outcome: { type: 'string', enum: ['RESOLVED', 'PARTIALLY_RESOLVED', 'NOT_RESOLVED'] },
+    verification_photo_url: { type: ['string', 'null'], maxLength: 2000 },
+    post_repair_notes: { type: ['string', 'null'], maxLength: 4000 },
+  },
+};
+
+const validateLogStepShape = compileValidator<Record<string, unknown>>(LOG_STEP_SCHEMA);
+const validateResolveShape = compileValidator<Record<string, unknown>>(RESOLVE_CASE_SCHEMA);
+
+export function validateLogGuidedStep(body: unknown): LogGuidedStepInput {
+  const raw = validateLogStepShape(body);
+  const recommendedCheck = String(raw.recommended_check).trim();
+  const procedureText = String(raw.procedure_text).trim();
+  if (!recommendedCheck) {
+    throw badRequest('VALIDATION_ERROR', 'Please correct the highlighted fields.', [
+      { field: 'recommended_check', issue: 'must not be blank' },
+    ]);
+  }
+  if (!procedureText) {
+    throw badRequest('VALIDATION_ERROR', 'Please correct the highlighted fields.', [
+      { field: 'procedure_text', issue: 'must not be blank' },
+    ]);
+  }
+  const preapprovedBy = checkUuidField(raw.supervisor_preapproved_by as string | null | undefined, 'supervisor_preapproved_by') ?? null;
+
+  return {
+    step_order: Number(raw.step_order),
+    tier: raw.tier as 1 | 2 | 3,
+    recommended_check: recommendedCheck,
+    procedure_text: procedureText,
+    cited_case_ids: Array.isArray(raw.cited_case_ids) ? raw.cited_case_ids.map((s) => String(s).trim()).filter(Boolean) : [],
+    differentiates_between: Array.isArray(raw.differentiates_between) ? raw.differentiates_between.map((s) => String(s).trim()).filter(Boolean) : [],
+    supervisor_preapproved_by: preapprovedBy,
+    technician_result: raw.technician_result as GuidedStepResult,
+    measurement_json: (raw.measurement_json && typeof raw.measurement_json === 'object' && !Array.isArray(raw.measurement_json)
+      ? raw.measurement_json
+      : {}) as Record<string, unknown>,
+    technician_notes: typeof raw.technician_notes === 'string' && raw.technician_notes.trim() ? raw.technician_notes.trim() : null,
+  };
+}
+
+export function validateResolveCase(body: unknown): ResolveCaseInput {
+  const raw = validateResolveShape(body);
+  const rootCause = String(raw.confirmed_root_cause).trim();
+  const repairAction = String(raw.repair_action_taken).trim();
+  if (rootCause.length < 5) {
+    throw badRequest('VALIDATION_ERROR', 'Please correct the highlighted fields.', [
+      { field: 'confirmed_root_cause', issue: 'must be at least 5 characters' },
+    ]);
+  }
+  if (repairAction.length < 5) {
+    throw badRequest('VALIDATION_ERROR', 'Please correct the highlighted fields.', [
+      { field: 'repair_action_taken', issue: 'must be at least 5 characters' },
+    ]);
+  }
+
+  return {
+    confirmed_root_cause: rootCause,
+    repair_action_taken: repairAction,
+    outcome: raw.outcome as ObservedOutcome,
+    verification_photo_url:
+      typeof raw.verification_photo_url === 'string' && raw.verification_photo_url.trim()
+        ? raw.verification_photo_url.trim()
+        : null,
+    post_repair_notes:
+      typeof raw.post_repair_notes === 'string' && raw.post_repair_notes.trim()
+        ? raw.post_repair_notes.trim()
+        : null,
+  };
 }

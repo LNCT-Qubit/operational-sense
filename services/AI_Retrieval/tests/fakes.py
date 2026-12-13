@@ -79,9 +79,10 @@ class InMemoryRepository:
 
     ALLOWS_MOCK_VECTORS = True    # in-memory test store only; PostgresRepository is False
 
-    def __init__(self, cases, column_dim=DIM):
+    def __init__(self, cases, column_dim=DIM, organization_id=None):
         self.cases = list(cases)
         self.column_dim = column_dim
+        self.organization_id = organization_id
         self.historical: dict[str, dict] = {}
         self.audit: list[dict] = []
         self.steps: dict[str, list[dict]] = {}
@@ -100,10 +101,35 @@ class InMemoryRepository:
 
     def fetch_cases_for_embedding(self, include_demo, limit=None):
         self._maybe_fail("fetch_cases_for_embedding")
-        rows = [c for c in self.cases if eligibility.evidence_level(
-            c["case_status"], c["retrieval_eligibility"], include_demo=include_demo)]
+        rows = [
+            c for c in self.cases
+            if c.get("deleted_at") is None
+            and (self.organization_id is None or c.get("organization_id") == self.organization_id)
+            and eligibility.evidence_level(c["case_status"], c["retrieval_eligibility"], include_demo=include_demo)
+        ]
         rows.sort(key=lambda c: c["case_reference"])
         return rows[:limit] if limit else rows
+
+    def fetch_case_by_id(self, case_id):
+        cid = str(case_id)
+        for c in self.cases:
+            if str(c["case_id"]) == cid and c.get("deleted_at") is None:
+                if self.organization_id is None or c.get("organization_id") == self.organization_id:
+                    return dict(c)
+        return None
+
+    def fetch_cases_by_ids(self, case_ids, *, include_demo=False):
+        wanted = {str(cid) for cid in case_ids}
+        out = []
+        for c in self.cases:
+            if str(c["case_id"]) not in wanted or c.get("deleted_at") is not None:
+                continue
+            if self.organization_id is not None and c.get("organization_id") != self.organization_id:
+                continue
+            if not eligibility.evidence_level(c["case_status"], c["retrieval_eligibility"], include_demo=include_demo):
+                continue
+            out.append(dict(c))
+        return out
 
     def fetch_embedding_state(self):
         return {cid: (h.get("embedding_model"), h.get("embedding_text_sha256"), h.get("embedding_text_version"))
@@ -142,6 +168,10 @@ class InMemoryRepository:
         hits = []
         for cid, h in self.historical.items():
             c = by_id[cid]
+            if c.get("deleted_at") is not None:
+                continue
+            if self.organization_id is not None and c.get("organization_id") != self.organization_id:
+                continue
             if h["embedding"] is None or h["status"] != c["case_status"]:
                 continue
             if embedding_model is not None and h.get("embedding_model") not in (None, embedding_model):
@@ -169,3 +199,30 @@ class InMemoryRepository:
     def fetch_steps(self, case_ids):
         self._maybe_fail("fetch_steps")
         return {cid: self.steps[cid] for cid in case_ids if cid in self.steps}
+
+    def search_keyword_fts(self, query_text, *, include_demo, limit, equipment_class_id=None,
+                           subsystem_id=None, equipment_model_id=None):
+        q_tokens = set(re.findall(r"[a-z0-9]+", str(query_text).lower()))
+        if not q_tokens:
+            return []
+        hits = []
+        for c in self.cases:
+            if c.get("deleted_at") is not None:
+                continue
+            if self.organization_id is not None and c.get("organization_id") != self.organization_id:
+                continue
+            if not eligibility.evidence_level(c["case_status"], c["retrieval_eligibility"], include_demo=include_demo):
+                continue
+            if equipment_class_id and c["equipment_class_id"] != equipment_class_id:
+                continue
+            if subsystem_id is not None and c.get("subsystem_id") != subsystem_id:
+                continue
+            if equipment_model_id is not None and c.get("equipment_model_id") != equipment_model_id:
+                continue
+            hay = " ".join(str(c.get(f) or "") for f in ("symptom_text", "symptom_structured", "failure_effect", "primary_suspected_cause"))
+            doc_tokens = set(re.findall(r"[a-z0-9]+", hay.lower()))
+            overlap = len(q_tokens & doc_tokens)
+            if overlap > 0:
+                hits.append(dict(c, similarity=float(overlap) / float(len(q_tokens))))
+        hits.sort(key=lambda r: (-r["similarity"], r["case_reference"]))
+        return hits[:limit]

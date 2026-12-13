@@ -38,6 +38,8 @@ class RepositorySqlTests(unittest.TestCase):
         self.assertIn("c.case_status IN ('VERIFIED')", sql)
         self.assertNotIn("DRAFT", sql)
         self.assertIn("h.status = c.case_status", sql)
+        self.assertIn("em.model_designation", sql)
+        self.assertIn("LEFT JOIN equipment_model em", sql)
         self.assertIn("LIMIT %(limit)s", sql)
         self.assertNotIn("DROP TABLE", sql)                       # user text only travels as a parameter
         self.assertEqual(params["cls"], "EQ-PUMP'; DROP TABLE x;--")

@@ -205,6 +205,7 @@ async function syncClaimedDraft(
       {
         clientDraftId: draft.id,
         recordingId: serverRecordingId ?? null,
+        caseId: draft.caseId ?? null,
         captureMode: draft.mode.toLowerCase() === 'voice' ? 'voice' : 'text',
         equipment: draft.equipment,
         subsystem: draft.subsystem,

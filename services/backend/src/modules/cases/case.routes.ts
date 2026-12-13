@@ -19,5 +19,21 @@ export function createCaseRouter(jwtSecret: string, service: CaseService) {
   router.patch('/:id', reviewerRole as any, h.patch as any);
   router.delete('/:id', reviewerRole as any, h.remove as any);
 
+  router.post('/:id/troubleshoot/next', anyRole as any, h.proposeNextCheck as any);
+  router.get('/:id/troubleshoot/steps', anyRole as any, h.listGuidedSteps as any);
+  router.post('/:id/troubleshoot/steps', anyRole as any, h.logGuidedStep as any);
+  router.post('/:id/resolve', anyRole as any, h.resolveCase as any);
+
+  return router;
+}
+
+export function createSupervisorRouter(jwtSecret: string, service: CaseService) {
+  const router = express.Router();
+  const h = createCaseHandlers(service);
+
+  router.use(authenticate(jwtSecret) as any);
+  const reviewerRole = requireRole('SUPERVISOR', 'RELIABILITY_ENGINEER', 'ADMIN');
+  router.get('/dashboard', reviewerRole as any, h.supervisorDashboard as any);
+
   return router;
 }

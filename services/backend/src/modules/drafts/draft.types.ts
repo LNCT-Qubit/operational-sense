@@ -4,6 +4,44 @@ export type CaptureMode = 'voice' | 'text';
 export type DraftStatus = 'DRAFT' | 'PENDING_REVIEW' | 'APPROVED' | 'REJECTED';
 export type DraftDecision = 'APPROVED' | 'REJECTED';
 export type AttachmentMediaType = 'photo' | 'video' | 'audio' | 'other';
+export type ObservedOutcome = 'RESOLVED' | 'PARTIALLY_RESOLVED' | 'NOT_RESOLVED';
+
+export interface VerificationChecklist {
+  audio_transcript_reviewed: boolean;
+  outcome_validated: boolean;
+  safety_tier_checked: boolean;
+}
+
+export interface RefinedDraftFields {
+  equipment?: string;
+  subsystem?: string;
+  symptom?: string;
+  observation?: string;
+  probable_cause?: string;
+  action_taken?: string;
+  parts_used?: string;
+  observed_outcome?: ObservedOutcome;
+}
+
+export interface DecideDraftInput {
+  decision: DraftDecision;
+  comment: string | null;
+  verification_checklist?: VerificationChecklist;
+  review_duration_ms?: number;
+  refined_fields?: RefinedDraftFields;
+}
+
+export interface DecideDraftRepoResult {
+  detail: TechnicianDraftDetail;
+  promotedCaseId: string | null;
+  nextPendingDraftId: string | null;
+}
+
+export interface DecideDraftResult {
+  draft: TechnicianDraftDetail;
+  indexed_for_retrieval: boolean;
+  next_pending_draft_id: string | null;
+}
 
 export interface TechnicianDraftRow {
   draft_id: string;
@@ -86,8 +124,16 @@ export interface LinkedExtractionInfo {
   extraction: Record<string, unknown>;
 }
 
+export interface SubmittedByInfo {
+  id: string;
+  name: string;
+  email: string;
+  role: string;
+}
+
 export interface TechnicianDraftDetail {
   draft: TechnicianDraftRow;
+  submitted_by?: SubmittedByInfo | null;
   recording: LinkedRecordingInfo | null;
   transcription: LinkedTranscriptionInfo | null;
   extraction_draft: LinkedExtractionInfo | null;
@@ -185,9 +231,8 @@ export interface DraftSyncStore {
     organizationId: string,
     reviewerId: string,
     draftId: string,
-    decision: DraftDecision,
-    comment: string | null,
-  ): Promise<TechnicianDraftDetail>;
+    input: DecideDraftInput,
+  ): Promise<DecideDraftRepoResult>;
 
   softDeleteDraft(
     organizationId: string,

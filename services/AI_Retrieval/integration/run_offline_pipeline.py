@@ -36,7 +36,9 @@ QUERIES = [  # technician-style queries; NOT a measured evaluation set
 
 
 def run(dataset_path: str) -> dict:
-    ref = load_reference(os.path.join(ROOT, "database"))
+    local_db = os.path.join(ROOT, "database")
+    db_dir = local_db if os.path.isdir(local_db) else os.path.join(os.path.dirname(os.path.dirname(ROOT)), "database")
+    ref = load_reference(db_dir)
     cases = load_dataset(dataset_path)
     rep = prepare(cases, ref)
     settings = small_settings()

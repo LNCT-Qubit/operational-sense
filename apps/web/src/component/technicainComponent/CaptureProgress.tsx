@@ -45,14 +45,14 @@ export function CaptureProgress({
             className={`technician-processing-status ${
               step.state === 'done' ? 'completed' : step.state === 'working' ? 'active' : 'pending'
             }`}
-            style={step.state === 'failed' ? { color: '#b84a3a' } : undefined}
+            style={step.state === 'failed' ? { color: 'var(--red)' } : undefined}
           >
             <StepIcon step={step} />
           </span>
           <span style={{ fontWeight: step.state === 'waiting' ? 400 : 600, textAlign: 'left' }}>
             {step.label}
             {step.detail && (
-              <small style={{ display: 'block', fontWeight: 400, color: step.state === 'failed' ? '#b84a3a' : '#526b75' }}>
+              <small style={{ display: 'block', fontWeight: 400, color: step.state === 'failed' ? 'var(--red)' : 'var(--muted)' }}>
                 {step.detail}
               </small>
             )}
@@ -76,7 +76,7 @@ export function CaptureProgress({
       )}
 
       {progress.serverReadError && (
-        <small role="alert" style={{ display: 'block', color: '#b7791f', marginTop: '6px' }}>
+        <small role="alert" style={{ display: 'block', color: 'var(--amber)', marginTop: '6px' }}>
           Could not refresh the server status just now. Showing the last known state.
         </small>
       )}

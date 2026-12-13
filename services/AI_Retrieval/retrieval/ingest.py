@@ -9,6 +9,7 @@ import logging
 from dataclasses import dataclass, field, asdict
 from typing import Any, Optional
 
+from . import eligibility
 from .embedder import EmbeddingService, to_pgvector_literal
 from .errors import DimensionMismatchError
 from .text_builder import TEXT_BUILDER_VERSION, build_case_text, text_sha256
@@ -94,3 +95,58 @@ def run_ingestion(repo: Any, service: EmbeddingService, *, include_demo: bool = 
     repo.record_run(actor, "EMBEDDING_RUN", summary.as_dict())
     log.info("Embedded %d case(s) with %s.", summary.embedded, service.model_name)
     return summary
+
+
+def embed_single_case(
+    repo: Any,
+    service: EmbeddingService,
+    case_id: str,
+    *,
+    actor: str = "retrieval-http",
+) -> dict:
+    """Embed one strictly verified & eligible case into historical_case (never embeds unverified cases)."""
+    if service.is_mock and not getattr(repo, "ALLOWS_MOCK_VECTORS", False):
+        service.require_real("single-case ingestion into a real database")
+    check_dimension_matches_database(repo, service)
+
+    case = repo.fetch_case_by_id(case_id)
+    if case is None:
+        return {"indexed": False, "case_id": str(case_id), "reason": "NOT_FOUND"}
+
+    if case.get("deleted_at") is not None or eligibility.evidence_level(
+        case.get("case_status"), case.get("retrieval_eligibility"), include_demo=False
+    ) != eligibility.TRUSTED:
+        if hasattr(repo, "withdraw_ineligible"):
+            repo.withdraw_ineligible(include_demo=False)
+        return {"indexed": False, "case_id": str(case["case_id"]), "reason": "NOT_ELIGIBLE"}
+
+    text = build_case_text(case)
+    if text is None:
+        return {"indexed": False, "case_id": str(case["case_id"]), "reason": "NO_TEXT"}
+
+    if not service.is_mock:
+        service.verify_model_dimension()
+
+    meta = {
+        "model": service.model_name,
+        "dimension": service.dimension,
+        "text_sha256": text_sha256(text),
+        "text_version": TEXT_BUILDER_VERSION,
+    }
+    vector = service.embed_documents([text])[0]
+    try:
+        repo.upsert_embedding(case, to_pgvector_literal(vector), meta)
+    except TypeError:
+        repo.upsert_embedding(case, to_pgvector_literal(vector))
+
+    repo.record_run(
+        actor,
+        "SINGLE_CASE_EMBEDDED",
+        {"case_id": str(case["case_id"]), "case_reference": case.get("case_reference"), **meta},
+    )
+    return {
+        "indexed": True,
+        "case_id": str(case["case_id"]),
+        "model": service.model_name,
+        "dimension": service.dimension,
+    }

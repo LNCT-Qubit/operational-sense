@@ -5,10 +5,19 @@ import {
   decideServerDraft,
   listServerDrafts,
   upsertDraftRequest,
+  type DecideDraftOptions,
   type ServerDraftDetail,
 } from '../api/drafts'
 import { getAccessToken } from '../api/session'
 import type { Case, Decision, Draft, Status } from '../types'
+
+export interface DecideOutcome {
+  ok: boolean
+  conflict?: boolean
+  conflictMessage?: string
+  indexedForRetrieval?: boolean
+  nextPendingDraftId?: string | null
+}
 
 interface CasesState {
   cases: Case[]
@@ -16,8 +25,8 @@ interface CasesState {
   message: string
   flash: (text: string) => void
   refreshCases: () => Promise<void>
-  decide: (id: string, status: Decision, comment?: string) => Promise<boolean>
-  createDecided: (draft: Draft, status: Decision) => Promise<string | null>
+  decide: (id: string, status: Decision, optionsOrComment?: string | DecideDraftOptions) => Promise<DecideOutcome>
+  createDecided: (draft: Draft, status: Decision, options?: DecideDraftOptions) => Promise<string | null>
 }
 
 const CasesContext = createContext<CasesState>(null!)
@@ -37,9 +46,13 @@ function mapServerDraftToCase(d: ServerDraftDetail): Case {
     equipment: d.equipment || 'Field Capture',
     issue,
     by: d.created_by,
+    byName: d.submitted_by?.name ?? null,
+    byEmail: d.submitted_by?.email ?? null,
+    byRole: d.submitted_by?.role ?? null,
     status: mapServerStatus(d.status),
     mode: d.capture_mode,
     subsystem: d.subsystem,
+    operatingCondition: d.safety_notes,
     observation: d.observation,
     probableCause: d.probable_cause,
     actionTaken: d.action_taken,
@@ -47,6 +60,7 @@ function mapServerDraftToCase(d: ServerDraftDetail): Case {
     safetyNotes: d.safety_notes,
     reviewComment: d.review_comment,
     createdAt: d.created_at,
+    caseId: d.case_id,
     recordingId: d.recording_id,
     transcriptionText: d.transcription?.transcript ?? null,
     attachmentsCount: d.attachments.length,
@@ -104,30 +118,48 @@ export function CasesProvider({ children }: { children: ReactNode }) {
   }, [pathname, refreshCases])
 
   const decide = useCallback(
-    async (id: string, status: Decision, comment?: string): Promise<boolean> => {
+    async (id: string, status: Decision, optionsOrComment?: string | DecideDraftOptions): Promise<DecideOutcome> => {
+      const opts: DecideDraftOptions =
+        typeof optionsOrComment === 'string'
+          ? { comment: optionsOrComment }
+          : optionsOrComment ?? {}
       try {
-        const res = await decideServerDraft(id, status === 'Approved' ? 'APPROVED' : 'REJECTED', comment ?? null)
+        const res = await decideServerDraft(id, status === 'Approved' ? 'APPROVED' : 'REJECTED', {
+          ...opts,
+          comment: opts.comment ?? null,
+        })
         if (res.conflict) {
-          flash(res.errorMessage ?? 'This case was already decided by another supervisor. Refreshing queue…')
+          const msg = res.errorMessage ?? 'This case was already decided by another supervisor. Refreshing queue…'
+          flash(msg)
           await refreshCases()
-          return false
+          return { ok: false, conflict: true, conflictMessage: msg }
         }
         if (res.draft) {
           const updated = mapServerDraftToCase(res.draft)
           setCases((list) => list.map((c) => (c.id === id ? updated : c)))
         }
-        flash(`${id.slice(0, 8)} ${status.toLowerCase()}`)
-        return true
+        const indexNote =
+          status === 'Approved'
+            ? res.indexed_for_retrieval
+              ? ' (indexed for retrieval)'
+              : ' (approved; retrieval index pending)'
+            : ''
+        flash(`${id.slice(0, 8)} ${status.toLowerCase()}${indexNote}`)
+        return {
+          ok: true,
+          indexedForRetrieval: res.indexed_for_retrieval,
+          nextPendingDraftId: res.next_pending_draft_id ?? null,
+        }
       } catch (err) {
         flash(err instanceof Error ? err.message : 'Could not submit decision.')
-        return false
+        return { ok: false }
       }
     },
     [flash, refreshCases],
   )
 
   const createDecided = useCallback(
-    async (draft: Draft, status: Decision): Promise<string | null> => {
+    async (draft: Draft, status: Decision, options?: DecideDraftOptions): Promise<string | null> => {
       if (!draft.equipment || !draft.issue) return 'Fill Equipment and Issue first'
       try {
         const clientDraftId = crypto.randomUUID()
@@ -148,7 +180,11 @@ export function CasesProvider({ children }: { children: ReactNode }) {
           return upsert.errorMessage ?? 'Could not create case on server.'
         }
         const serverId = upsert.data.draft.id
-        const decisionRes = await decideServerDraft(serverId, status === 'Approved' ? 'APPROVED' : 'REJECTED')
+        const decisionRes = await decideServerDraft(
+          serverId,
+          status === 'Approved' ? 'APPROVED' : 'REJECTED',
+          options,
+        )
         if (decisionRes.conflict) {
           await refreshCases()
           return decisionRes.errorMessage ?? 'Case was already decided.'
