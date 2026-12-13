@@ -1,210 +1,165 @@
-# Operational Sense · Sprint 3 API Contract
+# Sprint 3 frontend API contract
 
-**Status** · Draft for Domain 2, Frontend, AI and Lifecycle review. . **Existing** routes are present in source. **Proposed** routes and payloads are for implementation and mocks after team agreement. No live API or database was exercised for this contract.
+Implemented in the Express application. Use the backend origin plus `/api/v1`. The Vite development proxy supports relative URLs. All Sprint 3 routes require `Authorization: Bearer <access_token>`. POST bodies use `Content-Type: application/json`. IDs for cases and organizations are UUID strings. Dates in responses are ISO 8601 timestamps. Send the IDs selected in the equipment pickers. The server obtains tenant, actor and role from the signed session.
 
-## Shared conventions
+## Routes
 
-Base path is `/api/v1`. JSON request bodies use `Content-Type: application/json`. All endpoints below except login require `Authorization: Bearer <access_token>`. Reuse the web session helper. The API derives actor, organization and role from the verified token. Frontend sends no organization ID. UUIDs and timestamps are JSON strings, timestamps use ISO 8601, and new DTOs use the field names shown below. A field marked `?` may be omitted from a request. Nullable response fields are present with `null`. Lists are always arrays.
+All eight routes return HTTP 200 on success. A decision returns `{ "caseId": "<uuid>", "status": "<new state>" }`. The API validates the current state under a database lock. Parameters in braces below represent one path segment.
 
-## Existing endpoints the screens can reuse
-
-| Screen/use | Endpoint | Request | HTTP 200 response |
+| Method and path below /api/v1 | Authorized roles | Request | Response |
 |---|---|---|---|
-| Sign in | `POST /api/v1/auth/login` | JSON `{ email: string, password: string }` | `{ message: string, access_token: string, token_type: "Bearer", expires_in: number, user: { id: string, name: string, email: string, role: Role } }` |
-| Equipment picker | `GET /api/v1/taxonomy/equipment-classes` | Optional query `review_status`, `limit`, `offset` | `{ items: EquipmentClass[], count: number, limit: number, offset: number }` |
-| Subsystem picker | `GET /api/v1/taxonomy/subsystems` | Optional query `equipment_class_id`, `review_status`, `limit`, `offset`. Pass the selected class to filter the picker. | `{ items: Subsystem[], count: number, limit: number, offset: number }` |
+| POST /retrieval/search | All authenticated roles | SearchInput | SearchResponse |
+| GET /retrieval/cases/{caseId}/citation | All authenticated roles | Follow citation_url. Optional opaque context string issued by search | { citation: Citation } |
+| GET /cases/review-queue | Supervisor, reliability engineer, admin | Optional integer limit 1–100, default 20. Offset 0–1,000,000, default 0 | { items: Summary[], total: number, count: number, limit: number, offset: number } |
+| GET /cases/{caseId}/review | Supervisor, reliability engineer, admin | UUID, no body | { case: Review } |
+| POST /cases/{caseId}/submit | Technician | Empty or {}. Requires DRAFT | SUBMITTED |
+| POST /cases/{caseId}/verify | Supervisor | { evidenceRef: string, note?: string, outcome?: string, reviewDurationSeconds?: number }. Requires SUBMITTED | VERIFIED |
+| POST /cases/{caseId}/reject | Supervisor | { reason: string }. Requires SUBMITTED | REJECTED |
+| POST /cases/{caseId}/revoke | Reliability engineer, admin | { reason: string }. Requires VERIFIED | REVOKED |
 
-```ts
-type Role = "TECHNICIAN" | "SUPERVISOR" | "RELIABILITY_ENGINEER" | "ADMIN";
-type EquipmentClass = {
-  equipment_class_id: string; class_name: string; description: string | null;
-  review_status: string; source_sheet: string | null;
-  source_row_number: number | null; created_at: string;
-};
-type Subsystem = {
-  subsystem_id: number; subsystem_name: string; description: string | null;
-  review_status: string; created_at: string;
-};
-```
+Sign in using `POST /auth/login` with email and password. Read `access_token` and `user.role` from the response. The web client already has session helpers. Use `GET /taxonomy/equipment-classes` and `GET /taxonomy/subsystems?equipment_class_id=...` for class/subsystem IDs. Both return an items array with pagination. The case list remains a management route. A text query on that list searches verified, evidence-backed cases. New technician screens use the ranked search route.
 
-Taxonomy pagination defaults to `limit=50&offset=0`, with a maximum limit of 200. The review filter accepts `PENDING_REVIEW`, `APPROVED`, or `REJECTED`. Existing `GET /api/v1/cases` is a CRUD list with full-text search. Existing `POST /api/v1/drafts/:id/decision` is the draft approval flow. Sprint 3 screens should use the proposed search and review routes below once integrated.
+## Search
 
-## Technician search and citation · Proposed
-
-### POST /api/v1/retrieval/search
-
-```ts
-type SearchRequest = {
-  query: string;                      // trimmed, 1–2,000 characters
-  equipment_class_id?: string | null; // send the ID only after user confirmation
-  subsystem_id?: number | null;       // positive safe integer, confirmed for the selected class
-  model_designation?: string | null;  // optional recorded model label for comparison
-};
-type SearchHit = {
-  case_id: string;
-  case_reference: string;
-  equipment_class_id: string;
-  subsystem_id: number | null;
-  symptom_text: string;
-  model_designation: string | null;
-  model_match: "SAME" | "DIFFERENT" | "NOT_RECORDED" | "NOT_COMPARED";
-  similarity: number;                 // cosine resemblance, not diagnostic confidence
-  is_synthetic: boolean;
-  tier3_approval_required: boolean;
-};
+~~~ts
+type SearchInput = {
+  query: string                       // nonblank, at most 2,000 characters
+  equipment_class_id?: string | null  // confirmed class ID, 1–100 characters
+  subsystem_id?: number | null        // positive safe integer belonging to that class
+  model_designation?: string | null   // nonblank, at most 300 characters
+}
+type Hit = {
+  case_id: string
+  case_reference: string
+  case_status: "VERIFIED"
+  citation_url: string
+  equipment_class_id: string
+  subsystem_id: number | null
+  symptom_text: string
+  model_designation: string | null   // stored designation, as recorded
+  model_label: string                // displays “Model not recorded” when missing
+  model_match: "SAME" | "DIFFERENT" | "NOT_RECORDED" | "NOT_COMPARED"
+  similarity: number                // cosine resemblance in [-1, 1]
+  is_synthetic: boolean
+  tier3_approval_required: boolean
+  match_type: "STRICT" | "RELAXED" | "BACKGROUND"
+  informational_only: boolean
+}
+type Warning = { code: string, message: string }
 type SearchResponse = {
-  strict_status: "OK" | "NO_RESULTS" | "SUBSYSTEM_NOT_CONFIRMED" | "EQUIPMENT_NOT_CONFIRMED";
-  strict_results: SearchHit[];
-  context_kind: "NONE" | "RELAXED" | "BACKGROUND";
-  context_results: SearchHit[];
-  warnings: { code: string; message: string }[];
-};
-```
+  strict_status: "OK" | "NO_RESULTS" | "SUBSYSTEM_NOT_CONFIRMED" | "EQUIPMENT_NOT_CONFIRMED"
+  strict_results: Hit[]
+  context_kind: "NONE" | "RELAXED" | "BACKGROUND"
+  context_results: Hit[]
+  warnings: Warning[]
+}
+~~~
 
-| Input / result | HTTP 200 behaviour |
-|---|---|
-| Class and subsystem confirmed | Rank same-tenant `VERIFIED`, eligible, non-deleted cases with the exact class and subsystem and a compatible stored embedding. Return up to three strict results. A stored NULL subsystem never matches strict search. |
-| Fewer than three strict results | Context may show up to three same-class verified/eligible cases with another or missing subsystem. Keep it separate and label it **Relaxed — informational context**. Exclude strict IDs. At three strict results, return `context_kind: "NONE"` and an empty context array. |
-| Class confirmed, subsystem absent | Return `SUBSYSTEM_NOT_CONFIRMED`, no strict results, and optional same-class informational results under the same eligibility rules. |
-| Class absent | Return `EQUIPMENT_NOT_CONFIRMED` and no strict results. Optional same-tenant background reading is labelled `BACKGROUND`. Include warning code `EQUIPMENT_NOT_CONFIRMED` and message “Equipment not confirmed: results may be less relevant.” |
-| No eligible ranked results | Return HTTP 200 with empty arrays. For a completed strict search use `NO_RESULTS`; missing-context statuses still take precedence. |
-| Unknown IDs, subsystem without a class, or subsystem outside the selected class | Return HTTP 400 `VALIDATION_ERROR` with field details. |
+Strict results require the same organization, live verified case, supporting review record, eligible status, compatible vector, class and subsystem. The server returns the three closest candidates at most. Equal scores are ordered by case reference. With one or two matches, display those counts and the server warning. At zero, show the empty state. With fewer than three, display up to three qualifying same-class cases with a different or unknown subsystem in a separate informational group. With only a class confirmed, the entire result is informational. With neither identifier, tenant-scoped background reading is possible. A subsystem without its class is invalid. An empty context array has kind NONE.
 
-The optional model label sets a display flag. It does not change strict class/subsystem eligibility. If the case has no recorded model, use `NOT_RECORDED` and show “Model not recorded”. If the request has no model and the case does, use `NOT_COMPARED`. Otherwise compare trimmed, case-insensitive labels. AI and backend must agree on the final context rules and embedding adapter before implementation. Public search never enables the current Python demo mode. A ranking-service failure returns 503 rather than appearing as an empty result.
+Use the supplied model flag to display a difference when both labels are present. A missing stored model always yields NOT_RECORDED. A missing requested model with a recorded result yields NOT_COMPARED. Present similarity as resemblance. The strict flag establishes historical comparability. It confers no permission to execute an intrusive step.
 
-**Mock success** · `POST /api/v1/retrieval/search` with `{"query":"bearing garam hai","equipment_class_id":"EQ-PUMP","subsystem_id":1}`
+Illustrative successful response for one strict synthetic case:
 
-```json
+~~~json
 {
   "strict_status": "OK",
   "strict_results": [{
     "case_id": "11111111-1111-4111-8111-111111111111",
-    "case_reference": "CASE-MOCK-001",
-    "equipment_class_id": "EQ-PUMP",
-    "subsystem_id": 1,
-    "symptom_text": "Bearing temperature increased",
-    "model_designation": null,
-    "model_match": "NOT_RECORDED",
-    "similarity": 0.82,
-    "is_synthetic": true,
-    "tier3_approval_required": false
+    "case_reference": "STRICT-A",
+    "case_status": "VERIFIED",
+    "citation_url": "/api/v1/retrieval/cases/11111111-1111-4111-8111-111111111111/citation?context=EXAMPLE_REPLACE_WITH_RETURNED_TOKEN",
+    "equipment_class_id": "EQ-PUMP", "subsystem_id": 1,
+    "symptom_text": "bearing temperature", "model_designation": null,
+    "model_label": "Model not recorded", "model_match": "NOT_RECORDED",
+    "similarity": 0.82, "is_synthetic": true, "tier3_approval_required": true,
+    "match_type": "STRICT", "informational_only": false
   }],
-  "context_kind": "NONE",
-  "context_results": [],
-  "warnings": []
+  "context_kind": "NONE", "context_results": [],
+  "warnings": [{"code":"LIMITED_HISTORY","message":"Only 1 strict verified match(es) on record for this equipment and subsystem."}]
 }
-```
+~~~
 
-**Mock empty** · `{"strict_status":"NO_RESULTS","strict_results":[],"context_kind":"NONE","context_results":[],"warnings":[]}`
+An empty completed strict search returns:
 
-### GET /api/v1/retrieval/cases/:caseId/citation
+~~~json
+{"strict_status":"NO_RESULTS","strict_results":[],"context_kind":"NONE","context_results":[],"warnings":[{"code":"NO_RESULTS","message":"No verified history for this equipment and subsystem yet."}]}
+~~~
 
-No body or query parameters. HTTP 200 returns `{ citation: Citation }`. Recheck tenant, verified status, eligibility and revocation on open. The same HTTP 404 applies to missing, out-of-tenant and no-longer-eligible citations. Similarity and match flags stay in the search result because they are query-specific.
+## Citation and review schemas
 
-```ts
+~~~ts
+type Status = "DRAFT" | "SUBMITTED" | "VERIFIED" | "REJECTED" | "REVOKED"
+type Summary = {
+  case_id: string, case_reference: string, case_title: string | null,
+  case_status: Status, symptom_text: string, equipment_class_id: string, subsystem_id: number | null
+}
 type Evidence = {
-  evidenceRef: string; // opaque case-bound reference; UI sends it back verbatim
-  kind: "SOURCE" | "MEDIA" | "STEP";
-  label: string;
-  description: string | null;
-  url: string | null;  // authorized API link only; never a storage URI
-};
-type Step = {
-  step_number: number;
-  tier: 1 | 2 | 3;
-  diagnostic_question: string | null;
-  check_measurement: string | null;  // null when restricted
-  safety_warning: string | null;
-  supervisor_approval_required: boolean;
-  access: "AVAILABLE" | "APPROVAL_REQUIRED";
-};
-type Citation = {
-  case_id: string;
-  case_reference: string;
-  case_status: "VERIFIED";
-  equipment_class_id: string;
-  subsystem_id: number | null;
-  model_designation: string | null;
-  symptom_text: string;
-  is_synthetic: boolean;
-  evidence: Evidence[];
-  steps: Step[];
-  outcome: string | null;
-  verification: { reviewer: string; verified_at: string; evidenceRef: string | null };
-  tier3_approval_required: boolean;
-};
-```
-
-Populate outcome and verification fields from recorded data. Never fabricate values for old cases. Legacy approvals without trustworthy reviewer/time provenance must be reconciled before Sprint 3 retrieval. Server-side policy decides Tier 3 access. For a restricted step, return the gate and warning while withholding its action content. Case verification does not grant Tier 3 approval. Approval scope and persistence depend on Domain 4 policy and Domain 5 schema.
-
-## Supervisor queue, review and decisions · Proposed
-
-| Screen/action | Endpoint | Request | HTTP 200 |
-|---|---|---|---|
-| Review queue | `GET /api/v1/cases/review-queue` | Optional query `limit` (1–100, default 20), `offset` (default 0) | `{ items: ReviewSummary[], count: number, total: number, limit: number, offset: number }` |
-| Review detail | `GET /api/v1/cases/:caseId/review` | UUID path param | `{ case: ReviewDetail }` |
-| Submit | `POST /api/v1/cases/:caseId/submit` | Empty body or `{}` | `{ caseId: string, status: "SUBMITTED" }` |
-| Verify | `POST /api/v1/cases/:caseId/verify` | `{ evidenceRef: string, note?: string }` | `{ caseId: string, status: "VERIFIED" }` |
-| Reject | `POST /api/v1/cases/:caseId/reject` | `{ reason: string }` | `{ caseId: string, status: "REJECTED" }` |
-| Revoke | `POST /api/v1/cases/:caseId/revoke` | `{ reason: string }` | `{ caseId: string, status: "REVOKED" }` |
-
-```ts
-type CaseStatus = "DRAFT" | "SUBMITTED" | "VERIFIED" | "REJECTED" | "REVOKED";
-type ReviewSummary = {
-  case_id: string;
-  case_reference: string;
-  case_title: string | null;
-  symptom_text: string;
-  equipment_class_id: string;
-  subsystem_id: number | null;
-  case_status: CaseStatus;
-};
-type ReviewDetail = ReviewSummary & {
-  model_designation: string | null;
-  evidence: Evidence[];
-  steps: Step[];
-  outcome: string | null;
-  allowed_actions: ("VERIFY" | "REJECT" | "REVOKE")[];
-  history: {
-    action: "SUBMITTED" | "VERIFIED" | "REJECTED" | "REVOKED";
-    actor_id: string;
-    recorded_at: string;
-    evidenceRef: string | null;
-    note: string | null;
-    reason: string | null;
-  }[];
-};
-```
-
-Queue contains only submitted cases in the caller's tenant. Empty queue uses HTTP 200 with `items: []`, `count: 0`, and `total: 0` for a tenant with no submitted cases. Domain 4 and 5 must confirm reviewer permissions. UI uses `allowed_actions` and reloads review detail after each decision. The service must independently enforce actor permission and state transition. Verify and reject require `SUBMITTED`; revoke requires `VERIFIED`; submit requires `DRAFT`. Rejection/revocation reasons must be nonblank. Verify requires a selectable, case-bound `evidenceRef` returned by review detail. Domain 4 and 5 own how that opaque reference is stored. Status updates and audit events commit together. Existing draft approval and generic status updates must enforce the same policy before this flow is enabled.
-
-## Errors · Existing envelope
-
-```json
-{
-  "error": {
-    "code": "VALIDATION_ERROR",
-    "message": "Please correct the highlighted fields.",
-    "correlation_id": "mock-request-001",
-    "details": [{ "field": "evidenceRef", "issue": "Select evidence for this case." }]
-  }
+  evidenceRef: string, kind: "SOURCE" | "STEP" | "MEDIA" | "FIELD",
+  label: string, description: string | null, url: string | null
 }
-```
+type Step = {
+  step_number: number, tier: 1 | 2 | 3, diagnostic_question: string | null,
+  check_measurement: string | null, safety_warning: string | null,
+  supervisor_approval_required: boolean, access: "AVAILABLE" | "APPROVAL_REQUIRED" | "INFORMATIONAL"
+}
+type Citation = Summary & {
+  case_status: "VERIFIED", is_synthetic: boolean, model_designation: string | null,
+  model_label: string, evidence: Evidence[], steps: Step[], outcome: string | null,
+  verification: { reviewer: string, verified_at: string, evidenceRef: string },
+  tier3_approval_required: boolean
+}
+type Review = Summary & {
+  model_designation: string | null, verification_duration_seconds: number | null,
+  evidence: Evidence[], steps: Step[], outcome: string | null,
+  allowed_actions: ("VERIFY" | "REJECT" | "REVOKE")[],
+  history: {
+    action: "SUBMITTED" | "VERIFIED" | "REJECTED" | "REVOKED",
+    actor_id: string, recorded_at: string, evidenceRef: string | null,
+    note: string | null, reason: string | null, outcome: string | null
+  }[]
+}
+~~~
 
-`details` is optional. The proposed routes use the existing envelope and these HTTP mappings.
+Open the authenticated citation URL supplied with the hit. The unqualified URL shows historical evidence. A strict URL carries a signed 15-minute context for that user, tenant, case and confirmed pair. Follow the URL verbatim. The server validates the signature and live case before showing recorded Tier 1/2 steps. A stale or invalid context returns 400 INVALID_QUERY. A fresh search refreshes it. A restricted step contains null instruction fields and APPROVAL_REQUIRED. The current release has no endpoint to authorize field execution. Use the match and similarity from the originating hit alongside the citation. A missing or withdrawn citation returns the same 404 as an inaccessible case.
 
-| HTTP | Code(s) | UI behaviour |
+Evidence references identify fields, linked sources, steps and recorded media. Send the selected reference verbatim. Media can have an identifier without a download URL. A promoted draft attachment can have an authorized download URL when the caller may read the underlying draft. Never construct a storage URL. Display missing outcomes as unrecorded. The outcome field contains a reviewer-recorded result. Post-repair procedures and acceptance criteria describe work to do and do not populate it.
+
+The queue returns submitted cases oldest update first. An empty first page is `{"items":[],"total":0,"count":0,"limit":20,"offset":0}`. Render decision controls from allowed_actions. Verification requires a nonblank evidenceRef up to 512 characters returned by this case. Optional note and decision reasons are nonblank strings up to 2,000 characters. The optional recorded outcome allows up to 4,000 characters. Optional whole-number review duration is 0–2,147,483,647 seconds as reported by the reviewer client. Refresh detail after each decision. For example, a successful verification returns `{"caseId":"11111111-1111-4111-8111-111111111111","status":"VERIFIED"}`.
+
+## Errors
+
+~~~json
+{"error":{"code":"VALIDATION_ERROR","message":"Select evidence for this case.","correlation_id":"request-1234","details":[{"field":"evidenceRef","issue":"Unknown case evidence."}]}}
+~~~
+
+| HTTP | Common codes | Client action |
 |---|---|---|
-| 400 | `VALIDATION_ERROR`, `INVALID_QUERY` | Highlight affected field and keep user input. |
-| 401 | Auth middleware codes, including `AUTHENTICATION_REQUIRED` and login `INVALID_CREDENTIALS` | Reauthenticate for protected requests. Show login error for invalid credentials. |
-| 403 | `FORBIDDEN` | Show permission message. |
-| 404 | `CASE_NOT_FOUND` | Show case unavailable without tenant details. |
-| 409 | `INVALID_CASE_TRANSITION` (proposed) | Reload case state and available actions. |
-| 503 | `RETRIEVAL_UNAVAILABLE` (proposed) | Offer retry and preserve search input. |
-| 500 | `INTERNAL_ERROR` | Show a generic error and retain correlation ID. |
+| 400 | VALIDATION_ERROR, INVALID_QUERY, INVALID_ID, INVALID_JSON | Correct the highlighted body, path or query parameter. Unknown body fields are rejected on the new endpoints. |
+| 401 | AUTHENTICATION_REQUIRED, INVALID_TOKEN, INVALID_CREDENTIALS at login | Sign in. |
+| 403 | FORBIDDEN | Hide the decision for this role. |
+| 404 | CASE_NOT_FOUND | Remove stale results or reload the queue. |
+| 409 | INVALID_CASE_TRANSITION | Reload current state before deciding again. |
+| 413 | PAYLOAD_TOO_LARGE | Reduce request size. |
+| 503 | RETRIEVAL_UNAVAILABLE, DATABASE_UNAVAILABLE | Retain the query and offer retry. AI timeout, unavailable service and invalid AI output produce RETRIEVAL_UNAVAILABLE. |
+| 500 | INTERNAL_ERROR | Retain the correlation ID for support. |
 
-## Repository basis and integration decisions
+## Example requests
 
-- **Backend** · `services/backend/src/app.ts`, auth and error middleware, and cases/drafts/taxonomy routers establish the existing prefix, envelopes and authentication. Register the proposed literal review-queue path ahead of the existing `GET /cases/:id` matcher.
-- **Database** · `005_cases.sql` supplies cases, sources, steps, verification, media and audit foundations. `006_historical_case_vector.sql` and `014_embedding_metadata.sql` supply vector storage and provenance. The proposed review history, evidence-bound verification, and Tier 3 approvals require a confirmed persistence mapping. Existing draft approval is not sufficient proof of evidence-based verification.
-- **AI** · `services/AI_Retrieval/retrieval/search.py`, `repository.py` and `db.py` implement Python ranking and tenant-context helpers. Domain 2 and AI still need to wire the internal call and propagate authenticated tenant scope. Require eligibility and live case status in each lane before ranking. `services/ai-engine/app/transcription/server.py` handles the internal transcription flow; it does not provide the public retrieval API.
+Set API to the backend base URL including /api/v1. TOKEN is a technician token. REVIEWER is a supervisor token. CASE_ID is a submitted case UUID. Use the subsystem ID from your own taxonomy.
+
+~~~bash
+curl -sS "$API/taxonomy/subsystems?equipment_class_id=EQ-PUMP" -H "Authorization: Bearer $TOKEN"
+curl -sS "$API/retrieval/search" -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' -d '{"query":"bearing temperature","equipment_class_id":"EQ-PUMP","subsystem_id":1}'
+curl -sS "$API/retrieval/cases/$CASE_ID/citation" -H "Authorization: Bearer $TOKEN"
+curl -sS "$API/cases/review-queue" -H "Authorization: Bearer $REVIEWER"
+curl -sS "$API/cases/$CASE_ID/review" -H "Authorization: Bearer $REVIEWER"
+~~~
+
+For verification, save a body containing the selected evidenceRef and optional outcome in verify.json, then run:
+
+~~~bash
+curl -sS "$API/cases/$CASE_ID/verify" -H "Authorization: Bearer $REVIEWER" \
+  -H 'Content-Type: application/json' --data-binary @verify.json
+~~~

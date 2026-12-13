@@ -21,6 +21,11 @@ import { PostgresAssetStore } from './modules/assets/asset.repository';
 import { AssetService } from './modules/assets/asset.service';
 import { PostgresTaxonomyStore, TaxonomyService } from './modules/taxonomy/taxonomy.routes';
 
+import { ReviewService } from './modules/review/review.service';
+import { RetrievalService } from './modules/retrieval/retrieval.service';
+import { CitationContext } from './modules/retrieval/citation-context';
+import { HttpRankingClient } from './modules/retrieval/retrieval.client';
+
 async function main(): Promise<void> {
   try { require('dotenv').config(); } catch { /* dotenv is optional: real environments inject variables */ }
   const config = loadConfig();
@@ -29,9 +34,11 @@ async function main(): Promise<void> {
   const pool = createPool(config.databaseUrl);
   await assertAppRoleSafe(pool, logger);           // refuse to start as superuser/BYPASSRLS
 
-  // US-06's Gemini client builds itself at import time, so it is loaded only here, never in unit tests.
-  // eslint-disable-next-line @typescript-eslint/no-var-requires
-  const { callLLM } = require('./modules/extraction/llm');
+  // Retrieval and review also run on sites that have not configured a capture LLM.
+  const callLLM = async (system: string, user: string) => {
+    const extraction = await import('./modules/extraction/llm.js');
+    return extraction.callLLM(system, user);
+  };
 
   const service = new CaptureService(
     new PostgresPipelineStore(pool),
@@ -68,7 +75,8 @@ async function main(): Promise<void> {
     logger,
     signup: { service: signupService, loginService, corsAllowedOrigins: config.signup.corsAllowedOrigins },
     drafts: { service: draftService },
-    cases: { service: caseService },
+    cases: { service: caseService, review: new ReviewService(pool) },
+    retrieval: new RetrievalService(pool, new HttpRankingClient(config.retrieval), new CitationContext(config.jwtSecret)),
     assets: { service: assetService },
     taxonomy: { service: taxonomyService },
     ping: async () => { await pool.query('SELECT 1'); },

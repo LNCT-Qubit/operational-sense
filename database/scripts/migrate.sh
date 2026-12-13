@@ -12,7 +12,7 @@ DB_NAME="${DB_NAME:-opsense}"
 DIR="$(cd "$(dirname "$0")/.." && pwd)/migrations"
 
 run_psql() {
-  docker exec -i "$CONTAINER" psql -v ON_ERROR_STOP=1 -U "$DB_USER" -d "$DB_NAME" "$@"
+  "${CONTAINER_ENGINE:-docker}" exec -i "$CONTAINER" psql -v ON_ERROR_STOP=1 -U "$DB_USER" -d "$DB_NAME" "$@"
 }
 
 # Ensure the migration tracking table exists before inspecting or applying migrations.

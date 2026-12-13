@@ -2,7 +2,7 @@ import { badRequest } from '../../http/errors';
 import type { SignupRole } from './user.types';
 
 /** Frontend role value (LandingPage.tsx `UserRole`) -> backend role (middleware/auth.ts `ROLES`). */
-const ROLE_MAP: Readonly<Record<string, SignupRole>> = { technician: 'TECHNICIAN', supervisor: 'SUPERVISOR' };
+const ROLE_MAP: Readonly<Record<string, SignupRole>> = { technician: 'TECHNICIAN' };
 
 export const PASSWORD_MIN_LENGTH = 8;
 export const PASSWORD_MAX_BYTES = 72;   // bcrypt only reads the first 72 bytes: reject longer instead of silently truncating
@@ -46,7 +46,7 @@ export function validateSignup(body: unknown): ValidatedSignup {
   let role: SignupRole | undefined;
   if (b.role === undefined || b.role === null || b.role === '') add('role', 'Role is required.');
   else if (typeof b.role !== 'string' || !Object.prototype.hasOwnProperty.call(ROLE_MAP, b.role.trim().toLowerCase())) {
-    add('role', 'Role must be "technician" or "supervisor".');
+    add('role', 'Public registration is for technicians. Supervisors are provisioned by the organization.');
   } else role = ROLE_MAP[b.role.trim().toLowerCase()];
 
   if (problems.length) throw badRequest('VALIDATION_ERROR', 'Please correct the highlighted fields.', problems);

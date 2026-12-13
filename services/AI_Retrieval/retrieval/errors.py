@@ -23,3 +23,7 @@ class StorageError(RetrievalError):
 
 class MockEmbeddingError(RetrievalError):
     """A MOCK / test-only embedding backend was used where real embeddings are required (e.g. a real database)."""
+
+
+class RankingInputError(RetrievalError, ValueError):
+    """Candidate list or candidate record passed to A2 ranking is malformed or has an invalid similarity score."""

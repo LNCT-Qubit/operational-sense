@@ -239,12 +239,6 @@ async function readDetailById(db: Queryable, org: string, draftId: string): Prom
   return res.rows[0] ? mapDetail(res.rows[0]) : null;
 }
 
-function resolveEquipmentClassId(equipment: string): 'EQ-PUMP' | 'EQ-MOTOR' | 'EQ-COMP' {
-  if (/eq-motor|\bmotor\b/i.test(equipment)) return 'EQ-MOTOR';
-  if (/eq-comp|\bcomp(?:ressor)?\b/i.test(equipment)) return 'EQ-COMP';
-  return 'EQ-PUMP';
-}
-
 export class PostgresDraftSyncStore implements DraftSyncStore {
   constructor(private readonly pool: PoolLike) {}
 
@@ -497,7 +491,7 @@ export class PostgresDraftSyncStore implements DraftSyncStore {
             AND draft_id = $5
             AND status IN ('DRAFT', 'PENDING_REVIEW')
             AND deleted_at IS NULL
-          RETURNING draft_id, case_id, equipment, symptom, observation, probable_cause, action_taken, parts_used`,
+          RETURNING draft_id, case_id, equipment, subsystem, symptom, observation, probable_cause, action_taken, parts_used`,
         [decision, reviewerId, comment, organizationId, draftId],
       );
 
@@ -514,21 +508,29 @@ export class PostgresDraftSyncStore implements DraftSyncStore {
       }
 
       if (decision === 'APPROVED' && updated.case_id == null) {
-        const equipmentClassId = resolveEquipmentClassId(String(updated.equipment ?? ''));
+        const taxonomy = await db.query(`SELECT e.equipment_class_id,
+            (SELECT s.subsystem_id FROM subsystem s JOIN class_subsystem cs USING(subsystem_id)
+              WHERE cs.equipment_class_id=e.equipment_class_id AND s.subsystem_name=btrim($2)) AS subsystem_id
+          FROM equipment_class e WHERE e.equipment_class_id=btrim($1) OR e.class_name=btrim($1)`,
+        [updated.equipment, updated.subsystem]);
+        if (taxonomy.rows.length !== 1) throw conflict('EQUIPMENT_NOT_CONFIRMED', 'Select a known equipment class before promoting this draft.');
+        if (!updated.symptom?.trim() && !updated.observation?.trim())
+          throw conflict('MISSING_OBSERVATION', 'Record a symptom or observation before promoting this draft.');
+        const { equipment_class_id: equipmentClassId, subsystem_id: subsystemId } = taxonomy.rows[0];
         const promoted = await db.query(
           `INSERT INTO operational_case (
              case_reference, organization_id, equipment_class_id,
              symptom_text, primary_suspected_cause, corrective_action_text, required_spares_text,
-             case_origin, is_synthetic, case_status, retrieval_eligibility
+             case_origin, is_synthetic, case_status, retrieval_eligibility, subsystem_id, subsystem_source_label
            )
            VALUES (
              'CASE-' || upper(substring(gen_random_uuid()::text, 1, 8)),
              $1, $2,
-             COALESCE(NULLIF(btrim($3), ''), NULLIF(btrim($4), ''), 'Field capture observation'),
+             COALESCE(NULLIF(btrim($3), ''), NULLIF(btrim($4), '')),
              NULLIF(btrim($5), ''),
              NULLIF(btrim($6), ''),
              NULLIF(btrim($7), ''),
-             'field_capture', FALSE, 'VERIFIED', 'eligible'
+             'field_capture', FALSE, 'SUBMITTED', 'excluded', $8, NULLIF(btrim($9),'')
            )
            RETURNING case_id, case_reference`,
           [
@@ -539,6 +541,7 @@ export class PostgresDraftSyncStore implements DraftSyncStore {
             updated.probable_cause ?? '',
             updated.action_taken ?? '',
             updated.parts_used ?? '',
+            subsystemId, updated.subsystem,
           ],
         );
         const newCaseId = promoted.rows[0].case_id as string;
@@ -553,8 +556,9 @@ export class PostgresDraftSyncStore implements DraftSyncStore {
           'CASE_PROMOTED_FROM_DRAFT',
           'operational_case',
           newCaseId,
-          { draft_id: draftId, case_reference: promoted.rows[0].case_reference, equipment_class_id: equipmentClassId },
+          { draft_id: draftId, case_reference: promoted.rows[0].case_reference, equipment_class_id: equipmentClassId, observation: updated.observation },
         );
+        await insertAudit(db, organizationId, reviewerId, 'CASE_SUBMITTED', 'operational_case', newCaseId, { draft_id: draftId });
       }
 
       await insertAudit(
