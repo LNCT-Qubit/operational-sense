@@ -53,11 +53,17 @@ const pythonExe = fs.existsSync(venvPython) ? venvPython : sysPython;
 // 3. Check PostgreSQL and auto-initialize opsense DB if missing
 function parseDbConfig() {
   const envPath = path.join(backendDir, '.env');
-  if (fs.existsSync(envPath)) {
-    const match = fs.readFileSync(envPath, 'utf8').match(/^DATABASE_URL=.*?:([^@]+)@([^:/]+):(\d+)\//m);
-    if (match) return { password: match[1], host: match[2], port: Number(match[3]) };
-  }
-  return { password: 'CHANGE_ME', host: '127.0.0.1', port: 5432 };
+  const urlMatch = fs.existsSync(envPath)
+    ? fs.readFileSync(envPath, 'utf8').match(/^DATABASE_URL=(.+)$/m)
+    : null;
+  const url = urlMatch ? urlMatch[1].trim() : 'postgresql://opsense_app:CHANGE_ME@127.0.0.1:5432/opsense';
+  const parts = url.match(/:([^@]+)@([^:/]+):(\d+)\//);
+  return {
+    url,
+    password: parts ? parts[1] : 'CHANGE_ME',
+    host: parts ? parts[2] : '127.0.0.1',
+    port: parts ? Number(parts[3]) : 5432,
+  };
 }
 
 function checkPort(host, port) {
@@ -91,16 +97,31 @@ function initDatabaseIfNeeded(db) {
   }
 }
 
-async function ensurePostgres(db) {
-  if (await checkPort(db.host, db.port)) return true;
+async function checkPostgresReady(db) {
+  if (!(await checkPort(db.host, db.port))) return false;
+  try {
+    const { Client } = require(path.join(backendDir, 'node_modules', 'pg'));
+    const client = new Client({ connectionString: db.url, connectionTimeoutMillis: 2000 });
+    await client.connect();
+    await client.query('SELECT 1');
+    await client.end().catch(() => {});
+    return true;
+  } catch (err) {
+    // PG error codes like 3D000 (missing db) mean Postgres itself IS awake; 57P03 means still starting up.
+    return typeof err?.code === 'string' && /^[0-9A-Z]{5}$/.test(err.code) && err.code !== '57P03';
+  }
+}
 
-  console.log(`[SETUP] PostgreSQL not reachable at ${db.host}:${db.port}. Starting Docker opsense-db...`);
+async function ensurePostgres(db) {
+  if (await checkPostgresReady(db)) return true;
+
+  console.log(`[SETUP] PostgreSQL not ready at ${db.host}:${db.port}. Starting Docker opsense-db...`);
   if (spawnSync('docker', ['start', 'opsense-db'], { stdio: 'inherit' }).status !== 0) {
     spawnSync('docker', ['compose', '-f', path.join(root, 'database', 'docker-compose.yml'), 'up', '-d'], { stdio: 'inherit' });
   }
-  for (let i = 0; i < 10; i++) {
+  for (let i = 0; i < 20; i++) {
     await new Promise((r) => setTimeout(r, 1000));
-    if (await checkPort(db.host, db.port)) return true;
+    if (await checkPostgresReady(db)) return true;
   }
   return false;
 }
@@ -123,18 +144,33 @@ async function main() {
   console.log('Press Ctrl+C to stop all services.\n');
 
   const env = { ...process.env, TRANSCRIPTION_AUDIO_ROOT: uploadsDir, HF_HUB_DISABLE_XET: '1' };
+  const backendProc = spawn('npm', ['run', 'dev'], { cwd: backendDir, env, stdio: 'inherit', shell: true });
+  let backendExited = false;
+  backendProc.on('exit', (code) => {
+    backendExited = true;
+    if (code) console.error(`[ERROR] Backend exited with code ${code}.`);
+  });
+
   const children = [
     spawn(pythonExe, ['-m', 'app.transcription.server'], { cwd: aiDir, env, stdio: 'inherit' }),
-    spawn('npm', ['run', 'dev'], { cwd: backendDir, env, stdio: 'inherit', shell: true }),
+    backendProc,
     spawn('node', ['scripts/db-viewer.js'], { cwd: backendDir, env, stdio: 'inherit' }),
   ];
 
-  // Wait for backend (port 3000) before starting Vite so open browser tabs don't hit ECONNREFUSED
-  for (let i = 0; i < 30; i++) {
-    if (await checkPort('127.0.0.1', 3000)) break;
+  // Wait for backend /health/ready before starting Vite so open browser tabs don't hit ECONNREFUSED
+  let backendReady = false;
+  for (let i = 0; i < 40 && !backendExited; i++) {
+    try {
+      const r = await fetch('http://127.0.0.1:3000/health/ready');
+      if (r.ok) { backendReady = true; break; }
+    } catch {}
     await new Promise((r) => setTimeout(r, 500));
   }
-  children.push(spawn('npm', ['run', 'dev'], { cwd: webDir, env, stdio: 'inherit', shell: true }));
+  if (backendReady) {
+    children.push(spawn('npm', ['run', 'dev'], { cwd: webDir, env, stdio: 'inherit', shell: true }));
+  } else {
+    console.error('[ERROR] Backend did not become ready on port 3000.');
+  }
 
   const shutdown = () => {
     console.log('\nStopping all Operational Sense services...');
