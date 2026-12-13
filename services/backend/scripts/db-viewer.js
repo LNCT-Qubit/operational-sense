@@ -10,6 +10,8 @@ const DEFAULT_ORG_NAME = process.env.SIGNUP_ORG_NAME || 'Demo Org';
 const PRIORITY_TABLES = [
   'operational_case',
   'historical_case',
+  'case_decision_history',
+  'case_decision_evidence',
   'troubleshooting_step',
   'guided_session_step',
   'case_verification',

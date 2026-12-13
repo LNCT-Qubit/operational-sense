@@ -43,7 +43,8 @@ export class TechnicianDraftService {
   }
 
   async decide(ctx: AuthContext, draftId: string, input: DecideDraftInput): Promise<DecideDraftResult> {
-    const res = await this.store.decideDraft(ctx.organizationId, ctx.userId, draftId, input);
+    const reviewerRole = ctx.role === 'ADMIN' ? 'ADMIN' : 'SUPERVISOR';
+    const res = await this.store.decideDraft(ctx.organizationId, ctx.userId, draftId, input, reviewerRole);
     let indexed = false;
 
     if (res.promotedCaseId && this.retrieval) {

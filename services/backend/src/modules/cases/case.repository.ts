@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { conflict } from '../../http/errors';
 import { withTenant, type PoolLike, type Queryable } from '../../database/tenant';
+import { isUuid } from '../../middleware/auth';
 import type {
   CandidateTroubleshootingStep,
   CaseListFilter,
@@ -146,7 +147,7 @@ export class PostgresCaseStore implements CaseStore {
            acceptance_criteria, recurrence_prevention, early_warning,
            case_origin, evidence_type, source_reliability,
            is_synthetic, model_is_illustrative, needs_depth_expansion,
-           case_status, retrieval_eligibility
+           case_status, retrieval_eligibility, created_by
          )
          VALUES (
            $1, $2, $3,
@@ -160,7 +161,7 @@ export class PostgresCaseStore implements CaseStore {
            $29, $30, $31,
            $32, $33, $34,
            $35, $36, $37,
-           $38, $39
+           $38, $39, $40
          )
          RETURNING ${CASE_COLUMNS}`,
         [
@@ -203,6 +204,7 @@ export class PostgresCaseStore implements CaseStore {
           input.needsDepthExpansion ?? false,
           input.caseStatus ?? 'DRAFT',
           input.retrievalEligibility ?? 'demo_only_until_expert_review',
+          isUuid(actorId) ? actorId : null,
         ],
       );
 
@@ -346,7 +348,7 @@ export class PostgresCaseStore implements CaseStore {
       const up = await db.query(
         `UPDATE operational_case
             SET deleted_at = NOW(),
-                case_status = 'REVOKED',
+                case_status = CASE WHEN case_status = 'VERIFIED' THEN 'REVOKED' ELSE case_status END,
                 updated_at = NOW()
           WHERE organization_id = $1 AND case_id = $2 AND deleted_at IS NULL
           RETURNING case_id`,
@@ -519,6 +521,18 @@ export class PostgresCaseStore implements CaseStore {
                 corrective_action_text = $2,
                 observed_outcome = $3,
                 post_repair_verification = COALESCE($4, post_repair_verification),
+                review_cycle = CASE
+                  WHEN case_status IN ('REJECTED', 'REVOKED') THEN review_cycle + 1
+                  ELSE review_cycle
+                END,
+                approval_count = CASE
+                  WHEN case_status IN ('REJECTED', 'REVOKED') THEN 0
+                  ELSE approval_count
+                END,
+                revoked_at = CASE
+                  WHEN case_status = 'REVOKED' THEN NULL
+                  ELSE revoked_at
+                END,
                 case_status = 'SUBMITTED',
                 retrieval_eligibility = 'demo_only_until_expert_review',
                 updated_at = NOW()

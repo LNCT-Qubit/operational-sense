@@ -232,6 +232,7 @@ export interface DraftSyncStore {
     reviewerId: string,
     draftId: string,
     input: DecideDraftInput,
+    reviewerRole?: 'SUPERVISOR' | 'RELIABILITY_ENGINEER' | 'ADMIN',
   ): Promise<DecideDraftRepoResult>;
 
   softDeleteDraft(

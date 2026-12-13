@@ -114,7 +114,9 @@ CREATE POLICY tenant_update ON guided_session_step FOR UPDATE
     USING (organization_id = NULLIF(current_setting('app.current_org_id', true), '')::uuid)
     WITH CHECK (organization_id = NULLIF(current_setting('app.current_org_id', true), '')::uuid);
 
-GRANT SELECT, INSERT, UPDATE ON guided_session_step TO opsense_app;
+REVOKE UPDATE, DELETE ON guided_session_step FROM opsense_app;
+GRANT SELECT, INSERT ON guided_session_step TO opsense_app;
+GRANT UPDATE (technician_result, measurement_json, technician_notes) ON guided_session_step TO opsense_app;
 
 -- ---------------------------------------------------------------------------
 -- 4. sprint4_eval_query (held-out 40-query evaluation benchmark table)
@@ -132,6 +134,14 @@ CREATE TABLE IF NOT EXISTS sprint4_eval_query (
     created_at               TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+ALTER TABLE sprint4_eval_query ENABLE ROW LEVEL SECURITY;
+ALTER TABLE sprint4_eval_query FORCE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS tenant_select ON sprint4_eval_query;
+CREATE POLICY tenant_select ON sprint4_eval_query FOR SELECT
+    USING (organization_id = NULLIF(current_setting('app.current_org_id', true), '')::uuid);
+
+REVOKE INSERT, UPDATE, DELETE ON sprint4_eval_query FROM opsense_app;
 GRANT SELECT ON sprint4_eval_query TO opsense_app;
 
 -- ---------------------------------------------------------------------------

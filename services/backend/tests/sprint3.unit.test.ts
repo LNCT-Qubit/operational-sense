@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { createApp } from '../src/app';
+import { loadConfig } from '../src/config/env';
 import type { PoolLike } from '../src/database/tenant';
 import { ApiError } from '../src/http/errors';
 import type { Logger } from '../src/http/logger';
@@ -200,6 +201,9 @@ test('PostgresSearchStore queries strictly enforce deleted_at IS NULL, VERIFIED,
     assert.match(sql, /em\.model_designation/i);
     assert.match(sql, /LEFT JOIN equipment_model em/i);
   }
+  const ftsSql = queries.find((q) => q.sql.includes('search_tsv'))?.sql ?? '';
+  assert.match(ftsSql, /c\.search_tsv @@ plainto_tsquery\('simple'/i);
+  assert.doesNotMatch(ftsSql, /\bILIKE\b/i);
   assert.equal(queries.some((q) => q.sql.includes("set_config('app.current_org_id'")), true);
 });
 
@@ -501,4 +505,150 @@ test('RBAC blocks TECHNICIAN with 403 on GET /api/v1/supervisor/dashboard and PO
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
+});
+
+// ---------------------------------------------------------------------------
+// 5. Merged 015-018 alignment: 10 MiB cap, softDeleteCase, decideDraft approval_count & self-approval
+// ---------------------------------------------------------------------------
+test('loadConfig defaults MAX_UPLOAD_BYTES to 10 MiB (10485760) matching DB constraints', () => {
+  const cfg = loadConfig({ DATABASE_URL: 'postgresql://opsense_app:pw@127.0.0.1:5432/opsense', JWT_SECRET: JWT_SECRET });
+  assert.equal(cfg.maxUploadBytes, 10 * 1024 * 1024);
+});
+
+test('PostgresCaseStore softDeleteCase avoids illegal DRAFT -> REVOKED transition and resolveCase bumps cycle on REJECTED', async () => {
+  const { pool, queries } = makeFakePool((sql) => {
+    if (sql.includes('RETURNING case_id')) return { rows: [{ case_id: CASE_ID }] };
+    if (sql.startsWith('UPDATE operational_case')) {
+      return {
+        rows: [{
+          case_id: CASE_ID,
+          case_reference: 'CASE-001',
+          organization_id: ORG_ID,
+          equipment_class_id: 'EQ-PUMP',
+          symptom_text: 'Seal leak',
+          case_status: 'SUBMITTED',
+          retrieval_eligibility: 'demo_only_until_expert_review',
+          confirmed_count: 0,
+          rejected_count: 0,
+          is_synthetic: false,
+          model_is_illustrative: false,
+          needs_depth_expansion: false,
+          created_at: '2026-12-01T00:00:00.000Z',
+          updated_at: '2026-12-01T00:00:00.000Z',
+        }],
+      };
+    }
+    return { rows: [] };
+  });
+  const store = new PostgresCaseStore(pool);
+
+  const deleted = await store.softDeleteCase(ORG_ID, TECH_ID, CASE_ID);
+  assert.equal(deleted, true);
+  const delSql = queries.find((q) => q.sql.includes('deleted_at = NOW()'))?.sql ?? '';
+  assert.match(delSql, /CASE WHEN case_status = 'VERIFIED' THEN 'REVOKED' ELSE case_status END/i);
+
+  await store.resolveCase(ORG_ID, TECH_ID, CASE_ID, {
+    confirmed_root_cause: 'Dry seal',
+    repair_action_taken: 'Replaced seal',
+    outcome: 'RESOLVED',
+    verification_photo_url: null,
+    post_repair_notes: null,
+  });
+  const resolveSql = queries.find((q) => q.sql.includes('observed_outcome = $3'))?.sql ?? '';
+  assert.match(resolveSql, /WHEN case_status IN \('REJECTED', 'REVOKED'\) THEN review_cycle \+ 1/i);
+  assert.match(resolveSql, /WHEN case_status IN \('REJECTED', 'REVOKED'\) THEN 0/i);
+});
+
+test('PostgresDraftSyncStore decideDraft sets approval_count = 1, writes case_decision_history, and blocks self-approval', async () => {
+  const selfPool = makeFakePool((sql) => {
+    if (sql.includes('FROM technician_draft') && sql.includes('SELECT draft_id, case_id, status')) {
+      return { rows: [{ draft_id: DRAFT_ID, case_id: null, status: 'PENDING_REVIEW', created_by: TECH_ID }] };
+    }
+    return { rows: [] };
+  });
+  const selfRepo = new PostgresDraftSyncStore(selfPool.pool);
+  await assert.rejects(
+    () =>
+      selfRepo.decideDraft(ORG_ID, TECH_ID, DRAFT_ID, {
+        decision: 'APPROVED',
+        comment: null,
+        verification_checklist: { audio_transcript_reviewed: true, outcome_validated: true, safety_tier_checked: true },
+      }),
+    (err: unknown) => err instanceof ApiError && err.status === 403 && err.code === 'SELF_APPROVAL_PROHIBITED',
+  );
+
+  const okPool = makeFakePool((sql) => {
+    if (sql.includes('FROM technician_draft') && sql.includes('SELECT draft_id, case_id, status')) {
+      return {
+        rows: [{
+          draft_id: DRAFT_ID,
+          case_id: null,
+          status: 'PENDING_REVIEW',
+          created_by: TECH_ID,
+          recording_id: null,
+          equipment: 'Centrifugal Pump',
+          subsystem: 'Bearing Assembly',
+          symptom: 'High temp',
+          observation: 'Bearing hot',
+          probable_cause: 'Dry grease',
+          action_taken: 'Greased',
+          parts_used: '',
+        }],
+      };
+    }
+    if (sql.startsWith('UPDATE technician_draft') && sql.includes('RETURNING draft_id, case_id')) {
+      return { rows: [{ draft_id: DRAFT_ID, case_id: null }] };
+    }
+    if (sql.startsWith('INSERT INTO operational_case')) {
+      return { rows: [{ case_id: CASE_ID, case_reference: 'CASE-NEW1' }] };
+    }
+    if (sql.startsWith('INSERT INTO case_decision_history')) {
+      return { rows: [{ decision_id: '55555555-5555-4555-8555-555555555555' }] };
+    }
+    if (sql.includes('FROM technician_draft d')) {
+      return {
+        rows: [{
+          draft_id: DRAFT_ID,
+          organization_id: ORG_ID,
+          client_draft_id: DRAFT_ID,
+          created_by: TECH_ID,
+          case_id: CASE_ID,
+          capture_mode: 'text',
+          equipment: 'Centrifugal Pump',
+          subsystem: 'Bearing Assembly',
+          symptom: 'High temp',
+          observation: 'Bearing hot',
+          probable_cause: 'Dry grease',
+          action_taken: 'Greased',
+          parts_used: '',
+          safety_notes: '',
+          status: 'APPROVED',
+          reviewed_by: SUP_ID,
+          reviewed_at: '2026-12-01T12:00:00.000Z',
+          created_at: '2026-12-01T10:00:00.000Z',
+          updated_at: '2026-12-01T12:00:00.000Z',
+          attachments_json: [],
+        }],
+      };
+    }
+    return { rows: [] };
+  });
+
+  const okRepo = new PostgresDraftSyncStore(okPool.pool);
+  const res = await okRepo.decideDraft(ORG_ID, SUP_ID, DRAFT_ID, {
+    decision: 'APPROVED',
+    comment: 'Verified cleanly',
+    verification_checklist: { audio_transcript_reviewed: true, outcome_validated: true, safety_tier_checked: true },
+    review_duration_ms: 3500,
+  });
+
+  assert.equal(res.promotedCaseId, CASE_ID);
+  const insertCaseSql = okPool.queries.find((q) => q.sql.includes('INSERT INTO operational_case'))?.sql ?? '';
+  assert.match(insertCaseSql, /\bapproval_count\b/i);
+  assert.match(insertCaseSql, /\bverified_at\b/i);
+  assert.match(insertCaseSql, /\bcreated_by\b/i);
+  const insertHistSql = okPool.queries.find((q) => q.sql.includes('INSERT INTO case_decision_history'))?.sql ?? '';
+  assert.match(insertHistSql, /\baudio_transcript_reviewed\b/i);
+  assert.match(insertHistSql, /\boutcome_validated\b/i);
+  assert.match(insertHistSql, /\bsafety_tier_checked\b/i);
 });

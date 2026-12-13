@@ -60,7 +60,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     databaseUrl,
     jwtSecret,
     uploadDir: path.resolve(env.UPLOAD_DIR || './var/uploads'),
-    maxUploadBytes: int(env, 'MAX_UPLOAD_BYTES', 15 * 1024 * 1024, 1024, 200 * 1024 * 1024, errors),
+    maxUploadBytes: int(env, 'MAX_UPLOAD_BYTES', 10 * 1024 * 1024, 1024, 200 * 1024 * 1024, errors),
     allowedMimeTypes: new Set(mimeList),
     autoProcess: autoRaw === 'true',
     staleClaimSeconds: int(env, 'STALE_CLAIM_SECONDS', 600, 30, 86400, errors),

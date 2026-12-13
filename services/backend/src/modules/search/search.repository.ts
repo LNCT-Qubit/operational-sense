@@ -20,18 +20,6 @@ const QUARANTINE_WHERE = `
   AND c.retrieval_eligibility = 'eligible'
 `;
 
-const FTS_VECTOR = `
-  to_tsvector(
-    'simple',
-    coalesce(c.symptom_text, '') || ' ' ||
-    coalesce(c.symptom_structured, '') || ' ' ||
-    coalesce(c.operating_status, '') || ' ' ||
-    coalesce(c.failure_effect, '') || ' ' ||
-    coalesce(c.primary_suspected_cause, '') || ' ' ||
-    coalesce(c.confirmed_cause, '')
-  )
-`;
-
 function mapSearchRow(r: any): SearchCaseRecord {
   return {
     case_id: r.case_id,
@@ -107,29 +95,19 @@ export class PostgresSearchStore implements SearchStore {
     },
   ): Promise<SearchCaseRecord[]> {
     return withTenant(this.pool, organizationId, async (db) => {
-      const likePattern = `%${filter.query}%`;
       const res = await db.query(
         `SELECT ${VERIFIED_SELECT},
-                ts_rank(${FTS_VECTOR}, plainto_tsquery('simple', $4)) AS rank
+                ts_rank(c.search_tsv, plainto_tsquery('simple', $4)) AS rank
            FROM operational_case c
            LEFT JOIN subsystem s ON s.subsystem_id = c.subsystem_id
            LEFT JOIN equipment_model em ON em.equipment_model_id = c.equipment_model_id
           WHERE ${QUARANTINE_WHERE}
             AND ($2::text IS NULL OR c.equipment_class_id = $2)
             AND ($3::bigint IS NULL OR c.subsystem_id = $3)
-            AND (
-              ${FTS_VECTOR} @@ plainto_tsquery('simple', $4)
-              OR c.symptom_text ILIKE $5
-              OR coalesce(c.operating_status, '') ILIKE $5
-              OR coalesce(c.primary_suspected_cause, '') ILIKE $5
-              OR coalesce(c.confirmed_cause, '') ILIKE $5
-              OR coalesce(c.component_name, '') ILIKE $5
-              OR coalesce(c.case_title, '') ILIKE $5
-              OR coalesce(em.model_designation, '') ILIKE $5
-            )
+            AND c.search_tsv @@ plainto_tsquery('simple', $4)
           ORDER BY rank DESC, c.confirmed_count DESC, c.updated_at DESC, c.case_id
-          LIMIT $6`,
-        [organizationId, filter.equipmentClassId, filter.subsystemId, filter.query, likePattern, filter.limit],
+          LIMIT $5`,
+        [organizationId, filter.equipmentClassId, filter.subsystemId, filter.query, filter.limit],
       );
       return res.rows.map(mapSearchRow);
     });
