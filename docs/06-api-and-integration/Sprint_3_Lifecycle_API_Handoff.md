@@ -1,22 +1,5 @@
-# Sprint 3 Lifecycle API Handoff
+# Sprint 3 lifecycle API handoff
 
-## Who owns the routes?
+The Express routes call ReviewService with the authenticated tenant, actor and role. Submit, verify, reject and revoke each lock the parent case and record the transition and audit event in one PostgreSQL transaction. Review detail supplies case-bound evidence references and the actions available to the caller. Field execution approval is a separate Domain 4/5 dependency.
 
-**Domain 2** builds the Express routes and handlers. It validates requests, derives the actor and organization from the authenticated session, and calls the lifecycle service.
-
-**Domain 4** builds the lifecycle service. It checks permissions, state transitions, and evidence ownership, then saves the status change and audit event in one transaction.
-
-## What contract should Domain 4 follow?
-
-Proposed contract. All actions use POST under `/api/v1/cases/:caseId`.
-
-| Route suffix | Service method | Allowed transition |
-|---|---|---|
-| `/submit` | `submit(ctx, caseId)` | DRAFT → SUBMITTED |
-| `/verify` | `verify(ctx, caseId, { evidenceRef, note? })` | SUBMITTED → VERIFIED |
-| `/reject` | `reject(ctx, caseId, { reason })` | SUBMITTED → REJECTED |
-| `/revoke` | `revoke(ctx, caseId, { reason })` | VERIFIED → REVOKED |
-
-- **Context** is `{ organizationId: string, actorId: string, role: Role }`. Use the existing backend Role type. The case ID is a string.
-- **Return value** is a promise resolving to `{ caseId, status }`. Domain 2 maps service errors to HTTP responses.
-- **Inputs** include an optional note for verification and a required reason for rejection or revocation. Domains 4 and 5 still need to agree on the format of `evidenceRef`, which identifies the evidence selected for verification.
+Use the [implemented API contract](api-contracts/Sprint_3_API_Contract.md) for routes, role restrictions, request fields and status codes. The [backend implementation report](../sprint-3/SPRINT_3_BACKEND_IMPLEMENTATION.md) explains the persistence mapping and the constraints on legacy approvals.

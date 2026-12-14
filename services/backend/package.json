@@ -3,11 +3,13 @@
   "version": "0.2.0",
   "private": true,
   "description": "Operational Sense backend (Express + TypeScript): capture pipeline recording -> transcription -> extraction draft (US-07)",
-  "main": "dist/server.js",
+  "main": "dist/src/server.js",
   "engines": { "node": ">=20" },
   "scripts": {
     "build": "tsc -p tsconfig.json",
-    "start": "node dist/server.js",
+    "start": "node dist/src/server.js",
+    "test": "node --import tsx --test tests/unit.test.cjs",
+    "test:postgres": "bash tests/run-postgres.sh",
     "dev": "tsx src/server.ts",
     "dev:token": "tsx scripts/dev-token.ts"
   },

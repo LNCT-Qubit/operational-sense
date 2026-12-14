@@ -12,6 +12,7 @@ export interface AppConfig {
   autoProcess: boolean;
   staleClaimSeconds: number;
   maxTranscriptionAttempts: number;
+  retrieval: { baseUrl: string; timeoutMs: number; internalToken: string | null };
   transcriber: { baseUrl: string; timeoutMs: number; internalToken: string | null };
   logLevel: 'debug' | 'info' | 'warn' | 'error';
   /** Public signup (POST /auth/signup). The organization is chosen HERE, never by the browser. */
@@ -64,6 +65,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     autoProcess: autoRaw === 'true',
     staleClaimSeconds: int(env, 'STALE_CLAIM_SECONDS', 600, 30, 86400, errors),
     maxTranscriptionAttempts: int(env, 'MAX_TRANSCRIPTION_ATTEMPTS', 3, 1, 20, errors),
+    retrieval: {
+      baseUrl: (env.RETRIEVAL_URL || env.TRANSCRIBER_URL || 'http://127.0.0.1:8000').replace(/\/+$/, ''),
+      timeoutMs: int(env, 'RETRIEVAL_TIMEOUT_MS', 15000, 100, 120000, errors),
+      internalToken: env.TRANSCRIBER_INTERNAL_TOKEN || null,
+    },
     transcriber: {
       baseUrl: (env.TRANSCRIBER_URL || 'http://127.0.0.1:8000').replace(/\/+$/, ''),
       timeoutMs: int(env, 'TRANSCRIBER_TIMEOUT_MS', 120000, 1000, 600000, errors),
