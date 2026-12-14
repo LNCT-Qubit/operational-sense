@@ -19,8 +19,10 @@ const validators = {
   verify: decisionBody({ evidenceRef: nonblank(512), note: nonblank(2000), outcome: nonblank(4000),
     reviewDurationSeconds: { type: 'integer', minimum: 0, maximum: 2147483647 } }, ['evidenceRef']),
   reject: decisionBody({ reason: nonblank(2000) }, ['reason']),
+  reopen: decisionBody({}),
+  resubmit: decisionBody({}),
   revoke: decisionBody({ reason: nonblank(2000) }, ['reason']),
-};
+} satisfies Record<Decision, ReturnType<typeof decisionBody>>;
 
 export function createRetrievalRouter(secret: string, service: RetrievalService) {
   const router = express.Router();

@@ -219,6 +219,9 @@ test('authenticated Sprint 3 flow on isolated PostgreSQL/pgvector', {timeout: 60
     await expect(cite(promoted.case_id),404);
     const field=promoted.evidence.find(e=>e.label==='Recorded observation');
     assert.equal(field.description,'External gauge reading logged');
+    await expect(decide(promoted.case_id,'reject',{reason:'Check the gauge again'}));
+    await expect(decide(promoted.case_id,'reopen',{},tech));
+    await expect(decide(promoted.case_id,'resubmit',{},tech));
     await expect(decide(promoted.case_id,'verify',{evidenceRef:field.evidenceRef}));
     await expect(decide(promoted.case_id,'revoke',{reason:'End of capture regression'}));
   });
@@ -309,6 +312,49 @@ test('authenticated Sprint 3 flow on isolated PostgreSQL/pgvector', {timeout: 60
     await expect(cite(bad),404);
     await admin.query("UPDATE operational_case SET case_status='VERIFIED',retrieval_eligibility='eligible' WHERE case_id=$1",[bad]);
     await expect(cite(bad),404);
+  });
+  await t.test('all six lifecycle endpoints preserve state, history and tenant authorization across review cycles',async()=>{
+    const caseId=await capture('LIFECYCLE',subsystem);
+    const otherTech=await login(org,'TECHNICIAN');
+    const externalTech=await login(other,'TECHNICIAN');
+    const step=async (action,status,body={},token) => {
+      assert.deepEqual(await expect(decide(caseId,action,body,token)),{caseId,status});
+    };
+    await expect(decide(caseId,'resubmit',{},tech),409);
+    await step('submit','SUBMITTED',{},tech);
+    await step('reject','REJECTED',{reason:'Repeat measurement'});
+    await expect(decide(caseId,'reopen',{},otherTech),403);
+    await expect(decide(caseId,'reopen',{},externalTech),404);
+    await expect(decide(caseId,'reopen',{reason:'Unexpected field'},tech),400);
+    await step('reopen','DRAFT',{},tech);
+    await expect(decide(caseId,'reopen',{},tech),409);
+    await expect(decide(caseId,'submit',{},tech),409);
+    await expect(decide(caseId,'resubmit',{},supervisor),403);
+    await expect(decide(caseId,'resubmit',{},externalTech),404);
+    const retries=await Promise.all([decide(caseId,'resubmit',{},tech),decide(caseId,'resubmit',{},tech)]);
+    assert.deepEqual(retries.map(result=>result.status).sort(),[200,409]);
+    assert.deepEqual(retries.find(result=>result.status===200).data,{caseId,status:'SUBMITTED'});
+    const queue=await expect(request('/cases/review-queue',supervisor));
+    assert.ok(queue.items.some(item=>item.case_id===caseId));
+    const evidenceRef=(await detail(caseId)).evidence[0].evidenceRef;
+    await step('verify','VERIFIED',{evidenceRef,note:'Gauge checked',outcome:'Stable',reviewDurationSeconds:19});
+    const {citation}=await expect(cite(caseId));
+    assert.equal(citation.verification.evidenceRef,evidenceRef);
+    await step('revoke','REVOKED',{reason:'Reading withdrawn'});
+    await expect(cite(caseId),404);
+    const reviewed=await detail(caseId);
+    assert.equal(reviewed.verification_duration_seconds,19);
+    assert.deepEqual(reviewed.history.map(event=>event.action),['SUBMITTED','REJECTED','REOPENED','RESUBMITTED','VERIFIED','REVOKED']);
+    assert.equal(reviewed.history[1].reason,'Repeat measurement');
+    assert.equal(reviewed.history[2].actor_id,reviewed.history[0].actor_id);
+    assert.equal(reviewed.history[4].note,'Gauge checked');
+    assert.equal(reviewed.history[4].outcome,'Stable');
+    assert.equal(reviewed.history[5].reason,'Reading withdrawn');
+
+    const legacy=await admin.query(`INSERT INTO operational_case
+      (organization_id,case_reference,equipment_class_id,symptom_text,case_status)
+      VALUES ($1,'LEGACY-REJECTED','EQ-PUMP','Legacy fixture','REJECTED') RETURNING case_id`,[org]);
+    await expect(decide(legacy.rows[0].case_id,'reopen',{},tech),403);
   });
   await t.test('model labels reflect stored designation and real A3 model comparisons',async()=>{
     const model=(await admin.query("INSERT INTO equipment_model(equipment_class_id,model_designation) VALUES ('EQ-PUMP','Pump A-17') RETURNING equipment_model_id")).rows[0];

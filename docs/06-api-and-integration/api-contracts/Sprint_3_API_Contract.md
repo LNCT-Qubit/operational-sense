@@ -4,7 +4,7 @@ Implemented in the Express application. Use the backend origin plus `/api/v1`. T
 
 ## Routes
 
-All eight routes return HTTP 200 on success. A decision returns `{ "caseId": "<uuid>", "status": "<new state>" }`. The API validates the current state under a database lock. Parameters in braces below represent one path segment.
+The routes below return HTTP 200 on success. A decision returns `{ "caseId": "<uuid>", "status": "<new state>" }`. The API validates the current state under a database lock. Parameters in braces below represent one path segment.
 
 | Method and path below /api/v1 | Authorized roles | Request | Response |
 |---|---|---|---|
@@ -12,9 +12,11 @@ All eight routes return HTTP 200 on success. A decision returns `{ "caseId": "<u
 | GET /retrieval/cases/{caseId}/citation | All authenticated roles | Follow citation_url. Optional opaque context string issued by search | { citation: Citation } |
 | GET /cases/review-queue | Supervisor, reliability engineer, admin | Optional integer limit 1–100, default 20. Offset 0–1,000,000, default 0 | { items: Summary[], total: number, count: number, limit: number, offset: number } |
 | GET /cases/{caseId}/review | Supervisor, reliability engineer, admin | UUID, no body | { case: Review } |
-| POST /cases/{caseId}/submit | Technician | Empty or {}. Requires DRAFT | SUBMITTED |
+| POST /cases/{caseId}/submit | Technician | Empty or {}. Requires an initial DRAFT | SUBMITTED |
 | POST /cases/{caseId}/verify | Supervisor | { evidenceRef: string, note?: string, outcome?: string, reviewDurationSeconds?: number }. Requires SUBMITTED | VERIFIED |
 | POST /cases/{caseId}/reject | Supervisor | { reason: string }. Requires SUBMITTED | REJECTED |
+| POST /cases/{caseId}/reopen | Original technician | Empty or {}. Requires REJECTED and recorded creator provenance | DRAFT |
+| POST /cases/{caseId}/resubmit | Technician | Empty or {}. Requires a reopened DRAFT | SUBMITTED |
 | POST /cases/{caseId}/revoke | Reliability engineer, admin | { reason: string }. Requires VERIFIED | REVOKED |
 
 Sign in using `POST /auth/login` with email and password. Read `access_token` and `user.role` from the response. The web client already has session helpers. Use `GET /taxonomy/equipment-classes` and `GET /taxonomy/subsystems?equipment_class_id=...` for class/subsystem IDs. Both return an items array with pagination. The case list remains a management route. A text query on that list searches verified, evidence-backed cases. New technician screens use the ranked search route.
@@ -114,7 +116,7 @@ type Review = Summary & {
   evidence: Evidence[], steps: Step[], outcome: string | null,
   allowed_actions: ("VERIFY" | "REJECT" | "REVOKE")[],
   history: {
-    action: "SUBMITTED" | "VERIFIED" | "REJECTED" | "REVOKED",
+    action: "SUBMITTED" | "VERIFIED" | "REJECTED" | "REOPENED" | "RESUBMITTED" | "REVOKED",
     actor_id: string, recorded_at: string, evidenceRef: string | null,
     note: string | null, reason: string | null, outcome: string | null
   }[]
