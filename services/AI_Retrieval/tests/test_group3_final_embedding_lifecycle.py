@@ -10,13 +10,13 @@ from retrieval.embedding_config import ConfigError, check_known_dimension, load_
 from retrieval.errors import DimensionMismatchError, MockEmbeddingError
 from retrieval.repository import PostgresRepository
 from retrieval.search import search_similar_cases
-from tests.common import ROOT, db_path
+from tests.common import DATABASE_DIR, ROOT
 from tests.fakes import HashingBackend, InMemoryRepository, WrongDimensionBackend, make_case, small_settings, DIM
 
 
 def read(*p):
     if p and p[0] == "database":
-        return open(db_path(*p[1:]), encoding="utf-8").read()
+        return open(os.path.join(DATABASE_DIR, *p[1:]), encoding="utf-8").read()
     return open(os.path.join(ROOT, *p), encoding="utf-8").read()
 
 
@@ -29,7 +29,8 @@ class Fix4EmbeddingConsistency(unittest.TestCase):
         self.assertIn("OPSENSE_EMBEDDING_DIM=384", read(".env.example"))
         self.assertIn("vector(384)", read("poc", "pgvector_setup.sql"))
         self.assertIn("384", read("embedding_strategy", "EMBEDDING_STRATEGY.md"))
-        mig = read("database", "migrations", "008_embedding_metadata.sql")
+        mig_name = "014_embedding_metadata.sql" if os.path.exists(os.path.join(DATABASE_DIR, "migrations", "014_embedding_metadata.sql")) else "008_embedding_metadata.sql"
+        mig = read("database", "migrations", mig_name)
         self.assertIn("vector_dims(embedding)", mig)        # stored dimension must equal the vector's real dimension
 
     def test_contradicting_dimension_for_known_model_is_rejected(self):
@@ -64,7 +65,8 @@ class Fix4EmbeddingConsistency(unittest.TestCase):
         self.assertFalse(PostgresRepository.ALLOWS_MOCK_VECTORS)
 
     def test_database_rejects_mock_model_names_by_constraint(self):
-        mig = read("database", "migrations", "008_embedding_metadata.sql")
+        mig_name = "014_embedding_metadata.sql" if os.path.exists(os.path.join(DATABASE_DIR, "migrations", "014_embedding_metadata.sql")) else "008_embedding_metadata.sql"
+        mig = read("database", "migrations", mig_name)
         self.assertRegex(mig, r"chk_embedding_not_mock")
         self.assertRegex(mig, r"\(mock\|fake\|hashing\|test-only\)")
 

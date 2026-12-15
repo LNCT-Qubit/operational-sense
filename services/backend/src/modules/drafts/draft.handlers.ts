@@ -55,6 +55,7 @@ export function draftDetailView(d: TechnicianDraftDetail) {
     review_comment: row.review_comment,
     created_at: row.created_at,
     updated_at: row.updated_at,
+    submitted_by: d.submitted_by ?? null,
     recording: d.recording
       ? {
           ...d.recording,
@@ -108,9 +109,13 @@ export function createDraftHandlers(service: TechnicianDraftService, maxAttachme
   const decide: Handler = asyncHandler(async (req, res) => {
     const auth = requireUuidActor(req);
     const draftId = requireUuidParam(req.params.id, 'draft id');
-    const { decision, comment } = validateDecision(req.body);
-    const detail = await service.decide(auth, draftId, decision, comment);
-    res.status(200).json({ draft: draftDetailView(detail) });
+    const input = validateDecision(req.body);
+    const result = await service.decide(auth, draftId, input);
+    res.status(200).json({
+      draft: draftDetailView(result.draft),
+      indexed_for_retrieval: result.indexed_for_retrieval,
+      next_pending_draft_id: result.next_pending_draft_id,
+    });
   });
 
   const remove: Handler = asyncHandler(async (req, res) => {

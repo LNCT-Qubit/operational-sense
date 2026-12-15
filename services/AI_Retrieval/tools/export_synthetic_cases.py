@@ -47,8 +47,7 @@ def _sha(path: str) -> str:
 
 
 def _verification_rows(db_dir: str) -> dict:
-    with open(os.path.join(db_dir, L.PROJECT_FILES["links"]), encoding="utf-8") as fh:
-        sql = fh.read()
+    sql = L._read(db_dir, "links")
     blocks = [b for b in sv.values_blocks(sql) if b]
     rows = [r for b in blocks for r in sv.rows(b) if len(r) == len(VERIFICATION_COLS)]
     return {r[0]: dict(zip(VERIFICATION_COLS, r)) for r in rows}
@@ -143,7 +142,7 @@ def build(db_dir: str, curate: bool = True) -> dict:
         "curation": ({"version": curation.CURATION_VERSION, "overlay": "tools/curation.py",
                       "note": "Group 3 Final overlay applied on top of the SQL imports (see documentation/CHANGELOG.md)."}
                      if curate else None),
-        "generated_from": {os.path.join("database", L.PROJECT_FILES[k]): _sha(os.path.join(db_dir, L.PROJECT_FILES[k]))
+        "generated_from": {os.path.join("database", L.PROJECT_FILES[k]): _sha(L.resolve_path(db_dir, L.PROJECT_FILES[k]))
                            for k in ("cases", "steps", "links")},
         "cases": out,
     }

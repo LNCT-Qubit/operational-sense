@@ -6,9 +6,13 @@ export interface Case {
   equipment: string
   issue: string
   by: string
+  byName?: string | null
+  byEmail?: string | null
+  byRole?: string | null
   status: Status
   mode?: 'voice' | 'text'
   subsystem?: string
+  operatingCondition?: string
   observation?: string
   probableCause?: string
   actionTaken?: string
@@ -16,6 +20,7 @@ export interface Case {
   safetyNotes?: string
   reviewComment?: string | null
   createdAt?: string
+  caseId?: string | null
   recordingId?: string | null
   transcriptionText?: string | null
   attachmentsCount?: number

@@ -20,11 +20,9 @@ import { CaseService } from './modules/cases/case.service';
 import { PostgresAssetStore } from './modules/assets/asset.repository';
 import { AssetService } from './modules/assets/asset.service';
 import { PostgresTaxonomyStore, TaxonomyService } from './modules/taxonomy/taxonomy.routes';
-
-import { ReviewService } from './modules/review/review.service';
-import { RetrievalService } from './modules/retrieval/retrieval.service';
-import { CitationContext } from './modules/retrieval/citation-context';
-import { HttpRankingClient } from './modules/retrieval/retrieval.client';
+import { HttpRetrievalClient } from './modules/search/retrieval.client';
+import { PostgresSearchStore } from './modules/search/search.repository';
+import { SearchService } from './modules/search/search.service';
 
 async function main(): Promise<void> {
   try { require('dotenv').config(); } catch { /* dotenv is optional: real environments inject variables */ }
@@ -49,12 +47,16 @@ async function main(): Promise<void> {
     logger,
   );
 
+  const retrievalClient = new HttpRetrievalClient(config.retrieval);
+
   const draftService = new TechnicianDraftService(
     new PostgresDraftSyncStore(pool),
     new LocalAttachmentStorage(config.uploadDir),
     logger,
+    retrievalClient,
   );
-  const caseService = new CaseService(new PostgresCaseStore(pool));
+  const caseService = new CaseService(new PostgresCaseStore(pool), retrievalClient);
+  const searchService = new SearchService(new PostgresSearchStore(pool), retrievalClient, logger);
   const assetService = new AssetService(new PostgresAssetStore(pool));
   const taxonomyService = new TaxonomyService(new PostgresTaxonomyStore(pool));
 
@@ -75,8 +77,8 @@ async function main(): Promise<void> {
     logger,
     signup: { service: signupService, loginService, corsAllowedOrigins: config.signup.corsAllowedOrigins },
     drafts: { service: draftService },
-    cases: { service: caseService, review: new ReviewService(pool) },
-    retrieval: new RetrievalService(pool, new HttpRankingClient(config.retrieval), new CitationContext(config.jwtSecret)),
+    cases: { service: caseService },
+    search: { service: searchService },
     assets: { service: assetService },
     taxonomy: { service: taxonomyService },
     ping: async () => { await pool.query('SELECT 1'); },

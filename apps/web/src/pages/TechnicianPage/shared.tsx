@@ -53,10 +53,10 @@ export function StorageAlertBanner({
         gap: '10px',
         marginBottom: '16px',
         padding: '12px 14px',
-        border: '1px solid #e7c2bc',
+        border: '1px solid rgb(180 35 24 / 24%)',
         borderRadius: '10px',
-        background: '#fbe9e6',
-        color: '#a23d2f',
+        background: 'var(--red-soft)',
+        color: 'var(--red)',
         fontSize: '12px',
         lineHeight: 1.45,
       }}
@@ -68,7 +68,7 @@ export function StorageAlertBanner({
           type="button"
           onClick={onDismiss}
           aria-label="Dismiss storage alert"
-          style={{ background: 'transparent', color: '#a23d2f', padding: '2px 4px', lineHeight: 1, fontWeight: 700 }}
+          style={{ background: 'transparent', color: 'var(--red)', padding: '2px 4px', lineHeight: 1, fontWeight: 700 }}
         >
           ×
         </button>

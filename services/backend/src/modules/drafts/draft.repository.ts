@@ -1,9 +1,10 @@
-import { conflict, notFound } from '../../http/errors';
+import { ApiError, conflict, notFound } from '../../http/errors';
 import { withTenant, type PoolLike, type Queryable } from '../../database/tenant';
 import type { Role } from '../../middleware/auth';
 import type {
+  DecideDraftInput,
+  DecideDraftRepoResult,
   DraftAttachmentRow,
-  DraftDecision,
   DraftListFilter,
   DraftSyncStore,
   NewDraftAttachment,
@@ -33,6 +34,8 @@ const ATTACHMENT_COLUMNS = `
 `;
 
 const DETAIL_JOINS = `
+  LEFT JOIN app_user u
+    ON u.organization_id = d.organization_id AND u.user_id = d.created_by
   LEFT JOIN recording r
     ON r.organization_id = d.organization_id AND r.recording_id = d.recording_id
   LEFT JOIN LATERAL (
@@ -73,6 +76,7 @@ const DETAIL_JOINS = `
 
 const DETAIL_SELECT_COLUMNS = `
   ${DRAFT_COLUMNS},
+  u.full_name AS creator_name, u.email AS creator_email, u.role AS creator_role,
   r.recording_id AS rec_id, r.processing_status AS rec_status, r.mime_type AS rec_mime_type,
   r.size_bytes AS rec_size_bytes, r.duration_ms AS rec_duration_ms,
   r.failure_code AS rec_failure_code, r.failure_message AS rec_failure_message,
@@ -118,6 +122,14 @@ function mapDetail(r: any): TechnicianDraftDetail {
   const attachmentsRaw = Array.isArray(r.attachments_json) ? r.attachments_json : [];
   return {
     draft: mapDraftRow(r),
+    submitted_by: r.creator_name
+      ? {
+          id: r.created_by,
+          name: r.creator_name,
+          email: r.creator_email ?? '',
+          role: r.creator_role ?? 'TECHNICIAN',
+        }
+      : null,
     recording: r.rec_id
       ? {
           id: r.rec_id,
@@ -237,6 +249,12 @@ async function readDetailById(db: Queryable, org: string, draftId: string): Prom
     [org, draftId],
   );
   return res.rows[0] ? mapDetail(res.rows[0]) : null;
+}
+
+function resolveEquipmentClassId(equipment: string): 'EQ-PUMP' | 'EQ-MOTOR' | 'EQ-COMP' {
+  if (/eq-motor|\bmotor\b/i.test(equipment)) return 'EQ-MOTOR';
+  if (/eq-comp|\bcomp(?:ressor)?\b/i.test(equipment)) return 'EQ-COMP';
+  return 'EQ-PUMP';
 }
 
 export class PostgresDraftSyncStore implements DraftSyncStore {
@@ -478,102 +496,482 @@ export class PostgresDraftSyncStore implements DraftSyncStore {
     });
   }
 
-  decideDraft(organizationId: string, reviewerId: string, draftId: string, decision: DraftDecision, comment: string | null) {
+  decideDraft(
+    organizationId: string,
+    reviewerId: string,
+    draftId: string,
+    input: DecideDraftInput,
+    reviewerRole: 'SUPERVISOR' | 'RELIABILITY_ENGINEER' | 'ADMIN' = 'SUPERVISOR',
+  ): Promise<DecideDraftRepoResult> {
     return withTenant(this.pool, organizationId, async (db) => {
+      const priorRes = await db.query(
+        `SELECT draft_id, case_id, status, created_by, recording_id, equipment, subsystem,
+                symptom, observation, probable_cause, action_taken, parts_used
+           FROM technician_draft
+          WHERE organization_id = $1 AND draft_id = $2 AND deleted_at IS NULL`,
+        [organizationId, draftId],
+      );
+      const prior = priorRes.rows[0];
+      if (!prior) {
+        throw notFound('Draft not found.', 'DRAFT_NOT_FOUND');
+      }
+      if (prior.status !== 'DRAFT' && prior.status !== 'PENDING_REVIEW') {
+        throw conflict('DRAFT_ALREADY_DECIDED', `Draft has already been ${String(prior.status).toLowerCase()}.`);
+      }
+      if (prior.created_by && prior.created_by === reviewerId) {
+        throw new ApiError(403, 'SELF_APPROVAL_PROHIBITED', 'Supervisors cannot decide their own field capture.');
+      }
+
+      const rf = input.refined_fields ?? {};
+      const editedFields: Record<string, { from: unknown; to: unknown }> = {};
+      const editableKeys = [
+        'equipment',
+        'subsystem',
+        'symptom',
+        'observation',
+        'probable_cause',
+        'action_taken',
+        'parts_used',
+      ] as const;
+      const merged: Record<string, string> = {};
+      for (const key of editableKeys) {
+        const before = String(prior[key] ?? '');
+        const after = rf[key] !== undefined ? String(rf[key]) : before;
+        merged[key] = after;
+        if (rf[key] !== undefined && after !== before) {
+          editedFields[key] = { from: before, to: after };
+        }
+      }
+      if (rf.observed_outcome !== undefined) {
+        editedFields.observed_outcome = { from: null, to: rf.observed_outcome };
+      }
+
       const up = await db.query(
         `UPDATE technician_draft
             SET status = $1,
                 reviewed_by = $2,
                 reviewed_at = NOW(),
                 review_comment = $3,
+                equipment = $4,
+                subsystem = $5,
+                symptom = $6,
+                observation = $7,
+                probable_cause = $8,
+                action_taken = $9,
+                parts_used = $10,
                 updated_at = NOW()
-          WHERE organization_id = $4
-            AND draft_id = $5
+          WHERE organization_id = $11
+            AND draft_id = $12
             AND status IN ('DRAFT', 'PENDING_REVIEW')
             AND deleted_at IS NULL
-          RETURNING draft_id, case_id, equipment, subsystem, symptom, observation, probable_cause, action_taken, parts_used`,
-        [decision, reviewerId, comment, organizationId, draftId],
+          RETURNING draft_id, case_id`,
+        [
+          input.decision,
+          reviewerId,
+          input.comment,
+          merged.equipment,
+          merged.subsystem,
+          merged.symptom,
+          merged.observation,
+          merged.probable_cause,
+          merged.action_taken,
+          merged.parts_used,
+          organizationId,
+          draftId,
+        ],
       );
 
       const updated = up.rows[0];
       if (!updated) {
-        const check = await db.query(
-          'SELECT draft_id, status FROM technician_draft WHERE organization_id = $1 AND draft_id = $2 AND deleted_at IS NULL',
-          [organizationId, draftId],
-        );
-        if (!check.rows[0]) {
-          throw notFound('Draft not found.', 'DRAFT_NOT_FOUND');
-        }
-        throw conflict('DRAFT_ALREADY_DECIDED', `Draft has already been ${String(check.rows[0].status).toLowerCase()}.`);
+        throw conflict('DRAFT_ALREADY_DECIDED', 'Draft has already been decided.');
       }
 
-      if (decision === 'APPROVED' && updated.case_id == null) {
-        const taxonomy = await db.query(`SELECT e.equipment_class_id,
-            (SELECT s.subsystem_id FROM subsystem s JOIN class_subsystem cs USING(subsystem_id)
-              WHERE cs.equipment_class_id=e.equipment_class_id AND s.subsystem_name=btrim($2)) AS subsystem_id
-          FROM equipment_class e WHERE e.equipment_class_id=btrim($1) OR e.class_name=btrim($1)`,
-        [updated.equipment, updated.subsystem]);
-        if (taxonomy.rows.length !== 1) throw conflict('EQUIPMENT_NOT_CONFIRMED', 'Select a known equipment class before promoting this draft.');
-        if (!updated.symptom?.trim() && !updated.observation?.trim())
-          throw conflict('MISSING_OBSERVATION', 'Record a symptom or observation before promoting this draft.');
-        const { equipment_class_id: equipmentClassId, subsystem_id: subsystemId } = taxonomy.rows[0];
-        const promoted = await db.query(
-          `INSERT INTO operational_case (
-             case_reference, organization_id, equipment_class_id,
-             symptom_text, primary_suspected_cause, corrective_action_text, required_spares_text,
-             case_origin, is_synthetic, case_status, retrieval_eligibility, subsystem_id, subsystem_source_label
+      let promotedCaseId: string | null = null;
+      const hasEdits = Object.keys(editedFields).length > 0;
+
+      if (input.decision === 'APPROVED') {
+        const equipmentClassId = resolveEquipmentClassId(merged.equipment);
+        let subsystemId: number | null = null;
+        if (merged.subsystem.trim()) {
+          const subRes = await db.query(
+            `SELECT s.subsystem_id
+               FROM class_subsystem cs
+               JOIN subsystem s ON s.subsystem_id = cs.subsystem_id
+              WHERE cs.equipment_class_id = $1
+                AND lower(btrim(s.subsystem_name)) = lower(btrim($2))
+              LIMIT 1`,
+            [equipmentClassId, merged.subsystem],
+          );
+          if (subRes.rows[0]) subsystemId = Number(subRes.rows[0].subsystem_id);
+        }
+
+        let reviewCycle = 1;
+        let reviewStage: 1 | 2 = 1;
+        let finalVerified = true;
+
+        if (updated.case_id == null) {
+          const promoted = await db.query(
+            `INSERT INTO operational_case (
+               case_reference, organization_id, created_by, equipment_class_id, subsystem_id, subsystem_source_label,
+               symptom_text, primary_suspected_cause, confirmed_cause, corrective_action_text, required_spares_text,
+               observed_outcome, confirmed_count, approval_count, verified_at,
+               case_origin, is_synthetic, case_status, retrieval_eligibility
+             )
+             VALUES (
+               'CASE-' || upper(substring(gen_random_uuid()::text, 1, 8)),
+               $1, $2, $3, $4, NULLIF(btrim($5), ''),
+               COALESCE(NULLIF(btrim($6), ''), NULLIF(btrim($7), ''), 'Field capture observation'),
+               NULLIF(btrim($8), ''),
+               NULLIF(btrim($8), ''),
+               NULLIF(btrim($9), ''),
+               NULLIF(btrim($10), ''),
+               $11, 1, 1, NOW(),
+               'field_capture', FALSE, 'VERIFIED', 'eligible'
+             )
+             RETURNING case_id, case_reference`,
+            [
+              organizationId,
+              prior.created_by ?? null,
+              equipmentClassId,
+              subsystemId,
+              merged.subsystem,
+              merged.symptom,
+              merged.observation,
+              merged.probable_cause,
+              merged.action_taken,
+              merged.parts_used,
+              rf.observed_outcome ?? null,
+            ],
+          );
+          promotedCaseId = promoted.rows[0].case_id as string;
+          await db.query(
+            'UPDATE technician_draft SET case_id = $1, updated_at = NOW() WHERE organization_id = $2 AND draft_id = $3',
+            [promotedCaseId, organizationId, draftId],
+          );
+          await insertAudit(
+            db,
+            organizationId,
+            reviewerId,
+            'CASE_PROMOTED_FROM_DRAFT',
+            'operational_case',
+            promotedCaseId,
+            {
+              draft_id: draftId,
+              case_reference: promoted.rows[0].case_reference,
+              equipment_class_id: equipmentClassId,
+              subsystem_id: subsystemId,
+            },
+          );
+        } else {
+          promotedCaseId = updated.case_id as string;
+          const caseRes = await db.query(
+            `SELECT case_status, required_approvals, approval_count, review_cycle, created_by
+               FROM operational_case
+              WHERE organization_id = $1 AND case_id = $2 AND deleted_at IS NULL`,
+            [organizationId, promotedCaseId],
+          );
+          const caseRow = caseRes.rows[0];
+          if (!caseRow) {
+            throw notFound('Linked operational case was not found.', 'CASE_NOT_FOUND');
+          }
+          if (caseRow.created_by && caseRow.created_by === reviewerId) {
+            throw new ApiError(403, 'SELF_APPROVAL_PROHIBITED', 'Supervisors cannot approve their own operational case.');
+          }
+
+          const priorCaseStatus = String(caseRow.case_status);
+          const reqApprovals = Math.max(1, Number(caseRow.required_approvals ?? 1));
+          reviewCycle = Number(caseRow.review_cycle ?? 1);
+          let curApprovals = Number(caseRow.approval_count ?? 0);
+
+          if (priorCaseStatus === 'REJECTED' || priorCaseStatus === 'REVOKED') {
+            await db.query(
+              `UPDATE operational_case
+                  SET case_status = 'SUBMITTED',
+                      review_cycle = review_cycle + 1,
+                      approval_count = 0,
+                      revoked_at = NULL,
+                      retrieval_eligibility = 'demo_only_until_expert_review',
+                      updated_at = NOW()
+                WHERE organization_id = $1 AND case_id = $2 AND deleted_at IS NULL`,
+              [organizationId, promotedCaseId],
+            );
+            reviewCycle += 1;
+            curApprovals = 0;
+          }
+
+          const alreadyVerified = priorCaseStatus === 'VERIFIED';
+          const nextApprovals = alreadyVerified ? Math.max(1, curApprovals) : Math.min(reqApprovals, curApprovals + 1);
+          reviewStage = nextApprovals <= 1 ? 1 : 2;
+          finalVerified = alreadyVerified || nextApprovals >= reqApprovals;
+          const nextStatus = finalVerified ? 'VERIFIED' : 'UNDER_REVIEW';
+          const nextEligibility = finalVerified ? 'eligible' : 'demo_only_until_expert_review';
+
+          await db.query(
+            `UPDATE operational_case
+                SET equipment_class_id = $1,
+                    subsystem_id = COALESCE($2, subsystem_id),
+                    subsystem_source_label = COALESCE(NULLIF(btrim($3), ''), subsystem_source_label),
+                    symptom_text = COALESCE(NULLIF(btrim($4), ''), NULLIF(btrim($5), ''), symptom_text),
+                    primary_suspected_cause = COALESCE(NULLIF(btrim($6), ''), primary_suspected_cause),
+                    confirmed_cause = COALESCE(NULLIF(btrim($6), ''), confirmed_cause),
+                    corrective_action_text = COALESCE(NULLIF(btrim($7), ''), corrective_action_text),
+                    required_spares_text = COALESCE(NULLIF(btrim($8), ''), required_spares_text),
+                    observed_outcome = COALESCE($9, observed_outcome),
+                    confirmed_count = confirmed_count + CASE WHEN $10 = 'VERIFIED' THEN 1 ELSE 0 END,
+                    approval_count = $12,
+                    verified_at = CASE WHEN $10 = 'VERIFIED' THEN COALESCE(verified_at, NOW()) ELSE verified_at END,
+                    case_status = $10,
+                    retrieval_eligibility = $11,
+                    updated_at = NOW()
+              WHERE organization_id = $13 AND case_id = $14 AND deleted_at IS NULL`,
+            [
+              equipmentClassId,
+              subsystemId,
+              merged.subsystem,
+              merged.symptom,
+              merged.observation,
+              merged.probable_cause,
+              merged.action_taken,
+              merged.parts_used,
+              rf.observed_outcome ?? null,
+              nextStatus,
+              nextEligibility,
+              nextApprovals,
+              organizationId,
+              promotedCaseId,
+            ],
+          );
+          await insertAudit(
+            db,
+            organizationId,
+            reviewerId,
+            'CASE_PROMOTED_FROM_DRAFT',
+            'operational_case',
+            promotedCaseId,
+            {
+              draft_id: draftId,
+              equipment_class_id: equipmentClassId,
+              subsystem_id: subsystemId,
+              case_status: nextStatus,
+              approval_count: nextApprovals,
+            },
+          );
+        }
+
+        const cl = input.verification_checklist!;
+        const histRes = await db.query(
+          `INSERT INTO case_decision_history (
+             organization_id, case_id, reviewer_id, reviewer_role,
+             decision, review_stage, review_cycle, post_repair_verified,
+             audio_transcript_reviewed, outcome_validated, safety_tier_checked,
+             review_duration_ms, edited_fields_json, comments
            )
            VALUES (
-             'CASE-' || upper(substring(gen_random_uuid()::text, 1, 8)),
-             $1, $2,
-             COALESCE(NULLIF(btrim($3), ''), NULLIF(btrim($4), '')),
-             NULLIF(btrim($5), ''),
-             NULLIF(btrim($6), ''),
-             NULLIF(btrim($7), ''),
-             'field_capture', FALSE, 'SUBMITTED', 'excluded', $8, NULLIF(btrim($9),'')
+             $1, $2, $3, $4,
+             'APPROVED', $5, $6, $7,
+             $8, $9, $10,
+             $11, $12::jsonb, $13
            )
-           RETURNING case_id, case_reference`,
+           ON CONFLICT DO NOTHING
+           RETURNING decision_id`,
           [
             organizationId,
-            equipmentClassId,
-            updated.symptom ?? '',
-            updated.observation ?? '',
-            updated.probable_cause ?? '',
-            updated.action_taken ?? '',
-            updated.parts_used ?? '',
-            subsystemId, updated.subsystem,
+            promotedCaseId,
+            reviewerId,
+            reviewerRole,
+            reviewStage,
+            reviewCycle,
+            cl.outcome_validated,
+            cl.audio_transcript_reviewed,
+            cl.outcome_validated,
+            cl.safety_tier_checked,
+            input.review_duration_ms ?? null,
+            JSON.stringify(editedFields),
+            input.comment,
           ],
         );
-        const newCaseId = promoted.rows[0].case_id as string;
-        await db.query(
-          'UPDATE technician_draft SET case_id = $1, updated_at = NOW() WHERE organization_id = $2 AND draft_id = $3',
-          [newCaseId, organizationId, draftId],
+
+        const decisionId = histRes.rows[0]?.decision_id as string | undefined;
+        if (decisionId) {
+          if (prior.recording_id) {
+            await db.query(
+              `INSERT INTO case_decision_evidence (organization_id, decision_id, recording_id, evidence_note)
+               VALUES ($1, $2, $3, 'Technician voice recording')
+               ON CONFLICT DO NOTHING`,
+              [organizationId, decisionId, prior.recording_id],
+            );
+          }
+          await db.query(
+            `INSERT INTO case_decision_evidence (organization_id, decision_id, attachment_id, evidence_note)
+             SELECT organization_id, $2, attachment_id, 'Technician draft attachment'
+               FROM draft_attachment
+              WHERE organization_id = $1 AND draft_id = $3 AND deleted_at IS NULL
+             ON CONFLICT DO NOTHING`,
+            [organizationId, decisionId, draftId],
+          );
+        }
+
+        if (finalVerified) {
+          await db.query(
+            `INSERT INTO case_verification (
+               case_id, reviewer, review_date,
+               technical_accuracy_status, safety_review_status, measurement_validation_status,
+               overall_decision, comments,
+               audio_transcript_reviewed, outcome_validated, safety_tier_checked,
+               review_duration_ms, edited_fields_json
+             )
+             VALUES (
+               $1, $2, CURRENT_DATE,
+               'APPROVED', 'APPROVED', 'APPROVED',
+               $3, $4,
+               $5, $6, $7,
+               $8, $9::jsonb
+             )
+             ON CONFLICT (case_id)
+             WHERE overall_decision IN ('APPROVED', 'APPROVED WITH CHANGES', 'REJECTED')
+             DO UPDATE SET
+               reviewer = EXCLUDED.reviewer,
+               review_date = EXCLUDED.review_date,
+               overall_decision = EXCLUDED.overall_decision,
+               comments = EXCLUDED.comments,
+               audio_transcript_reviewed = EXCLUDED.audio_transcript_reviewed,
+               outcome_validated = EXCLUDED.outcome_validated,
+               safety_tier_checked = EXCLUDED.safety_tier_checked,
+               review_duration_ms = EXCLUDED.review_duration_ms,
+               edited_fields_json = EXCLUDED.edited_fields_json`,
+            [
+              promotedCaseId,
+              reviewerId,
+              hasEdits ? 'APPROVED WITH CHANGES' : 'APPROVED',
+              input.comment,
+              cl.audio_transcript_reviewed,
+              cl.outcome_validated,
+              cl.safety_tier_checked,
+              input.review_duration_ms ?? null,
+              JSON.stringify(editedFields),
+            ],
+          );
+
+          await db.query(
+            `INSERT INTO historical_case (
+               case_id, organization_id, equipment_class_id, subsystem_id, status, promoted_at
+             )
+             VALUES ($1, $2, $3, $4, 'VERIFIED', NOW())
+             ON CONFLICT (case_id) DO UPDATE SET
+               equipment_class_id = EXCLUDED.equipment_class_id,
+               subsystem_id = EXCLUDED.subsystem_id,
+               status = 'VERIFIED',
+               promoted_at = NOW()`,
+            [promotedCaseId, organizationId, equipmentClassId, subsystemId],
+          );
+        } else {
+          promotedCaseId = null;
+        }
+      } else if (updated.case_id != null) {
+        const linkedCaseId = updated.case_id as string;
+        const caseRes = await db.query(
+          `SELECT case_status, review_cycle, created_by
+             FROM operational_case
+            WHERE organization_id = $1 AND case_id = $2 AND deleted_at IS NULL`,
+          [organizationId, linkedCaseId],
         );
-        await insertAudit(
-          db,
-          organizationId,
-          reviewerId,
-          'CASE_PROMOTED_FROM_DRAFT',
-          'operational_case',
-          newCaseId,
-          { draft_id: draftId, case_reference: promoted.rows[0].case_reference, equipment_class_id: equipmentClassId, observation: updated.observation },
-        );
-        await insertAudit(db, organizationId, reviewerId, 'CASE_SUBMITTED', 'operational_case', newCaseId, { draft_id: draftId });
+        const caseRow = caseRes.rows[0];
+        if (caseRow) {
+          if (caseRow.created_by && caseRow.created_by === reviewerId) {
+            throw new ApiError(403, 'SELF_APPROVAL_PROHIBITED', 'Supervisors cannot reject their own operational case.');
+          }
+          if (caseRow.case_status === 'DRAFT') {
+            await db.query(
+              `UPDATE operational_case
+                  SET case_status = 'SUBMITTED', updated_at = NOW()
+                WHERE organization_id = $1 AND case_id = $2 AND deleted_at IS NULL`,
+              [organizationId, linkedCaseId],
+            );
+          }
+          if (['DRAFT', 'SUBMITTED', 'UNDER_REVIEW'].includes(String(caseRow.case_status))) {
+            await db.query(
+              `UPDATE operational_case
+                  SET rejected_count = rejected_count + 1,
+                      case_status = 'REJECTED',
+                      retrieval_eligibility = 'excluded',
+                      updated_at = NOW()
+                WHERE organization_id = $1 AND case_id = $2 AND deleted_at IS NULL`,
+              [organizationId, linkedCaseId],
+            );
+            await db.query(
+              `INSERT INTO case_decision_history (
+                 organization_id, case_id, reviewer_id, reviewer_role,
+                 decision, review_stage, review_cycle,
+                 review_duration_ms, edited_fields_json, comments
+               )
+               VALUES ($1, $2, $3, $4, 'REJECTED', 1, $5, $6, $7::jsonb, $8)`,
+              [
+                organizationId,
+                linkedCaseId,
+                reviewerId,
+                reviewerRole,
+                Number(caseRow.review_cycle ?? 1),
+                input.review_duration_ms ?? null,
+                JSON.stringify(editedFields),
+                input.comment,
+              ],
+            );
+            await db.query(
+              `INSERT INTO case_verification (
+                 case_id, reviewer, review_date, overall_decision, comments, rejection_reason,
+                 review_duration_ms, edited_fields_json
+               )
+               VALUES ($1, $2, CURRENT_DATE, 'REJECTED', $3, $3, $4, $5::jsonb)
+               ON CONFLICT (case_id)
+               WHERE overall_decision IN ('APPROVED', 'APPROVED WITH CHANGES', 'REJECTED')
+               DO UPDATE SET
+                 reviewer = EXCLUDED.reviewer,
+                 review_date = EXCLUDED.review_date,
+                 overall_decision = 'REJECTED',
+                 comments = EXCLUDED.comments,
+                 rejection_reason = EXCLUDED.rejection_reason,
+                 review_duration_ms = EXCLUDED.review_duration_ms,
+                 edited_fields_json = EXCLUDED.edited_fields_json`,
+              [
+                linkedCaseId,
+                reviewerId,
+                input.comment,
+                input.review_duration_ms ?? null,
+                JSON.stringify(editedFields),
+              ],
+            );
+          }
+        }
       }
 
       await insertAudit(
         db,
         organizationId,
         reviewerId,
-        decision === 'APPROVED' ? 'DRAFT_APPROVED' : 'DRAFT_REJECTED',
+        input.decision === 'APPROVED' ? 'DRAFT_APPROVED' : 'DRAFT_REJECTED',
         'technician_draft',
         draftId,
-        { decision, comment },
+        {
+          decision: input.decision,
+          comment: input.comment,
+          case_id: promotedCaseId ?? updated.case_id ?? null,
+          edited_fields: Object.keys(editedFields),
+        },
       );
+
+      const nextRes = await db.query(
+        `SELECT draft_id
+           FROM technician_draft
+          WHERE organization_id = $1 AND status = 'PENDING_REVIEW' AND deleted_at IS NULL
+          ORDER BY created_at ASC, draft_id
+          LIMIT 1`,
+        [organizationId],
+      );
+      const nextPendingDraftId = (nextRes.rows[0]?.draft_id as string | undefined) ?? null;
 
       const detail = await readDetailById(db, organizationId, draftId);
       if (!detail) throw notFound('Draft not found.', 'DRAFT_NOT_FOUND');
-      return detail;
+      return { detail, promotedCaseId, nextPendingDraftId };
     });
   }
 

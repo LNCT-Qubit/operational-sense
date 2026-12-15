@@ -60,20 +60,20 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     databaseUrl,
     jwtSecret,
     uploadDir: path.resolve(env.UPLOAD_DIR || './var/uploads'),
-    maxUploadBytes: int(env, 'MAX_UPLOAD_BYTES', 15 * 1024 * 1024, 1024, 200 * 1024 * 1024, errors),
+    maxUploadBytes: int(env, 'MAX_UPLOAD_BYTES', 10 * 1024 * 1024, 1024, 200 * 1024 * 1024, errors),
     allowedMimeTypes: new Set(mimeList),
     autoProcess: autoRaw === 'true',
     staleClaimSeconds: int(env, 'STALE_CLAIM_SECONDS', 600, 30, 86400, errors),
     maxTranscriptionAttempts: int(env, 'MAX_TRANSCRIPTION_ATTEMPTS', 3, 1, 20, errors),
-    retrieval: {
-      baseUrl: (env.RETRIEVAL_URL || env.TRANSCRIBER_URL || 'http://127.0.0.1:8000').replace(/\/+$/, ''),
-      timeoutMs: int(env, 'RETRIEVAL_TIMEOUT_MS', 15000, 100, 120000, errors),
-      internalToken: env.TRANSCRIBER_INTERNAL_TOKEN || null,
-    },
     transcriber: {
       baseUrl: (env.TRANSCRIBER_URL || 'http://127.0.0.1:8000').replace(/\/+$/, ''),
       timeoutMs: int(env, 'TRANSCRIBER_TIMEOUT_MS', 120000, 1000, 600000, errors),
       internalToken: env.TRANSCRIBER_INTERNAL_TOKEN || null,
+    },
+    retrieval: {
+      baseUrl: (env.RETRIEVAL_URL || 'http://127.0.0.1:8001').replace(/\/+$/, ''),
+      timeoutMs: int(env, 'RETRIEVAL_TIMEOUT_MS', 15000, 1000, 120000, errors),
+      internalToken: env.RETRIEVAL_INTERNAL_TOKEN || null,
     },
     logLevel,
     signup: {

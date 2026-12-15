@@ -7,9 +7,9 @@ import unittest
 from case_schema import case_validation as cv
 from case_schema.reference_data import load_reference
 from m09 import loaders as L
-from tests.common import ROOT
+from tests.common import DATABASE_DIR, ROOT
 
-DB = os.path.join(ROOT, "database")
+DB = DATABASE_DIR
 DATA = json.load(open(os.path.join(ROOT, "synthetic_dataset", "synthetic_cases.json"), encoding="utf-8"))
 CASES = DATA["cases"]
 REF = load_reference(DB)

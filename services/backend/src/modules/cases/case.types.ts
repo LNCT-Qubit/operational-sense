@@ -1,6 +1,8 @@
 export type CaseStatus = 'DRAFT' | 'SUBMITTED' | 'VERIFIED' | 'REJECTED' | 'REVOKED';
 export type RetrievalEligibility = 'demo_only_until_expert_review' | 'eligible' | 'excluded';
 export type SourceReliability = 'A' | 'B' | 'C' | 'D';
+export type ObservedOutcome = 'RESOLVED' | 'PARTIALLY_RESOLVED' | 'NOT_RESOLVED';
+export type GuidedStepResult = 'NORMAL' | 'ABNORMAL' | 'UNABLE_TO_VERIFY';
 
 export interface OperationalCaseRow {
   case_id: string;
@@ -44,6 +46,10 @@ export interface OperationalCaseRow {
   case_status: CaseStatus;
   retrieval_eligibility: RetrievalEligibility;
   verification_duration_seconds: number | null;
+  observed_outcome?: ObservedOutcome | null;
+  confirmed_count?: number;
+  rejected_count?: number;
+  collision_cluster_id?: string | null;
   deleted_at: string | null;
   created_at: string;
   updated_at: string;
@@ -102,6 +108,100 @@ export interface CaseListFilter {
   q?: string;
 }
 
+export interface GuidedSessionStepRow {
+  session_step_id: string;
+  organization_id: string;
+  case_id: string;
+  step_order: number;
+  tier: 1 | 2 | 3;
+  recommended_check: string;
+  procedure_text: string;
+  cited_case_ids: string[];
+  differentiates_between: string[];
+  requires_supervisor_approval: boolean;
+  supervisor_preapproved_by: string | null;
+  technician_result: GuidedStepResult;
+  measurement_json: Record<string, unknown>;
+  technician_notes: string | null;
+  performed_by: string;
+  created_at: string;
+}
+
+export interface CandidateTroubleshootingStep {
+  step_id: number;
+  case_id: string;
+  case_reference: string;
+  step_number: number;
+  tier: 1 | 2 | 3;
+  diagnostic_question: string | null;
+  check_measurement: string;
+  expected_observation: string | null;
+  safety_warning: string | null;
+  supervisor_approval_required: boolean;
+  primary_suspected_cause: string | null;
+  confirmed_cause: string | null;
+}
+
+export interface NextCheckProposal {
+  safety_banner: string;
+  step_order: number;
+  tier: 1 | 2 | 3;
+  requires_supervisor_approval: boolean;
+  check_title: string;
+  procedure: string;
+  safety_warning: string | null;
+  cited_case_ids: string[];
+  differentiates_between: string[];
+  can_proceed_to_resolution: boolean;
+}
+
+export interface LogGuidedStepInput {
+  step_order: number;
+  tier: 1 | 2 | 3;
+  recommended_check: string;
+  procedure_text: string;
+  cited_case_ids: string[];
+  differentiates_between: string[];
+  supervisor_preapproved_by: string | null;
+  technician_result: GuidedStepResult;
+  measurement_json: Record<string, unknown>;
+  technician_notes: string | null;
+}
+
+export interface ResolveCaseInput {
+  confirmed_root_cause: string;
+  repair_action_taken: string;
+  outcome: ObservedOutcome;
+  verification_photo_url: string | null;
+  post_repair_notes: string | null;
+}
+
+export interface SupervisorDashboardSummary {
+  kpis: {
+    pending_review: number;
+    approved_cases: number;
+    rejected_drafts: number;
+    verified_this_shift: number;
+  };
+  urgent_pending: Array<{
+    draft_id: string;
+    equipment: string;
+    symptom: string;
+    capture_mode: string;
+    created_by: string;
+    created_at: string;
+  }>;
+  recent_activity: Array<{
+    audit_id: number;
+    actor: string | null;
+    action: string;
+    entity_type: string;
+    entity_id: string | null;
+    details: Record<string, unknown>;
+    created_at: string;
+  }>;
+}
+
 export interface CaseStore {
   createCase(
     organizationId: string,
@@ -112,4 +212,30 @@ export interface CaseStore {
   getCase(organizationId: string, caseId: string): Promise<OperationalCaseRow | null>;
   patchCase(organizationId: string, actorId: string, caseId: string, patch: PatchCaseInput): Promise<OperationalCaseRow | null>;
   softDeleteCase(organizationId: string, actorId: string, caseId: string): Promise<boolean>;
+  listGuidedSteps(organizationId: string, caseId: string): Promise<GuidedSessionStepRow[]>;
+  listCandidateSteps(
+    organizationId: string,
+    equipmentClassId: string,
+    subsystemId: number | null,
+  ): Promise<CandidateTroubleshootingStep[]>;
+  insertGuidedStep(
+    organizationId: string,
+    actorId: string,
+    caseId: string,
+    input: LogGuidedStepInput,
+  ): Promise<GuidedSessionStepRow>;
+  resolveCase(
+    organizationId: string,
+    actorId: string,
+    caseId: string,
+    input: ResolveCaseInput,
+  ): Promise<OperationalCaseRow | null>;
+  logCaseAudit(
+    organizationId: string,
+    actorId: string,
+    caseId: string,
+    action: string,
+    details: Record<string, unknown>,
+  ): Promise<void>;
+  getSupervisorDashboard(organizationId: string): Promise<SupervisorDashboardSummary>;
 }

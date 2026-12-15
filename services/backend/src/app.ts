@@ -18,8 +18,10 @@ import type { LoginService } from './modules/users/login.service';
 import type { SignupService } from './modules/users/signup.service';
 import { createDraftRouter } from './modules/drafts/draft.routes';
 import type { TechnicianDraftService } from './modules/drafts/draft.service';
-import { createCaseRouter } from './modules/cases/case.routes';
+import { createCaseRouter, createSupervisorRouter } from './modules/cases/case.routes';
 import type { CaseService } from './modules/cases/case.service';
+import { createSearchRouter } from './modules/search/search.routes';
+import type { SearchService } from './modules/search/search.service';
 import { createAssetRouter } from './modules/assets/asset.routes';
 import type { AssetService } from './modules/assets/asset.service';
 import { createTaxonomyRouter, type TaxonomyService } from './modules/taxonomy/taxonomy.routes';
@@ -37,10 +39,11 @@ export interface AppDeps {
   /** Public signup. Optional: when absent, the /auth routes are simply not mounted (keeps existing tests/wiring valid). */
   signup?: { service: SignupService; loginService?: LoginService; corsAllowedOrigins: readonly string[] };
   drafts?: { service: TechnicianDraftService; maxAttachmentBytes?: number };
-  cases?: { service: CaseService; review?: ReviewService };
-  retrieval?: RetrievalService;
+  cases?: { service: CaseService };
+  search?: { service: SearchService };
   assets?: { service: AssetService };
   taxonomy?: { service: TaxonomyService };
+  retrieval?: RetrievalService;
   /** Resolves if the database answers; used by /health/ready. */
   ping: () => Promise<void>;
 }
@@ -72,7 +75,11 @@ export function createApp(deps: AppDeps) {
   }
   if (deps.retrieval) app.use(`${API_PREFIX}/retrieval`, createRetrievalRouter(deps.config.jwtSecret, deps.retrieval));
   if (deps.cases) {
-    app.use(`${API_PREFIX}/cases`, createCaseRouter(deps.config.jwtSecret, deps.cases.service, deps.cases.review));
+    app.use(`${API_PREFIX}/cases`, createCaseRouter(deps.config.jwtSecret, deps.cases.service));
+    app.use(`${API_PREFIX}/supervisor`, createSupervisorRouter(deps.config.jwtSecret, deps.cases.service));
+  }
+  if (deps.search) {
+    app.use(`${API_PREFIX}/search`, createSearchRouter(deps.config.jwtSecret, deps.search.service));
   }
   if (deps.assets) {
     app.use(`${API_PREFIX}/assets`, createAssetRouter(deps.config.jwtSecret, deps.assets.service));

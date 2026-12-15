@@ -20,7 +20,8 @@ from m09 import loaders as L
 from tools import curation
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-DB = os.path.join(ROOT, "database")
+_LOCAL_DB = os.path.join(ROOT, "database")
+DB = _LOCAL_DB if os.path.isdir(_LOCAL_DB) else os.path.join(os.path.dirname(os.path.dirname(ROOT)), "database")
 DATA = os.path.join(ROOT, "synthetic_dataset", "synthetic_cases.json")
 
 

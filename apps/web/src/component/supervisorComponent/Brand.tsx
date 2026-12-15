@@ -5,8 +5,11 @@ export default function Brand() {
     <div className="brand-lockup">
       <span className="brand-symbol"><Icon name="gear" /></span>
       <span className="brand-words">
-        <strong>Workshop Note</strong>
-        <small>Supervisor workspace</small>
+        <strong>
+          OPERATIONAL SENSE
+          <span className="role-badge">SUP</span>
+        </strong>
+        <small>Supervisor Console</small>
       </span>
     </div>
   )

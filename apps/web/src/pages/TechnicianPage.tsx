@@ -11,6 +11,7 @@ import {
   type StorageQuotaStatus,
 } from '../features/draftStore';
 import { useNetworkStatus } from '../hooks/useNetworkStatus';
+import { useResizableSidebar } from '../hooks/useResizableSidebar';
 import { useSyncStatus } from '../hooks/useSyncStatus';
 import { syncPendingDrafts, type SyncStateSnapshot } from '../services/syncManager';
 import { Brand } from '../component/technicainComponent/Brand';
@@ -22,6 +23,7 @@ import { SearchPage } from './TechnicianPage/SearchPage';
 import { ProfilePage } from './TechnicianPage/ProfilePage';
 import {
   extractStorageErrorMessage,
+  formatBytes,
   normalizeSyncStatusLabel,
   scopeDraftsToUser,
   type DisplayDraft,
@@ -34,7 +36,7 @@ function Status({ online }: { online: boolean }) {
     <span className={`network-status ${online ? 'online' : 'offline'}`} role="status">
       <Icon name="wifi" />
       <i />
-      {online ? 'Network online' : 'Offline mode'}
+      {online ? 'Online' : 'Offline'}
     </span>
   );
 }
@@ -43,18 +45,25 @@ function formatHeaderSyncLabel(online: boolean, syncState: SyncStateSnapshot, pe
   if (!online || syncState.phase === 'paused_offline') return 'Sync paused (offline)';
   if (syncState.phase === 'paused_auth') return 'Sign in to sync';
   if (syncState.isSyncing) return 'Syncing…';
-  if (syncState.phase === 'backoff') return pendingCount > 0 ? `Retry queued (${pendingCount})` : 'Retry scheduled';
+  if (syncState.phase === 'backoff') return pendingCount > 0 ? `Retry queued (${pendingCount})` : 'Retry queued';
   if (pendingCount > 0) return `Pending (${pendingCount})`;
   if (syncState.lastSyncAt) return 'Synced';
-  return 'Sync idle';
+  return 'Synced';
 }
 
-function Header({
+function getServiceWorkerLabel(): string {
+  if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return 'SW Unavailable';
+  if (navigator.serviceWorker.controller) return 'SW Active';
+  return import.meta.env.PROD ? 'SW Registering' : 'SW Dev Mode';
+}
+
+function Sidebar({
   page,
   online,
   draftsCount,
   pendingCount,
   syncState,
+  quotaStatus,
   onSyncNow,
   navigate,
 }: {
@@ -63,6 +72,7 @@ function Header({
   draftsCount: number;
   pendingCount: number;
   syncState: SyncStateSnapshot;
+  quotaStatus: StorageQuotaStatus | null;
   onSyncNow: () => void;
   navigate: (page: Page) => void;
 }) {
@@ -73,61 +83,88 @@ function Header({
     navigateToRoute('/', { replace: true });
   };
   const syncLabel = formatHeaderSyncLabel(online, syncState, pendingCount);
+  const swLabel = getServiceWorkerLabel();
+  const usageLabel = formatBytes(quotaStatus?.usageBytes ?? 0);
+  const quotaLabel =
+    quotaStatus && quotaStatus.quotaBytes > 0 ? formatBytes(quotaStatus.quotaBytes) : '100 MB';
+
   const links: { id: Page; label: string; icon: 'mic' | 'file' | 'search' | 'user' }[] = [
-    { id: 'capture', label: 'Capture', icon: 'mic' },
-    { id: 'drafts', label: `Drafts${draftsCount > 0 ? ` (${draftsCount})` : ''}`, icon: 'file' },
-    { id: 'search', label: 'Search cases', icon: 'search' },
+    { id: 'capture', label: 'Capture Note', icon: 'mic' },
+    { id: 'drafts', label: 'Saved Drafts', icon: 'file' },
+    { id: 'search', label: 'Search Cases', icon: 'search' },
     { id: 'profile', label: 'Profile', icon: 'user' },
   ];
 
   return (
-    <header className="topbar">
-      <div className="topbar-brand">
+    <aside className="sidebar" aria-label="Technician navigation">
+      <div className="sidebar-brand">
         <Link to="/" style={{ textDecoration: 'none', color: 'inherit' }} title="Back to Landing Page">
           <Brand />
         </Link>
+        <div className="plant-pill">
+          <Icon name="gear" />
+          <span>LNCT Plant 04 · Shift B</span>
+        </div>
       </div>
 
-      <nav className="desktop-nav" aria-label="Main navigation">
+      <nav className="sidebar-nav" aria-label="Main navigation">
         {links.map((link) => (
           <button
             key={link.id}
             type="button"
-            className={page === link.id ? 'top-link active' : 'top-link'}
+            className={page === link.id ? 'sidebar-link active' : 'sidebar-link'}
             onClick={() => navigate(link.id)}
           >
             <Icon name={link.icon} />
-            {link.label}
+            <span>{link.label}</span>
+            {link.id === 'drafts' && draftsCount > 0 && (
+              <span className="nav-badge">{pendingCount > 0 ? `${pendingCount}/${draftsCount}` : draftsCount}</span>
+            )}
           </button>
         ))}
       </nav>
 
-      <div className="topbar-status">
-        <Status online={online} />
-        {currentUser && (
-          <button type="button" className="top-link" onClick={logout}>
-            Log out
+      <div className="sidebar-telemetry">
+        <div className="telemetry-row">
+          <Status online={online} />
+          <button
+            type="button"
+            className="telemetry-sync-btn"
+            onClick={onSyncNow}
+            disabled={!online || syncState.isSyncing}
+            aria-label="Sync pending drafts"
+            title={online ? 'Sync pending drafts now' : 'Offline — sync paused'}
+          >
+            <Icon name="refresh" />
+            <span>{syncLabel}</span>
           </button>
-        )}
-        <button
-          type="button"
-          className="top-link sync-state"
-          onClick={onSyncNow}
-          disabled={!online || syncState.isSyncing}
-          aria-label="Sync pending drafts"
-          title={online ? 'Sync pending audio drafts now' : 'Offline — sync will resume when online'}
-        >
-          <Icon name="refresh" />
-          <span>{syncLabel}</span>
-        </button>
+        </div>
+
+        <div className="telemetry-meta">
+          <span>IndexedDB: {usageLabel} / {quotaLabel}</span>
+          <span>Offline shell: {swLabel}</span>
+        </div>
+
+        <div className="sidebar-user">
+          <div className="sidebar-user-info">
+            <strong>{currentUser?.name ?? 'Technician'}</strong>
+            <span>{currentUser?.email ?? 'Field session'}</span>
+          </div>
+          {currentUser && (
+            <button type="button" className="logout-btn" onClick={logout}>
+              Sign Out
+            </button>
+          )}
+        </div>
       </div>
-    </header>
+    </aside>
   );
 }
 
 export const TechnicianPage: React.FC = () => {
   const online = useNetworkStatus();
   const { syncState, triggerSync } = useSyncStatus();
+  const { resizing, shellStyle, resizerProps } = useResizableSidebar();
   const currentUserId = getCurrentUser()?.id;
   const [page, setPage] = useState<Page>('capture');
   const [drafts, setDrafts] = useState<Draft[]>([]);
@@ -349,55 +386,83 @@ export const TechnicianPage: React.FC = () => {
     [drafts],
   );
 
-  const title = { capture: 'Capture', drafts: 'Drafts', search: 'Search cases', profile: 'Profile' }[page];
+  const title = {
+    capture: 'Capture Note',
+    drafts: 'Saved Drafts',
+    search: 'Search Cases',
+    profile: 'Profile',
+  }[page];
 
   return (
-    <div className="workshop-page">
-      <Header
+    <div className="workshop-page" style={shellStyle}>
+      <Sidebar
         page={page}
         online={online}
         draftsCount={mergedDrafts.length}
         pendingCount={pendingCount}
         syncState={syncState}
+        quotaStatus={quotaStatus}
         onSyncNow={() => void triggerSync()}
         navigate={setPage}
       />
+      <div className={`sidebar-resizer${resizing ? ' resizing' : ''}`} {...resizerProps} />
 
-      <main className="workspace">
+      <div className="main-shell">
         <div className="mobile-page-label">
           <span>{title}</span>
-          <Status online={online} />
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <Status online={online} />
+            <span style={{ fontSize: '10px', color: '#D6CEC5', fontWeight: 600 }}>
+              {formatHeaderSyncLabel(online, syncState, pendingCount)}
+            </span>
+          </div>
         </div>
 
-        {notice && <p className="success-message" role="status">{notice}</p>}
-        {!storageReady && <p className="storage-hint">Restoring saved drafts…</p>}
+        <div className="breadcrumb-bar">
+          <span>
+            Operational Sense / Technician / <strong>{title}</strong>
+          </span>
+          <span>LNCT Plant 04 · Shift B</span>
+        </div>
 
-        {page === 'capture' && (
-          <CapturePage
-            onSave={save}
-            onBackToDashboard={() => setPage('drafts')}
-            storageError={storageError}
-            onDismissStorageError={() => setStorageError(null)}
-          />
-        )}
-        {page === 'drafts' && (
-          <DraftsPage
-            drafts={mergedDrafts}
-            online={online}
-            loadingServer={loadingServer}
-            quotaStatus={quotaStatus}
-            storageError={storageError}
-            onDismissStorageError={() => setStorageError(null)}
-            onRemove={(draft) => void remove(draft)}
-            onRetry={(id) => void retry(id)}
-            onRefreshServer={() => void refreshServerDrafts(true)}
-            onRecover={() => void recover()}
-            onNavigateToCapture={() => setPage('capture')}
-          />
-        )}
-        {page === 'search' && <SearchPage online={online} />}
-        {page === 'profile' && <ProfilePage online={online} />}
-      </main>
+        <main className="workspace">
+          {notice && <p className="success-message" role="status">{notice}</p>}
+          {!storageReady && <p className="storage-hint">Restoring saved drafts…</p>}
+
+          {page === 'capture' && (
+            <CapturePage
+              onSave={save}
+              onBackToDashboard={(msg) => {
+                setPage('drafts');
+                if (msg) {
+                  setNotice(msg);
+                  setTimeout(() => setNotice(''), 3500);
+                }
+                void refreshServerDrafts(true);
+              }}
+              storageError={storageError}
+              onDismissStorageError={() => setStorageError(null)}
+            />
+          )}
+          {page === 'drafts' && (
+            <DraftsPage
+              drafts={mergedDrafts}
+              online={online}
+              loadingServer={loadingServer}
+              quotaStatus={quotaStatus}
+              storageError={storageError}
+              onDismissStorageError={() => setStorageError(null)}
+              onRemove={(draft) => void remove(draft)}
+              onRetry={(id) => void retry(id)}
+              onRefreshServer={() => void refreshServerDrafts(true)}
+              onRecover={() => void recover()}
+              onNavigateToCapture={() => setPage('capture')}
+            />
+          )}
+          {page === 'search' && <SearchPage online={online} />}
+          {page === 'profile' && <ProfilePage online={online} />}
+        </main>
+      </div>
 
       <nav className="mobile-nav" aria-label="Technician navigation">
         {(['capture', 'drafts', 'search', 'profile'] as Page[]).map((item) => (
@@ -405,10 +470,12 @@ export const TechnicianPage: React.FC = () => {
             <Icon name={item === 'capture' ? 'mic' : item === 'drafts' ? 'file' : item === 'search' ? 'search' : 'user'} />
             <span>
               {item === 'search'
-                ? 'Search cases'
+                ? 'Search'
                 : item === 'drafts' && mergedDrafts.length > 0
                   ? `Drafts (${mergedDrafts.length})`
-                  : item[0].toUpperCase() + item.slice(1)}
+                  : item === 'capture'
+                    ? 'Capture'
+                    : 'Profile'}
             </span>
           </button>
         ))}

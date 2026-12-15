@@ -237,10 +237,13 @@ class PostgresRepository:
         sql = (
             "SELECT c.case_id, c.organization_id, c.case_reference, c.case_status, c.retrieval_eligibility, "
             "c.equipment_class_id, c.subsystem_id, c.subsystem_source_label, c.equipment_model_id, "
+            "em.model_designation, "
             "c.component_name, c.symptom_category, c.symptom_text, c.symptom_structured, "
             "c.source_reliability, c.is_synthetic, c.primary_suspected_cause, c.corrective_action_text, "
+            "c.confirmed_count, c.rejected_count, c.collision_cluster_id, c.differential_diagnosis, "
             "1 - (h.embedding <=> %(q)s::vector) AS similarity "
             "FROM historical_case h JOIN operational_case c ON c.case_id = h.case_id "
+            "LEFT JOIN equipment_model em ON em.equipment_model_id = c.equipment_model_id "
             "WHERE " + " AND ".join(where) +
             " ORDER BY h.embedding <=> %(q)s::vector, c.case_reference LIMIT %(limit)s"
         )
@@ -258,7 +261,8 @@ class PostgresRepository:
         try:
             cur = self.conn.execute(
                 "SELECT case_id, step_number, tier, diagnostic_question, check_measurement, "
-                "required_instrument, safety_warning, supervisor_approval_required "
+                "required_instrument, safety_warning, supervisor_approval_required, "
+                "expected_observation, interpretation, possible_failure_indication, step_reference "
                 "FROM troubleshooting_step WHERE case_id = ANY(%s) ORDER BY case_id, step_number",
                 ([uuid.UUID(str(c)) for c in case_ids],),  # uuid[] so "= ANY" compares uuid with uuid
             )
@@ -268,5 +272,84 @@ class PostgresRepository:
                 row = dict(zip(names, r))
                 out.setdefault(str(row["case_id"]), []).append(row)
             return out
+        except _DB_ERRORS as exc:
+            raise _wrap(exc) from None
+
+    def fetch_case_by_id(self, case_id: str) -> Optional[dict]:
+        """Fetch a single non-deleted case in the active tenant context."""
+        sql = (
+            "SELECT c.case_id, c.case_reference, c.organization_id, c.equipment_class_id, "
+            "c.subsystem_id, c.equipment_model_id, c.case_status, c.retrieval_eligibility, "
+            "c.is_synthetic, c.primary_suspected_cause, c.confirmed_cause, c.differential_diagnosis, "
+            "c.corrective_action_text, c.confirmed_count, c.rejected_count, c.collision_cluster_id, "
+            + ", ".join("c." + col for col in CASE_TEXT_COLUMNS)
+            + " FROM operational_case c WHERE c.case_id = %s AND c.deleted_at IS NULL"
+        )
+        try:
+            cur = self.conn.execute(sql, (uuid.UUID(str(case_id)),))
+            row = cur.fetchone()
+            if not row:
+                return None
+            names = [d.name for d in cur.description]
+            return dict(zip(names, row))
+        except _DB_ERRORS as exc:
+            raise _wrap(exc) from None
+
+    def fetch_cases_by_ids(self, case_ids: Sequence[Any], *, include_demo: bool = False) -> list[dict]:
+        """Fetch eligible, non-deleted cases by ID for guided troubleshooting."""
+        if not case_ids:
+            return []
+        cond = eligibility.sql_condition("c", include_demo)
+        sql = (
+            "SELECT c.case_id, c.case_reference, c.organization_id, c.equipment_class_id, "
+            "c.subsystem_id, c.equipment_model_id, c.case_status, c.retrieval_eligibility, "
+            "c.is_synthetic, c.primary_suspected_cause, c.confirmed_cause, c.differential_diagnosis, "
+            "c.corrective_action_text, c.confirmed_count, c.rejected_count, c.collision_cluster_id, "
+            + ", ".join("c." + col for col in CASE_TEXT_COLUMNS)
+            + f" FROM operational_case c WHERE c.case_id = ANY(%s) AND c.deleted_at IS NULL AND {cond}"
+        )
+        try:
+            cur = self.conn.execute(sql, ([uuid.UUID(str(c)) for c in case_ids],))
+            names = [d.name for d in cur.description]
+            return [dict(zip(names, r)) for r in cur.fetchall()]
+        except _DB_ERRORS as exc:
+            raise _wrap(exc) from None
+
+    def search_keyword_fts(self, query_text: str, *, include_demo: bool, limit: int,
+                           equipment_class_id: Optional[str] = None, subsystem_id: Optional[int] = None,
+                           equipment_model_id: Optional[str] = None) -> list[dict]:
+        """PostgreSQL idx_case_fts keyword baseline over operational_case (strictly quarantined)."""
+        cond = eligibility.sql_condition("c", include_demo)
+        fts_expr = (
+            "to_tsvector('simple', coalesce(c.symptom_text, '') || ' ' || "
+            "coalesce(c.symptom_structured, '') || ' ' || coalesce(c.failure_effect, '') || ' ' || "
+            "coalesce(c.primary_suspected_cause, ''))"
+        )
+        where = ["c.deleted_at IS NULL", cond, f"{fts_expr} @@ plainto_tsquery('simple', %(q)s)"]
+        params: dict[str, Any] = {"q": query_text, "limit": int(limit)}
+        if equipment_class_id is not None:
+            where.append("c.equipment_class_id = %(cls)s"); params["cls"] = equipment_class_id
+        if subsystem_id is not None:
+            where.append("c.subsystem_id = %(sub)s"); params["sub"] = int(subsystem_id)
+        if equipment_model_id is not None:
+            where.append("c.equipment_model_id = %(mdl)s"); params["mdl"] = equipment_model_id
+
+        sql = (
+            "SELECT c.case_id, c.case_reference, c.case_status, c.retrieval_eligibility, "
+            "c.equipment_class_id, c.subsystem_id, c.subsystem_source_label, c.equipment_model_id, "
+            "em.model_designation, "
+            "c.component_name, c.symptom_category, c.symptom_text, c.symptom_structured, "
+            "c.source_reliability, c.is_synthetic, c.primary_suspected_cause, c.corrective_action_text, "
+            "c.confirmed_count, c.rejected_count, c.collision_cluster_id, c.differential_diagnosis, "
+            f"ts_rank({fts_expr}, plainto_tsquery('simple', %(q)s)) AS similarity "
+            "FROM operational_case c "
+            "LEFT JOIN equipment_model em ON em.equipment_model_id = c.equipment_model_id "
+            "WHERE " + " AND ".join(where) +
+            " ORDER BY similarity DESC, c.case_reference LIMIT %(limit)s"
+        )
+        try:
+            cur = self.conn.execute(sql, params)
+            names = [d.name for d in cur.description]
+            return [dict(zip(names, r)) for r in cur.fetchall()]
         except _DB_ERRORS as exc:
             raise _wrap(exc) from None

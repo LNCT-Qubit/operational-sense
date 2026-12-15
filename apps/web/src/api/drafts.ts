@@ -41,10 +41,18 @@ export interface ServerLinkedExtraction {
   extraction: Record<string, unknown>;
 }
 
+export interface ServerSubmittedByInfo {
+  id: string;
+  name: string;
+  email: string;
+  role: string;
+}
+
 export interface ServerDraftDetail {
   id: string;
   client_draft_id: string;
   created_by: string;
+  submitted_by?: ServerSubmittedByInfo | null;
   recording_id: string | null;
   extraction_draft_id: string | null;
   case_id: string | null;
@@ -399,16 +407,61 @@ export function deleteServerDraft(draftId: string, signal?: AbortSignal): Promis
   );
 }
 
+export interface VerificationChecklist {
+  audio_transcript_reviewed: boolean;
+  outcome_validated: boolean;
+  safety_tier_checked: boolean;
+}
+
+export type ObservedOutcome = 'RESOLVED' | 'PARTIALLY_RESOLVED' | 'NOT_RESOLVED';
+
+export interface RefinedDraftFields {
+  equipment?: string;
+  subsystem?: string;
+  symptom?: string;
+  observation?: string;
+  probable_cause?: string;
+  action_taken?: string;
+  parts_used?: string;
+  observed_outcome?: ObservedOutcome;
+}
+
+export interface DecideDraftOptions {
+  comment?: string | null;
+  verification_checklist?: VerificationChecklist;
+  review_duration_ms?: number;
+  refined_fields?: RefinedDraftFields;
+}
+
 export async function decideServerDraft(
   draftId: string,
   decision: 'APPROVED' | 'REJECTED',
-  comment?: string | null,
+  optionsOrComment?: string | null | DecideDraftOptions,
   signal?: AbortSignal,
-): Promise<{ status: number; draft?: ServerDraftDetail; conflict?: boolean; errorMessage?: string }> {
+): Promise<{
+  status: number;
+  draft?: ServerDraftDetail;
+  indexed_for_retrieval?: boolean;
+  next_pending_draft_id?: string | null;
+  conflict?: boolean;
+  errorMessage?: string;
+}> {
   const token = getAccessToken();
   if (!token) {
     throw new DraftApiError(401, 'Authentication required.', 'AUTHENTICATION_REQUIRED');
   }
+  const opts: DecideDraftOptions =
+    typeof optionsOrComment === 'string' || optionsOrComment === null || optionsOrComment === undefined
+      ? { comment: optionsOrComment }
+      : optionsOrComment;
+  const payload: Record<string, unknown> = { decision };
+  if (opts.comment !== undefined) payload.comment = opts.comment;
+  if (opts.verification_checklist !== undefined) payload.verification_checklist = opts.verification_checklist;
+  if (opts.review_duration_ms !== undefined) payload.review_duration_ms = opts.review_duration_ms;
+  if (opts.refined_fields && Object.keys(opts.refined_fields).length > 0) {
+    payload.refined_fields = opts.refined_fields;
+  }
+
   const attempt = await fetchWithTimeout(
     `${API_BASE_URL}/api/v1/drafts/${encodeURIComponent(draftId)}/decision`,
     {
@@ -417,7 +470,7 @@ export async function decideServerDraft(
         Authorization: `Bearer ${token}`,
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify({ decision, ...(comment !== undefined ? { comment } : {}) }),
+      body: JSON.stringify(payload),
     },
     signal,
     DEFAULT_API_TIMEOUT_MS,
@@ -438,8 +491,17 @@ export async function decideServerDraft(
     const env = await readErrorEnvelope(response);
     throw new DraftApiError(response.status, env.message ?? `Decision failed with HTTP ${response.status}.`, env.code);
   }
-  const body = (await response.json()) as { draft: ServerDraftDetail };
-  return { status: response.status, draft: body.draft };
+  const body = (await response.json()) as {
+    draft: ServerDraftDetail;
+    indexed_for_retrieval?: boolean;
+    next_pending_draft_id?: string | null;
+  };
+  return {
+    status: response.status,
+    draft: body.draft,
+    indexed_for_retrieval: body.indexed_for_retrieval,
+    next_pending_draft_id: body.next_pending_draft_id,
+  };
 }
 
 async function fetchAuthedBlobUrl(path: string, signal?: AbortSignal): Promise<string> {

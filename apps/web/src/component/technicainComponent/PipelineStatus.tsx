@@ -15,7 +15,7 @@ export function PipelineStatus({
   retryError?: string;
   onRetry?: () => void;
 }) {
-  const colour = snapshot.stage === 'failed' ? '#b84a3a' : snapshot.stage === 'done' ? '#1f7a4d' : '#08677a';
+  const colour = snapshot.stage === 'failed' ? 'var(--red)' : snapshot.stage === 'done' ? 'var(--green)' : 'var(--accent)';
   return (
     <div role="status" aria-live="polite" style={{ marginTop: '6px', fontSize: '0.85rem' }}>
       <small style={{ display: 'block', color: colour, fontWeight: 600 }}>
@@ -24,7 +24,7 @@ export function PipelineStatus({
       </small>
 
       {snapshot.failure && (
-        <small style={{ display: 'block', color: '#b84a3a', marginTop: '2px' }}>
+        <small style={{ display: 'block', color: 'var(--red)', marginTop: '2px' }}>
           {snapshot.failure.message}
           {!snapshot.failure.retryable ? ' Record a new voice note to try again.' : ''}
         </small>
@@ -42,14 +42,14 @@ export function PipelineStatus({
         </button>
       )}
       {retryError && (
-        <small role="alert" style={{ display: 'block', color: '#b84a3a', marginTop: '2px' }}>
+        <small role="alert" style={{ display: 'block', color: 'var(--red)', marginTop: '2px' }}>
           {retryError}
         </small>
       )}
 
       {snapshot.transcript && (
         <div style={{ marginTop: '4px' }}>
-          <small style={{ display: 'block', color: '#08677a' }}>
+          <small style={{ display: 'block', color: 'var(--accent)' }}>
             Transcript{snapshot.language ? ` (${snapshot.language})` : ''}: {snapshot.transcript}
           </small>
         </div>
@@ -59,10 +59,10 @@ export function PipelineStatus({
         <dl style={{ margin: '6px 0 0', display: 'grid', gridTemplateColumns: 'max-content 1fr', gap: '2px 10px' }}>
           {snapshot.extraction.fields.map((f) => (
             <div key={f.key} style={{ display: 'contents' }}>
-              <dt style={{ color: '#526b75' }}>{f.label}</dt>
+              <dt style={{ color: 'var(--muted)' }}>{f.label}</dt>
               <dd style={{ margin: 0 }}>
-                {f.value ?? <em style={{ color: '#8a9aa1' }}>Not mentioned</em>}
-                {f.uncertain ? <span style={{ color: '#b7791f', marginLeft: '6px' }}>(unclear, please check)</span> : null}
+                {f.value ?? <em style={{ color: 'var(--muted)' }}>Not mentioned</em>}
+                {f.uncertain ? <span style={{ color: 'var(--amber)', marginLeft: '6px' }}>(unclear, please check)</span> : null}
               </dd>
             </div>
           ))}

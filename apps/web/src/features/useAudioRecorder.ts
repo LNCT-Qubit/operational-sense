@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { en } from '../i18n/en';
 
 const MAX_DURATION_MS = 30_000;
-const MAX_UPLOAD_BYTES = 15 * 1024 * 1024;
+const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
 const TICK_MS = 250;
 
 const EXT_TO_MIME: Record<string, string> = {
@@ -172,7 +172,7 @@ export function useAudioRecorder() {
       return;
     }
     if (file.size > MAX_UPLOAD_BYTES) {
-      setState({ status: 'error', durationMs: 0, audioUrl: null, audioBlob: null, mimeType: null, errorMessage: 'Audio file exceeds the 15 MB limit.' });
+      setState({ status: 'error', durationMs: 0, audioUrl: null, audioBlob: null, mimeType: null, errorMessage: 'Audio file exceeds the 10 MB limit.' });
       return;
     }
     const resolvedMime = resolveAudioFileMimeType(file);
