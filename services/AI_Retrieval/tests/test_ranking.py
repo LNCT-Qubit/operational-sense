@@ -216,11 +216,23 @@ class A2RankingTests(unittest.TestCase):
             {"case_id": "id-1", "case_reference": "CASE-PUMP-001", "similarity": Decimal("Infinity")},
             {"case_id": "id-1", "case_reference": "CASE-PUMP-001", "similarity": Decimal("-Infinity")},
             {"case_id": "id-1", "case_reference": "CASE-PUMP-001", "similarity": complex(0.5, 0.0)},
+            {"case_id": True, "case_reference": "CASE-PUMP-001", "similarity": 0.5},
+            {"case_id": False, "case_reference": "CASE-PUMP-001", "similarity": 0.5},
         ]
         for bad in bad_rows:
             with self.assertRaises(RankingInputError, msg=f"Should reject {bad!r}"):
                 rank_eligible_candidates([bad])  # type: ignore[list-item]
         self.assertTrue(issubclass(RankingInputError, RetrievalError))
+
+    def test_duplicate_case_ids_and_finite_out_of_range_scores_documented_behavior(self):
+        dup_and_wide = [
+            _candidate("CASE-PUMP-002", -5.0, case_id="dup-1", status="DRAFT", elig="excluded"),
+            _candidate("CASE-PUMP-003", 0.90, case_id="dup-1"),
+            _candidate("CASE-PUMP-001", 2.50, case_id="dup-1"),
+        ]
+        ranked = rank_eligible_candidates(dup_and_wide)
+        self.assertEqual([r["case_reference"] for r in ranked], ["CASE-PUMP-001", "CASE-PUMP-003", "CASE-PUMP-002"])
+        self.assertEqual([r["similarity"] for r in ranked], [2.50, 0.90, -5.0])
 
 
 if __name__ == "__main__":

@@ -24,7 +24,6 @@ export const LandingPage: React.FC<LandingPageProps> = ({
   const [email, setEmail] = useState<string>('');
   const [password, setPassword] = useState<string>('');
   const [showPassword, setShowPassword] = useState<boolean>(false);
-  const [selectedRole, setSelectedRole] = useState<UserRole>('supervisor');
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [formMessage, setFormMessage] = useState<{ kind: 'error' | 'success'; text: string } | null>(null);
 
@@ -34,7 +33,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
     setFormMessage(null);
     setIsLoading(true);
     try {
-      await signupRequest({ name: name.trim(), email: email.trim(), password, role: selectedRole });
+      await signupRequest({ name: name.trim(), email: email.trim(), password, role: 'technician' });
       // Account created. Login/session handling is a separate task, so send the user to the sign-in form.
       setPassword('');
       setName('');
@@ -262,7 +261,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             <p className="mt-1 text-xs sm:text-sm text-[#566179]">
               {authMode === 'login'
                 ? 'Sign in to access your supervisor or technician workspace.'
-                : 'Register your account to begin documenting and reviewing field operations.'}
+                : 'Register a technician account to document field operations.'}
             </p>
           </div>
 
@@ -417,7 +416,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 <>
                   <span>
                     {authMode === 'signup'
-                      ? `Sign Up as ${selectedRole === 'supervisor' ? 'Supervisor' : 'Technician'}`
+                      ? 'Sign Up as Technician'
                       : 'Sign In'}
                   </span>
                   <span>&rarr;</span>

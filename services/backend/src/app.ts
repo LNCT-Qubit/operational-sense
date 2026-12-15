@@ -26,6 +26,10 @@ import { createAssetRouter } from './modules/assets/asset.routes';
 import type { AssetService } from './modules/assets/asset.service';
 import { createTaxonomyRouter, type TaxonomyService } from './modules/taxonomy/taxonomy.routes';
 
+import { createRetrievalRouter } from './modules/review/sprint.routes';
+import type { ReviewService } from './modules/review/review.service';
+import type { RetrievalService } from './modules/retrieval/retrieval.service';
+
 export const serviceName = 'operational-sense-backend';
 
 export interface AppDeps {
@@ -39,6 +43,7 @@ export interface AppDeps {
   search?: { service: SearchService };
   assets?: { service: AssetService };
   taxonomy?: { service: TaxonomyService };
+  retrieval?: RetrievalService;
   /** Resolves if the database answers; used by /health/ready. */
   ping: () => Promise<void>;
 }
@@ -56,8 +61,8 @@ export function createApp(deps: AppDeps) {
 
   // Public account routes. Mounted BEFORE the authenticated router below: nobody has a token yet when signing up.
   if (deps.signup) {
+    app.use(API_PREFIX, corsAllowList(deps.signup.corsAllowedOrigins) as any);
     const authRouter = express.Router();
-    authRouter.use(corsAllowList(deps.signup.corsAllowedOrigins) as any);
     authRouter.use(express.json({ limit: '10kb' }));            // small cap: signup/login forms are tiny
     const authHandlers = createAuthHandlers(deps.signup.service, deps.signup.loginService);
     authRouter.post('/signup', authHandlers.signup as any);
@@ -68,6 +73,7 @@ export function createApp(deps: AppDeps) {
   if (deps.drafts) {
     app.use(`${API_PREFIX}/drafts`, createDraftRouter(deps.config.jwtSecret, deps.drafts.service, deps.drafts.maxAttachmentBytes));
   }
+  if (deps.retrieval) app.use(`${API_PREFIX}/retrieval`, createRetrievalRouter(deps.config.jwtSecret, deps.retrieval));
   if (deps.cases) {
     app.use(`${API_PREFIX}/cases`, createCaseRouter(deps.config.jwtSecret, deps.cases.service));
     app.use(`${API_PREFIX}/supervisor`, createSupervisorRouter(deps.config.jwtSecret, deps.cases.service));

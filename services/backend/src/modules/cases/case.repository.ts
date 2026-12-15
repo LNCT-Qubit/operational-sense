@@ -1,5 +1,6 @@
+import { eligibleCase, verificationQuery } from '../retrieval/evidence';
 import { randomUUID } from 'node:crypto';
-import { conflict } from '../../http/errors';
+import { badRequest, conflict } from '../../http/errors';
 import { withTenant, type PoolLike, type Queryable } from '../../database/tenant';
 import { isUuid } from '../../middleware/auth';
 import type {
@@ -73,7 +74,8 @@ function mapCaseRow(r: any): OperationalCaseRow {
     failure_mechanism: r.failure_mechanism ?? null,
     failure_effect: r.failure_effect ?? null,
     differential_diagnosis: r.differential_diagnosis ?? null,
-    corrective_action_text: r.corrective_action_text ?? null,
+    // Legacy CRUD is also available without a confirmed search context or field approval.
+    corrective_action_text: null,
     required_spares_text: r.required_spares_text ?? null,
     post_repair_verification: r.post_repair_verification ?? null,
     acceptance_criteria: r.acceptance_criteria ?? null,
@@ -113,6 +115,19 @@ async function auditCase(
   );
 }
 
+async function lockEditableCase(db: Queryable, org: string, id: string) {
+  const { rows } = await db.query('SELECT case_status FROM operational_case WHERE organization_id=$1 AND case_id=$2 AND deleted_at IS NULL FOR UPDATE', [org, id]);
+  if (!rows.length) return false;
+  if (rows[0].case_status !== 'DRAFT') throw conflict('INVALID_CASE_TRANSITION', 'Only draft cases can be edited or retired. Use the review workflow for submitted cases.');
+  return true;
+}
+
+async function validateAsset(db: Queryable, org: string, assetId?: number | null) {
+  if (assetId == null) return;
+  const { rows } = await db.query('SELECT 1 FROM asset_node WHERE organization_id=$1 AND asset_id=$2', [org, assetId]);
+  if (!rows.length) throw badRequest('INVALID_REFERENCE', 'Unknown asset.');
+}
+
 export class PostgresCaseStore implements CaseStore {
   constructor(private readonly pool: PoolLike) {}
 
@@ -133,6 +148,7 @@ export class PostgresCaseStore implements CaseStore {
         }
       }
 
+      await validateAsset(db, organizationId, input.assetId);
       const caseReference = input.caseReference || `CASE-${randomUUID().slice(0, 8).toUpperCase()}`;
       const ins = await db.query(
         `INSERT INTO operational_case (
@@ -213,6 +229,7 @@ export class PostgresCaseStore implements CaseStore {
         case_reference: createdRow.case_reference,
         case_status: createdRow.case_status,
       });
+      if (createdRow.case_status === 'SUBMITTED') await auditCase(db, organizationId, actorId, 'CASE_SUBMITTED', createdRow.case_id, {});
       return { item: createdRow, created: true };
     });
   }
@@ -226,6 +243,7 @@ export class PostgresCaseStore implements CaseStore {
           AND ($2::text IS NULL OR case_status = $2)
           AND ($3::text IS NULL OR equipment_class_id = $3)
           AND ($4::bigint IS NULL OR subsystem_id = $4)
+          ${hasQuery ? `AND ${eligibleCase} AND EXISTS (${verificationQuery})` : ''}
           AND ($5::text IS NULL OR ${FTS_VECTOR} @@ plainto_tsquery('simple', $5))
       `;
       const baseParams = [
@@ -237,7 +255,7 @@ export class PostgresCaseStore implements CaseStore {
       ];
 
       const countRes = await db.query(
-        `SELECT COUNT(*)::int AS total FROM operational_case ${whereSql}`,
+        `SELECT COUNT(*)::int AS total FROM operational_case c ${whereSql}`,
         baseParams,
       );
       const total = Number(countRes.rows[0]?.total ?? 0);
@@ -249,7 +267,7 @@ export class PostgresCaseStore implements CaseStore {
 
       const rowsRes = await db.query(
         `SELECT ${CASE_COLUMNS} ${rankSelect}
-           FROM operational_case
+           FROM operational_case c
            ${whereSql}
           ${orderBy}
           LIMIT $6 OFFSET $7`,
@@ -274,6 +292,9 @@ export class PostgresCaseStore implements CaseStore {
 
   patchCase(organizationId: string, actorId: string, caseId: string, patch: PatchCaseInput) {
     return withTenant(this.pool, organizationId, async (db) => {
+      const state = await lockEditableCase(db, organizationId, caseId);
+      if (!state) return null;
+      await validateAsset(db, organizationId, patch.assetId);
       const sets: string[] = [];
       const values: unknown[] = [organizationId, caseId];
       const push = (col: string, val: unknown) => {
@@ -318,8 +339,6 @@ export class PostgresCaseStore implements CaseStore {
         ['isSynthetic', 'is_synthetic'],
         ['modelIsIllustrative', 'model_is_illustrative'],
         ['needsDepthExpansion', 'needs_depth_expansion'],
-        ['caseStatus', 'case_status'],
-        ['retrievalEligibility', 'retrieval_eligibility'],
       ];
 
       for (const [prop, col] of fieldMap) {
@@ -345,6 +364,7 @@ export class PostgresCaseStore implements CaseStore {
 
   softDeleteCase(organizationId: string, actorId: string, caseId: string) {
     return withTenant(this.pool, organizationId, async (db) => {
+      if (!(await lockEditableCase(db, organizationId, caseId))) return false;
       const up = await db.query(
         `UPDATE operational_case
             SET deleted_at = NOW(),

@@ -292,7 +292,6 @@ async function main() {
   console.log('  - AI Engine : http://127.0.0.1:8000/health');
   console.log('  - Retrieval : http://127.0.0.1:8001/health');
   console.log('  - Backend   : http://127.0.0.1:3000/health');
-  console.log('  - DB Viewer : http://127.0.0.1:4000');
   console.log('  - Frontend  : http://localhost:5173');
   console.log('Press Ctrl+C to stop all services.\n');
 

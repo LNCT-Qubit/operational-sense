@@ -98,6 +98,17 @@ class VectorDimensions(unittest.TestCase):
     def test_default_settings_would_use_384(self):
         self.assertEqual(EmbeddingSettings().dimension, 384)
 
+    def test_reconciled_strategy_docs_cover_unknown_class_and_migration_014(self):
+        strategy_md = open(os.path.join(ROOT, "embedding_strategy", "EMBEDDING_STRATEGY.md"), encoding="utf-8").read()
+        config_yaml = open(os.path.join(ROOT, "embedding_strategy", "embedding_config.yaml"), encoding="utf-8").read()
+        origin_md = open(os.path.join(ROOT, "documentation", "origin", "M08", "embedding_strategy.md"), encoding="utf-8").read()
+        self.assertIn("014_embedding_metadata.sql", strategy_md)
+        self.assertIn("omits the `Equipment:` line", strategy_md)
+        self.assertIn("unpinned", config_yaml)
+        self.assertIn("014_embedding_metadata.sql", config_yaml)
+        self.assertIn("ARCHIVED ORIGIN DOC", origin_md)
+        self.assertEqual(tb.build_case_text({"symptom_text": "abc", "equipment_class_id": "EQ-TURBINE"}), "Symptom (technician): abc")
+
 
 if __name__ == "__main__":
     unittest.main()

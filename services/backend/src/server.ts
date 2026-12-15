@@ -32,9 +32,11 @@ async function main(): Promise<void> {
   const pool = createPool(config.databaseUrl);
   await assertAppRoleSafe(pool, logger);           // refuse to start as superuser/BYPASSRLS
 
-  // US-06's Gemini client builds itself at import time, so it is loaded only here, never in unit tests.
-  // eslint-disable-next-line @typescript-eslint/no-var-requires
-  const { callLLM } = require('./modules/extraction/llm');
+  // Retrieval and review also run on sites that have not configured a capture LLM.
+  const callLLM = async (system: string, user: string) => {
+    const extraction = await import('./modules/extraction/llm.js');
+    return extraction.callLLM(system, user);
+  };
 
   const service = new CaptureService(
     new PostgresPipelineStore(pool),

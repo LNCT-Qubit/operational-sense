@@ -96,11 +96,27 @@
       "review_status": "PENDING_EXPERT_REVIEW"
     },
     {
+      "query_id": "A4-DQ-PUMP-02",
+      "case_reference": "CASE-PUMP-005",
+      "relevance_category": "relevant",
+      "reviewer": null,
+      "rationale": "Provisional engineering reading (traceable to m08_eval_dataset.json Q08): matches Hinglish suction throttling crackling symptom and fluctuating discharge pressure in CASE-PUMP-005; not expert-verified.",
+      "review_status": "PENDING_EXPERT_REVIEW"
+    },
+    {
       "query_id": "A4-DQ-MOTOR-01",
       "case_reference": "CASE-MOT-006",
       "relevance_category": "relevant",
       "reviewer": null,
       "rationale": "Provisional engineering reading: matches DE bearing overheating with dry black grease.",
+      "review_status": "PENDING_EXPERT_REVIEW"
+    },
+    {
+      "query_id": "A4-DQ-MOTOR-02",
+      "case_reference": "CASE-MOT-011",
+      "relevance_category": "relevant",
+      "reviewer": null,
+      "rationale": "Provisional engineering reading (traceable to m08_eval_dataset.json Q10): Hinglish counterpart describing unequal 3-phase currents, hot terminal box, and discoloured lug in CASE-MOT-011; not expert-verified.",
       "review_status": "PENDING_EXPERT_REVIEW"
     },
     {

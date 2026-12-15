@@ -1,4 +1,4 @@
-import { ApiError, forbidden, notFound } from '../../http/errors';
+import { ApiError, conflict, forbidden, notFound } from '../../http/errors';
 import type { AuthContext } from '../../middleware/auth';
 import type { RetrievalClient } from '../search/retrieval.client';
 import type {
@@ -24,8 +24,9 @@ export class CaseService {
   ) {}
 
   create(ctx: AuthContext, input: CreateCaseInput) {
-    if (ctx.role === 'TECHNICIAN' && input.caseStatus && !['DRAFT', 'SUBMITTED'].includes(input.caseStatus)) {
-      throw forbidden('Technicians may only create cases with status DRAFT or SUBMITTED.');
+    if (input.caseStatus === 'SUBMITTED' && ctx.role !== 'TECHNICIAN') throw forbidden();
+    if ((input.caseStatus && !['DRAFT', 'SUBMITTED'].includes(input.caseStatus)) || input.retrievalEligibility === 'eligible') {
+      throw conflict('INVALID_CASE_TRANSITION', 'Use evidence-based review to change case eligibility.');
     }
     return this.store.createCase(ctx.organizationId, ctx.userId, input);
   }

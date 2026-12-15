@@ -1,7 +1,8 @@
 """Generate and store embeddings for eligible cases.
 
   python -m retrieval.embed_cases --dry-run              # no model, no writes
-  python -m retrieval.embed_cases                        # TRUSTED cases only (VERIFIED + eligible)
+  python -m retrieval.embed_cases                        # TRUSTED cases only; withdraws ineligible vectors
+  python -m retrieval.embed_cases --no-withdraw-ineligible  # opt out of clearing ineligible vectors
   python -m retrieval.embed_cases --include-demo         # also DRAFT/SUBMITTED demo cases
 
 Exit codes: 0 ok, 2 configuration, 4 embedding model problem, 5 database problem, 6 dimension mismatch.
@@ -25,8 +26,12 @@ def main(argv=None) -> int:
                    help="also embed DRAFT/SUBMITTED demo-only cases (never treated as trusted)")
     p.add_argument("--limit", type=int, help="only the first N cases (testing)")
     p.add_argument("--dry-run", action="store_true", help="select cases and build text; load no model, write nothing")
-    p.add_argument("--withdraw-ineligible", action="store_true",
-                   help="clear vectors of cases that are no longer eligible")
+    p.add_argument(
+        "--withdraw-ineligible",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="clear vectors of cases that are no longer eligible (default: enabled; use --no-withdraw-ineligible to skip)",
+    )
     args = p.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
 
