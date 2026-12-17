@@ -1,0 +1,7 @@
+audio,reference
+../../../tests/transcription/fixtures/Test01.wav,To operational sense hamaara ek aisa project hai jismen ham jo old technician ke experience apne data milenge and jo bhi naya technician aaega usko us data se help milegi jisse usne technician ko vaapas shuroo se start nahin karna hoga
+../audio/medium/B3-CAL-01_medium.wav,To operational sense hamaara ek aisa project hai jismen ham jo old technician ke experience apne data milenge and jo bhi naya technician aaega usko us data se help milegi jisse usne technician ko vaapas shuroo se start nahin karna hoga
+../audio/high/B3-CAL-01_high.wav,To operational sense hamaara ek aisa project hai jismen ham jo old technician ke experience apne data milenge and jo bhi naya technician aaega usko us data se help milegi jisse usne technician ko vaapas shuroo se start nahin karna hoga
+../../../tests/transcription/fixtures/Test02.wav,To main yah record kar raha hoon sirf testing ke liye ki jo bhi maine banaaya hai audio to text jo system se kaam kar rahe hain na English mein and accuracy kitni achi ho pa rahi hai
+../audio/medium/B3-CAL-02_medium.wav,To main yah record kar raha hoon sirf testing ke liye ki jo bhi maine banaaya hai audio to text jo system se kaam kar rahe hain na English mein and accuracy kitni achi ho pa rahi hai
+../audio/high/B3-CAL-02_high.wav,To main yah record kar raha hoon sirf testing ke liye ki jo bhi maine banaaya hai audio to text jo system se kaam kar rahe hain na English mein and accuracy kitni achi ho pa rahi hai

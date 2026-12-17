@@ -1,0 +1,86 @@
+{
+  "notice": "PROVISIONAL source scripts from synthetic_cases.json. NOT human-verified against the actual recordings; do not publish final equipment WER/CER until Ashi/human reviewer verifies spoken content.",
+  "items": [
+    {
+      "sample_id": "B3-PUMP-01",
+      "equipment_category": "Centrifugal Pump (EQ-PUMP)",
+      "linked_case_reference": "CASE-PUMP-014",
+      "provisional_source_script": "Pump start aur stop par jhatka sa lagta hai aur coupling ke paas khat-khat awaaz aati hai. Coupling guard ke andar se rubber ki dhool nikal rahi hai. Load par vibration thodi badhti hai.",
+      "reference_status": "PROVISIONAL_SOURCE_SCRIPT_UNVERIFIED",
+      "human_verified": false,
+      "notes": "Repo filename PUMP_011.mp3 corresponds to CASE-PUMP-014 script in synthetic_cases.json."
+    },
+    {
+      "sample_id": "B3-PUMP-02",
+      "equipment_category": "Centrifugal Pump (EQ-PUMP)",
+      "linked_case_reference": "CASE-PUMP-011",
+      "provisional_source_script": "Motor ka current normal se zyada aa raha hai aur bijli ki khapat badh gayi hai. Pump zyada flow de raha hai kyunki discharge valve kaafi khula hua hai. Pressure kam hai lekin motor garam ho raha hai.",
+      "reference_status": "PROVISIONAL_SOURCE_SCRIPT_UNVERIFIED",
+      "human_verified": false,
+      "notes": "Repo filename PUMP_014.mp3 corresponds to CASE-PUMP-011 script in synthetic_cases.json."
+    },
+    {
+      "sample_id": "B3-MOT-01",
+      "equipment_category": "Three-Phase Induction Motor (EQ-MOTOR)",
+      "linked_case_reference": "CASE-MOT-005",
+      "provisional_source_script": "Motor me vibration badh gayi hai aur halki mechanical awaaz hai. Coupling disconnect karne par bhi vibration rehti hai. Speed ke saath vibration badhta hai.",
+      "reference_status": "PROVISIONAL_SOURCE_SCRIPT_UNVERIFIED",
+      "human_verified": false,
+      "notes": "Derived from synthetic_cases.json script; listen to confirm exact spoken words."
+    },
+    {
+      "sample_id": "B3-MOT-02",
+      "equipment_category": "Three-Phase Induction Motor (EQ-MOTOR)",
+      "linked_case_reference": "CASE-MOT-006",
+      "provisional_source_script": "Motor ka drive-end bearing garam ho raha hai, grease sukhi aur kaali dikhti hai aur relubrication kaafi time se nahi hui. Garmi ke mausam me aur badh jaata hai. Halki squeal awaaz hai.",
+      "reference_status": "PROVISIONAL_SOURCE_SCRIPT_UNVERIFIED",
+      "human_verified": false,
+      "notes": "Speaker appears to read only the first sentence of CASE-MOT-006; human check needed."
+    },
+    {
+      "sample_id": "B3-MOT-03",
+      "equipment_category": "Three-Phase Induction Motor (EQ-MOTOR)",
+      "linked_case_reference": "CASE-MOT-017",
+      "provisional_source_script": "Motor aur driven machine ke beech coupling par vibration hai, axial vibration zyada hai aur bearing garam. Install ke baad se.",
+      "reference_status": "PROVISIONAL_SOURCE_SCRIPT_UNVERIFIED",
+      "human_verified": false,
+      "notes": "Derived from synthetic_cases.json script; listen to confirm exact spoken words."
+    },
+    {
+      "sample_id": "B3-COMP-01",
+      "equipment_category": "Rotary Screw Air Compressor (EQ-COMP)",
+      "linked_case_reference": "CASE-COMP-001",
+      "provisional_source_script": "Compressor ka pressure dheere dheere ban raha hai aur motor ka current normal se zyada hai. Separator ke aage-peeche ka differential pressure zyada dikh raha hai. Separator element ka change due date nikal chuka hai.",
+      "reference_status": "PROVISIONAL_SOURCE_SCRIPT_UNVERIFIED",
+      "human_verified": false,
+      "notes": "Derived from synthetic_cases.json script; listen to confirm exact spoken words."
+    },
+    {
+      "sample_id": "B3-COMP-02",
+      "equipment_category": "Rotary Screw Air Compressor (EQ-COMP)",
+      "linked_case_reference": "CASE-COMP-003",
+      "provisional_source_script": "External fins saaf hain phir bhi discharge temperature zyada hai aur oil cooler ke outlet par oil garam. Cooler ke andar oil sludge ka shak hai. Oil kaala hai.",
+      "reference_status": "PROVISIONAL_SOURCE_SCRIPT_UNVERIFIED",
+      "human_verified": false,
+      "notes": "Derived from synthetic_cases.json script; listen to confirm exact spoken words."
+    },
+    {
+      "sample_id": "B3-COMP-03",
+      "equipment_category": "Rotary Screw Air Compressor (EQ-COMP)",
+      "linked_case_reference": "CASE-COMP-007",
+      "provisional_source_script": "Compressor frame par vibration aur rattling hai, mounting bolt dheele lagte hain.",
+      "reference_status": "PROVISIONAL_SOURCE_SCRIPT_UNVERIFIED",
+      "human_verified": false,
+      "notes": "Derived from synthetic_cases.json script; listen to confirm exact spoken words."
+    },
+    {
+      "sample_id": "B3-COMP-04",
+      "equipment_category": "Rotary Screw Air Compressor (EQ-COMP)",
+      "linked_case_reference": "CASE-COMP-009",
+      "provisional_source_script": "Receiver aur downstream line me paani jama ho raha hai, drain se kuch nahi nikalta.",
+      "reference_status": "PROVISIONAL_SOURCE_SCRIPT_UNVERIFIED",
+      "human_verified": false,
+      "notes": "Repo filename COMP_012.mp3 corresponds to CASE-COMP-009 script in synthetic_cases.json."
+    }
+  ]
+}
