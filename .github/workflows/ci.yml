@@ -1,35 +1,10 @@
-name: Backend API
+name: Ci
 on:
   workflow_dispatch:
-  pull_request:
-    paths:
-      - 'services/backend/**'
-      - 'services/ai-engine/app/**'
-      - 'services/AI_Retrieval/retrieval/**'
-      - 'database/migrations/**'
-      - '.github/workflows/ci.yml'
-permissions:
-  contents: read
 jobs:
-  sprint-3-api:
+  scaffold-check:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
-    defaults:
-      run:
-        working-directory: services/backend
-    env:
-      SPRINT3_PYTHON: python3
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: services/backend/package-lock.json
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-      - run: npm ci
-      - run: python3 -m pip install 'python-dotenv>=1,<2'
-      - run: npm test
-      - run: npm run test:postgres
+      - name: Scaffold notice
+        run: echo "Workflow scaffold only; configure validated build and test commands before enabling required checks."

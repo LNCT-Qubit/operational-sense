@@ -18,7 +18,7 @@ import platform
 import sys
 from datetime import datetime, timezone
 
-from case_schema.reference_data import DEFAULT_DB_DIR, load_reference
+from case_schema.reference_data import load_reference
 from retrieval.embedder import EmbeddingService
 from retrieval.ingest import run_ingestion
 from retrieval.search import search_similar_cases

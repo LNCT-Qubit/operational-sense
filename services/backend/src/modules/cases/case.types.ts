@@ -1,4 +1,4 @@
-export type CaseStatus = 'DRAFT' | 'SUBMITTED' | 'VERIFIED' | 'REJECTED' | 'REVOKED';
+export type CaseStatus = 'DRAFT' | 'SUBMITTED' | 'UNDER_REVIEW' | 'VERIFIED' | 'REJECTED' | 'REVOKED';
 export type RetrievalEligibility = 'demo_only_until_expert_review' | 'eligible' | 'excluded';
 export type SourceReliability = 'A' | 'B' | 'C' | 'D';
 export type ObservedOutcome = 'RESOLVED' | 'PARTIALLY_RESOLVED' | 'NOT_RESOLVED';
@@ -97,7 +97,8 @@ export interface CreateCaseInput {
   retrievalEligibility?: RetrievalEligibility;
 }
 
-export type PatchCaseInput = Partial<CreateCaseInput>;
+/** Lifecycle fields (status, eligibility) are changed ONLY through the lifecycle methods, never by a generic patch. */
+export type PatchCaseInput = Partial<Omit<CreateCaseInput, 'caseStatus' | 'retrievalEligibility'>>;
 
 export interface CaseListFilter {
   limit: number;
@@ -202,6 +203,86 @@ export interface SupervisorDashboardSummary {
   }>;
 }
 
+// ---------------------------------------------------------------------------------------------
+// S3-09 lifecycle / audit types
+// ---------------------------------------------------------------------------------------------
+
+export type ReviewDecision = 'APPROVED' | 'REJECTED' | 'REVOKED';
+export type ReviewerRole = 'SUPERVISOR' | 'RELIABILITY_ENGINEER' | 'ADMIN';
+export type EvidenceKind = 'media' | 'attachment' | 'recording';
+
+/** Case state read under a row lock; input to the pure lifecycle planner. */
+export interface LockedCaseState {
+  status: CaseStatus;
+  requiredApprovals: number;
+  approvalCount: number;
+  reviewCycle: number;
+  createdBy: string | null;
+}
+
+/** One piece of evidence the reviewer relied on. Exactly one id per reference (DB: chk_decision_evidence_single_ref). */
+export interface DecisionEvidenceRef {
+  kind: EvidenceKind;
+  id: string;
+  note?: string | null;
+}
+
+export interface ReviewChecklist {
+  post_repair_verified?: boolean;
+  audio_transcript_reviewed?: boolean;
+  outcome_validated?: boolean;
+  safety_tier_checked?: boolean;
+}
+
+export interface ReviewDecisionInput {
+  /** Required (>= 10 chars) for REJECTED and REVOKED; optional note for APPROVED. */
+  comment: string | null;
+  /** Required (>= 1) for APPROVED; optional for REJECTED/REVOKED. */
+  evidence: DecisionEvidenceRef[];
+  checklist?: ReviewChecklist;
+  reviewDurationMs?: number;
+}
+
+export interface CaseDecisionEvidenceRow {
+  evidence_link_id: string;
+  media_id: string | null;
+  attachment_id: string | null;
+  recording_id: string | null;
+  note: string | null;
+}
+
+export interface CaseDecisionRow {
+  decision_id: string;
+  case_id: string;
+  reviewer_id: string;
+  reviewer_role: ReviewerRole;
+  decision: ReviewDecision | 'CHANGES_REQUESTED';
+  review_stage: 1 | 2;
+  review_cycle: number;
+  post_repair_verified: boolean;
+  audio_transcript_reviewed: boolean;
+  outcome_validated: boolean;
+  safety_tier_checked: boolean;
+  review_duration_ms: number | null;
+  comments: string | null;
+  decided_at: string;
+  evidence: CaseDecisionEvidenceRow[];
+}
+
+export interface CaseDecisionResult {
+  case: OperationalCaseRow;
+  decision: CaseDecisionRow;
+  from_status: CaseStatus;
+  /** True only when this approval completed verification (Tier 3 needs two approvals). */
+  final_verified: boolean;
+}
+
+export interface CaseSubmitResult {
+  case: OperationalCaseRow;
+  from_status: CaseStatus;
+  review_cycle: number;
+}
+
 export interface CaseStore {
   createCase(
     organizationId: string,
@@ -238,4 +319,24 @@ export interface CaseStore {
     details: Record<string, unknown>,
   ): Promise<void>;
   getSupervisorDashboard(organizationId: string): Promise<SupervisorDashboardSummary>;
+  /** DRAFT -> SUBMITTED, or REJECTED/REVOKED -> SUBMITTED (new review cycle). Returns null if the case does not exist. */
+  submitCase(
+    organizationId: string,
+    actorId: string,
+    actorRole: string,
+    caseId: string,
+  ): Promise<CaseSubmitResult | null>;
+  /**
+   * Applies ONE reviewer decision atomically: locks the case, validates the transition, updates the case,
+   * appends case_decision_history + case_decision_evidence, and writes audit_log. Returns null if not found.
+   */
+  decideCase(
+    organizationId: string,
+    reviewerId: string,
+    reviewerRole: ReviewerRole,
+    caseId: string,
+    decision: ReviewDecision,
+    input: ReviewDecisionInput,
+  ): Promise<CaseDecisionResult | null>;
+  listDecisions(organizationId: string, caseId: string): Promise<CaseDecisionRow[]>;
 }

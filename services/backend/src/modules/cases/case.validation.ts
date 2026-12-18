@@ -1,6 +1,7 @@
 import { badRequest } from '../../http/errors';
 import { compileValidator } from '../../http/validation';
 import { isUuid } from '../../middleware/auth';
+import { requireReason } from './case-lifecycle';
 import type {
   CaseStatus,
   CreateCaseInput,
@@ -10,10 +11,12 @@ import type {
   PatchCaseInput,
   ResolveCaseInput,
   RetrievalEligibility,
+  ReviewDecision,
+  ReviewDecisionInput,
   SourceReliability,
 } from './case.types';
 
-const CASE_STATUSES: CaseStatus[] = ['DRAFT', 'SUBMITTED', 'VERIFIED', 'REJECTED', 'REVOKED'];
+const CASE_STATUSES: CaseStatus[] = ['DRAFT', 'SUBMITTED', 'UNDER_REVIEW', 'VERIFIED', 'REJECTED', 'REVOKED'];
 const ELIGIBILITIES: RetrievalEligibility[] = ['demo_only_until_expert_review', 'eligible', 'excluded'];
 const RELIABILITIES: SourceReliability[] = ['A', 'B', 'C', 'D'];
 
@@ -67,11 +70,14 @@ const CREATE_SCHEMA = {
   properties: CASE_PROPS,
 };
 
+// Lifecycle fields can never be changed through a generic patch (see validatePatchCase).
+const { caseStatus: _omitStatus, retrievalEligibility: _omitEligibility, ...PATCH_PROPS } = CASE_PROPS;
+
 const PATCH_SCHEMA = {
   type: 'object',
   additionalProperties: false,
   minProperties: 1,
-  properties: CASE_PROPS,
+  properties: PATCH_PROPS,
 };
 
 const validateCreateShape = compileValidator<CreateCaseInput>(CREATE_SCHEMA);
@@ -112,6 +118,16 @@ export function validateCreateCase(body: unknown, idempotencyHeader?: string): C
 }
 
 export function validatePatchCase(body: unknown): PatchCaseInput {
+  if (body && typeof body === 'object' && !Array.isArray(body)) {
+    const lifecycleFields = ['caseStatus', 'retrievalEligibility'].filter((f) => f in (body as Record<string, unknown>));
+    if (lifecycleFields.length > 0) {
+      throw badRequest(
+        'LIFECYCLE_FIELD_NOT_PATCHABLE',
+        'Case status and retrieval eligibility cannot be patched. Use POST /cases/:id/submit, /verify, /reject or /revoke.',
+        lifecycleFields.map((field) => ({ field, issue: 'change it through the lifecycle endpoints' })),
+      );
+    }
+  }
   const input = validatePatchShape(body);
   if (input.symptomText !== undefined && !input.symptomText.trim()) {
     throw badRequest('VALIDATION_ERROR', 'Please correct the highlighted fields.', [{ field: 'symptomText', issue: 'must not be blank' }]);
@@ -128,6 +144,93 @@ export function validatePatchCase(body: unknown): PatchCaseInput {
     ...(input.caseReference !== undefined ? { caseReference: input.caseReference.trim() } : {}),
     ...(clientCaptureId !== undefined ? { clientCaptureId } : {}),
     ...(equipmentModelId !== undefined ? { equipmentModelId } : {}),
+  };
+}
+
+const REVIEW_DECISION_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    comment: { type: ['string', 'null'], maxLength: 4000 },
+    evidence: {
+      type: 'array',
+      maxItems: 20,
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['kind', 'id'],
+        properties: {
+          kind: { type: 'string', enum: ['media', 'attachment', 'recording'] },
+          id: { type: 'string' },
+          note: { type: ['string', 'null'], maxLength: 500 },
+        },
+      },
+    },
+    checklist: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        post_repair_verified: { type: 'boolean' },
+        audio_transcript_reviewed: { type: 'boolean' },
+        outcome_validated: { type: 'boolean' },
+        safety_tier_checked: { type: 'boolean' },
+      },
+    },
+    review_duration_ms: { type: 'integer', minimum: 0, maximum: 86_400_000 },
+  },
+};
+
+const validateReviewDecisionShape = compileValidator<Record<string, any>>(REVIEW_DECISION_SCHEMA);
+
+/**
+ * Body rules for POST /cases/:id/verify | /reject | /revoke.
+ *   verify : >= 1 evidence reference AND the anti-rubber-stamp checklist (audio_transcript_reviewed,
+ *            outcome_validated, safety_tier_checked all true) required; comment optional. Same rule and error
+ *            code as POST /drafts/:id/decision, and the database enforces it too (chk_verification_anti_rubber_stamp).
+ *   reject : comment (reason, >= 10 chars) required; evidence optional.
+ *   revoke : comment (reason, >= 10 chars) required; evidence optional.
+ * Which evidence/checklist items are *sufficient* for Verify is the S3-08/S3-10 review policy (Adrika);
+ * this layer only guarantees the references are well-formed, de-duplicated and persisted.
+ */
+export function validateReviewDecision(body: unknown, decision: ReviewDecision): ReviewDecisionInput {
+  const raw = validateReviewDecisionShape(body ?? {});
+
+  const seen = new Set<string>();
+  const evidence: ReviewDecisionInput['evidence'] = [];
+  (Array.isArray(raw.evidence) ? raw.evidence : []).forEach((ev: any, i: number) => {
+    const id = checkUuidField(String(ev.id), `evidence[${i}].id`) as string;
+    const key = `${ev.kind}:${id}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    evidence.push({ kind: ev.kind, id, note: typeof ev.note === 'string' && ev.note.trim() ? ev.note.trim() : null });
+  });
+
+  if (decision === 'APPROVED' && evidence.length === 0) {
+    throw badRequest(
+      'EVIDENCE_REQUIRED',
+      'At least one evidence reference (media, attachment or recording) must be selected before a case can be verified.',
+      [{ field: 'evidence', issue: 'must contain at least one reference' }],
+    );
+  }
+
+  if (decision === 'APPROVED') {
+    const cl = raw.checklist;
+    if (!cl || cl.audio_transcript_reviewed !== true || cl.outcome_validated !== true || cl.safety_tier_checked !== true) {
+      throw badRequest(
+        'INCOMPLETE_VERIFICATION_CHECKLIST',
+        'All verification checklist items (audio_transcript_reviewed, outcome_validated, safety_tier_checked) must be true before approval.',
+      );
+    }
+  }
+
+  const trimmedComment = typeof raw.comment === 'string' && raw.comment.trim() ? raw.comment.trim() : null;
+  const comment = decision === 'APPROVED' ? trimmedComment : requireReason(trimmedComment, decision);
+
+  return {
+    comment,
+    evidence,
+    ...(raw.checklist ? { checklist: raw.checklist } : {}),
+    ...(raw.review_duration_ms !== undefined ? { reviewDurationMs: raw.review_duration_ms } : {}),
   };
 }
 

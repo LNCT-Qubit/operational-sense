@@ -1,18 +1,26 @@
-import { eligibleCase, verificationQuery } from '../retrieval/evidence';
 import { randomUUID } from 'node:crypto';
-import { badRequest, conflict } from '../../http/errors';
+import { conflict, forbidden } from '../../http/errors';
 import { withTenant, type PoolLike, type Queryable } from '../../database/tenant';
 import { isUuid } from '../../middleware/auth';
+import { planDecision, planSubmit } from './case-lifecycle';
 import type {
   CandidateTroubleshootingStep,
+  CaseDecisionResult,
+  CaseDecisionRow,
   CaseListFilter,
   CaseStore,
+  CaseSubmitResult,
+  EvidenceKind,
   CreateCaseInput,
   GuidedSessionStepRow,
+  LockedCaseState,
   LogGuidedStepInput,
   OperationalCaseRow,
   PatchCaseInput,
   ResolveCaseInput,
+  ReviewDecision,
+  ReviewDecisionInput,
+  ReviewerRole,
   SupervisorDashboardSummary,
 } from './case.types';
 
@@ -74,8 +82,7 @@ function mapCaseRow(r: any): OperationalCaseRow {
     failure_mechanism: r.failure_mechanism ?? null,
     failure_effect: r.failure_effect ?? null,
     differential_diagnosis: r.differential_diagnosis ?? null,
-    // Legacy CRUD is also available without a confirmed search context or field approval.
-    corrective_action_text: null,
+    corrective_action_text: r.corrective_action_text ?? null,
     required_spares_text: r.required_spares_text ?? null,
     post_repair_verification: r.post_repair_verification ?? null,
     acceptance_criteria: r.acceptance_criteria ?? null,
@@ -115,17 +122,68 @@ async function auditCase(
   );
 }
 
-async function lockEditableCase(db: Queryable, org: string, id: string) {
-  const { rows } = await db.query('SELECT case_status FROM operational_case WHERE organization_id=$1 AND case_id=$2 AND deleted_at IS NULL FOR UPDATE', [org, id]);
-  if (!rows.length) return false;
-  if (rows[0].case_status !== 'DRAFT') throw conflict('INVALID_CASE_TRANSITION', 'Only draft cases can be edited or retired. Use the review workflow for submitted cases.');
-  return true;
+const EVIDENCE_COLUMN: Record<EvidenceKind, 'media_id' | 'attachment_id' | 'recording_id'> = {
+  media: 'media_id',
+  attachment: 'attachment_id',
+  recording: 'recording_id',
+};
+
+async function lockCase(db: Queryable, organizationId: string, caseId: string) {
+  const res = await db.query(
+    `SELECT case_status, required_approvals, approval_count, review_cycle, created_by,
+            equipment_class_id, subsystem_id
+       FROM operational_case
+      WHERE organization_id = $1 AND case_id = $2 AND deleted_at IS NULL
+      FOR UPDATE`,
+    [organizationId, caseId],
+  );
+  const r = res.rows[0];
+  if (!r) return null;
+  const state: LockedCaseState = {
+    status: r.case_status,
+    requiredApprovals: Number(r.required_approvals ?? 1),
+    approvalCount: Number(r.approval_count ?? 0),
+    reviewCycle: Number(r.review_cycle ?? 1),
+    createdBy: r.created_by ?? null,
+  };
+  return { state, equipmentClassId: r.equipment_class_id as string, subsystemId: (r.subsystem_id ?? null) as number | null };
 }
 
-async function validateAsset(db: Queryable, org: string, assetId?: number | null) {
-  if (assetId == null) return;
-  const { rows } = await db.query('SELECT 1 FROM asset_node WHERE organization_id=$1 AND asset_id=$2', [org, assetId]);
-  if (!rows.length) throw badRequest('INVALID_REFERENCE', 'Unknown asset.');
+const DECISION_SELECT = `
+  SELECT h.decision_id, h.case_id, h.reviewer_id, h.reviewer_role, h.decision, h.review_stage, h.review_cycle,
+         h.post_repair_verified, h.audio_transcript_reviewed, h.outcome_validated, h.safety_tier_checked,
+         h.review_duration_ms, h.comments, h.decided_at,
+         COALESCE((
+           SELECT json_agg(json_build_object(
+                    'evidence_link_id', e.evidence_link_id,
+                    'media_id', e.media_id,
+                    'attachment_id', e.attachment_id,
+                    'recording_id', e.recording_id,
+                    'note', e.evidence_note
+                  ) ORDER BY e.created_at, e.evidence_link_id)
+             FROM case_decision_evidence e
+            WHERE e.organization_id = h.organization_id AND e.decision_id = h.decision_id
+         ), '[]'::json) AS evidence
+    FROM case_decision_history h`;
+
+function mapDecisionRow(r: Record<string, any>): CaseDecisionRow {
+  return {
+    decision_id: r.decision_id,
+    case_id: r.case_id,
+    reviewer_id: r.reviewer_id,
+    reviewer_role: r.reviewer_role,
+    decision: r.decision,
+    review_stage: Number(r.review_stage) as 1 | 2,
+    review_cycle: Number(r.review_cycle),
+    post_repair_verified: Boolean(r.post_repair_verified),
+    audio_transcript_reviewed: Boolean(r.audio_transcript_reviewed),
+    outcome_validated: Boolean(r.outcome_validated),
+    safety_tier_checked: Boolean(r.safety_tier_checked),
+    review_duration_ms: r.review_duration_ms == null ? null : Number(r.review_duration_ms),
+    comments: r.comments ?? null,
+    decided_at: iso(r.decided_at),
+    evidence: Array.isArray(r.evidence) ? r.evidence : [],
+  };
 }
 
 export class PostgresCaseStore implements CaseStore {
@@ -148,7 +206,6 @@ export class PostgresCaseStore implements CaseStore {
         }
       }
 
-      await validateAsset(db, organizationId, input.assetId);
       const caseReference = input.caseReference || `CASE-${randomUUID().slice(0, 8).toUpperCase()}`;
       const ins = await db.query(
         `INSERT INTO operational_case (
@@ -229,7 +286,6 @@ export class PostgresCaseStore implements CaseStore {
         case_reference: createdRow.case_reference,
         case_status: createdRow.case_status,
       });
-      if (createdRow.case_status === 'SUBMITTED') await auditCase(db, organizationId, actorId, 'CASE_SUBMITTED', createdRow.case_id, {});
       return { item: createdRow, created: true };
     });
   }
@@ -243,7 +299,6 @@ export class PostgresCaseStore implements CaseStore {
           AND ($2::text IS NULL OR case_status = $2)
           AND ($3::text IS NULL OR equipment_class_id = $3)
           AND ($4::bigint IS NULL OR subsystem_id = $4)
-          ${hasQuery ? `AND ${eligibleCase} AND EXISTS (${verificationQuery})` : ''}
           AND ($5::text IS NULL OR ${FTS_VECTOR} @@ plainto_tsquery('simple', $5))
       `;
       const baseParams = [
@@ -255,7 +310,7 @@ export class PostgresCaseStore implements CaseStore {
       ];
 
       const countRes = await db.query(
-        `SELECT COUNT(*)::int AS total FROM operational_case c ${whereSql}`,
+        `SELECT COUNT(*)::int AS total FROM operational_case ${whereSql}`,
         baseParams,
       );
       const total = Number(countRes.rows[0]?.total ?? 0);
@@ -267,7 +322,7 @@ export class PostgresCaseStore implements CaseStore {
 
       const rowsRes = await db.query(
         `SELECT ${CASE_COLUMNS} ${rankSelect}
-           FROM operational_case c
+           FROM operational_case
            ${whereSql}
           ${orderBy}
           LIMIT $6 OFFSET $7`,
@@ -292,9 +347,6 @@ export class PostgresCaseStore implements CaseStore {
 
   patchCase(organizationId: string, actorId: string, caseId: string, patch: PatchCaseInput) {
     return withTenant(this.pool, organizationId, async (db) => {
-      const state = await lockEditableCase(db, organizationId, caseId);
-      if (!state) return null;
-      await validateAsset(db, organizationId, patch.assetId);
       const sets: string[] = [];
       const values: unknown[] = [organizationId, caseId];
       const push = (col: string, val: unknown) => {
@@ -341,6 +393,8 @@ export class PostgresCaseStore implements CaseStore {
         ['needsDepthExpansion', 'needs_depth_expansion'],
       ];
 
+      // case_status / retrieval_eligibility are intentionally NOT patchable: they change only through
+      // submitCase / decideCase so every move is validated, audited and recorded in case_decision_history.
       for (const [prop, col] of fieldMap) {
         if (patch[prop] !== undefined) push(col, patch[prop]);
       }
@@ -364,7 +418,6 @@ export class PostgresCaseStore implements CaseStore {
 
   softDeleteCase(organizationId: string, actorId: string, caseId: string) {
     return withTenant(this.pool, organizationId, async (db) => {
-      if (!(await lockEditableCase(db, organizationId, caseId))) return false;
       const up = await db.query(
         `UPDATE operational_case
             SET deleted_at = NOW(),
@@ -601,6 +654,259 @@ export class PostgresCaseStore implements CaseStore {
   ): Promise<void> {
     return withTenant(this.pool, organizationId, async (db) => {
       await auditCase(db, organizationId, actorId, action, caseId, details);
+    });
+  }
+
+  submitCase(organizationId: string, actorId: string, actorRole: string, caseId: string): Promise<CaseSubmitResult | null> {
+    return withTenant(this.pool, organizationId, async (db) => {
+      const locked = await lockCase(db, organizationId, caseId);
+      if (!locked) return null;
+      const { state } = locked;
+
+      if (actorRole === 'TECHNICIAN' && state.createdBy !== actorId) {
+        throw forbidden('Only the technician who created this case, or a reviewer, can submit it.');
+      }
+      const plan = planSubmit(state);
+
+      const up = await db.query(
+        `UPDATE operational_case
+            SET case_status = 'SUBMITTED',
+                review_cycle = $3,
+                approval_count = $4,
+                revoked_at = NULL,
+                retrieval_eligibility = 'demo_only_until_expert_review',
+                updated_at = NOW()
+          WHERE organization_id = $1 AND case_id = $2 AND deleted_at IS NULL
+          RETURNING ${CASE_COLUMNS}`,
+        [organizationId, caseId, plan.reviewCycle, plan.approvalCount],
+      );
+      if (!up.rows[0]) return null;
+
+      await auditCase(db, organizationId, actorId, 'CASE_SUBMITTED', caseId, {
+        from_status: plan.fromStatus,
+        to_status: 'SUBMITTED',
+        review_cycle: plan.reviewCycle,
+        resubmission: plan.isResubmission,
+      });
+      return { case: mapCaseRow(up.rows[0]), from_status: plan.fromStatus, review_cycle: plan.reviewCycle };
+    });
+  }
+
+  decideCase(
+    organizationId: string,
+    reviewerId: string,
+    reviewerRole: ReviewerRole,
+    caseId: string,
+    decision: ReviewDecision,
+    input: ReviewDecisionInput,
+  ): Promise<CaseDecisionResult | null> {
+    return withTenant(this.pool, organizationId, async (db) => {
+      // 1. Lock the row so two reviewers cannot race the same transition, then validate it.
+      const locked = await lockCase(db, organizationId, caseId);
+      if (!locked) return null;
+      const plan = planDecision(locked.state, decision, reviewerId);
+
+      if (decision === 'APPROVED') {
+        const dup = await db.query(
+          `SELECT 1 FROM case_decision_history
+            WHERE organization_id = $1 AND case_id = $2 AND review_cycle = $3
+              AND reviewer_id = $4 AND decision = 'APPROVED'
+            LIMIT 1`,
+          [organizationId, caseId, plan.reviewCycle, reviewerId],
+        );
+        if (dup.rows[0]) {
+          throw conflict('ALREADY_APPROVED_BY_REVIEWER', 'This reviewer has already approved this case in the current review cycle.');
+        }
+      }
+
+      // 2. Update the case. The BEFORE UPDATE trigger re-checks the same rules in the database.
+      let up;
+      if (decision === 'APPROVED') {
+        up = await db.query(
+          `UPDATE operational_case
+              SET case_status = $3,
+                  approval_count = $4,
+                  retrieval_eligibility = $5,
+                  verified_at = CASE WHEN $3 = 'VERIFIED' THEN COALESCE(verified_at, NOW()) ELSE verified_at END,
+                  confirmed_count = confirmed_count + CASE WHEN $3 = 'VERIFIED' THEN 1 ELSE 0 END,
+                  updated_at = NOW()
+            WHERE organization_id = $1 AND case_id = $2 AND deleted_at IS NULL
+            RETURNING ${CASE_COLUMNS}`,
+          [organizationId, caseId, plan.toStatus, plan.nextApprovalCount, plan.retrievalEligibility],
+        );
+      } else if (decision === 'REJECTED') {
+        up = await db.query(
+          `UPDATE operational_case
+              SET case_status = 'REJECTED',
+                  rejected_count = rejected_count + 1,
+                  retrieval_eligibility = 'excluded',
+                  updated_at = NOW()
+            WHERE organization_id = $1 AND case_id = $2 AND deleted_at IS NULL
+            RETURNING ${CASE_COLUMNS}`,
+          [organizationId, caseId],
+        );
+      } else {
+        // REVOKED: the row is kept (NOT soft-deleted) so history stays readable; eligibility = excluded
+        // removes it from every retrieval lane.
+        up = await db.query(
+          `UPDATE operational_case
+              SET case_status = 'REVOKED',
+                  revoked_at = NOW(),
+                  retrieval_eligibility = 'excluded',
+                  updated_at = NOW()
+            WHERE organization_id = $1 AND case_id = $2 AND deleted_at IS NULL
+            RETURNING ${CASE_COLUMNS}`,
+          [organizationId, caseId],
+        );
+      }
+      if (!up.rows[0]) return null;
+
+      // 3. Append-only decision record (who / what / when / why).
+      const cl = input.checklist ?? {};
+      const hist = await db.query(
+        `INSERT INTO case_decision_history (
+           organization_id, case_id, reviewer_id, reviewer_role,
+           decision, review_stage, review_cycle,
+           post_repair_verified, audio_transcript_reviewed, outcome_validated, safety_tier_checked,
+           review_duration_ms, edited_fields_json, comments
+         )
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, '{}'::jsonb, $13)
+         RETURNING decision_id`,
+        [
+          organizationId,
+          caseId,
+          reviewerId,
+          reviewerRole,
+          decision,
+          plan.reviewStage,
+          plan.reviewCycle,
+          cl.post_repair_verified ?? false,
+          cl.audio_transcript_reviewed ?? false,
+          cl.outcome_validated ?? false,
+          cl.safety_tier_checked ?? false,
+          input.reviewDurationMs ?? null,
+          input.comment,
+        ],
+      );
+      const decisionId = hist.rows[0].decision_id as string;
+
+      // 4. Evidence references (append-only link rows; composite FKs reject other tenants' ids).
+      for (const ev of input.evidence) {
+        const column = EVIDENCE_COLUMN[ev.kind];
+        await db.query(
+          `INSERT INTO case_decision_evidence (organization_id, decision_id, ${column}, evidence_note)
+           VALUES ($1, $2, $3, $4)
+           ON CONFLICT DO NOTHING`,
+          [organizationId, decisionId, ev.id, ev.note ?? null],
+        );
+      }
+
+      // 5. Keep the legacy review tables the dashboard/retrieval already read in step with the decision.
+      if (plan.finalVerified) {
+        await db.query(
+          `INSERT INTO case_verification (
+             case_id, reviewer, review_date,
+             technical_accuracy_status, safety_review_status, measurement_validation_status,
+             overall_decision, comments,
+             audio_transcript_reviewed, outcome_validated, safety_tier_checked,
+             review_duration_ms, edited_fields_json
+           )
+           VALUES ($1, $2, CURRENT_DATE, 'APPROVED', 'APPROVED', 'APPROVED', 'APPROVED', $3, $4, $5, $6, $7, '{}'::jsonb)
+           ON CONFLICT (case_id)
+           WHERE overall_decision IN ('APPROVED', 'APPROVED WITH CHANGES', 'REJECTED')
+           DO UPDATE SET
+             reviewer = EXCLUDED.reviewer,
+             review_date = EXCLUDED.review_date,
+             overall_decision = EXCLUDED.overall_decision,
+             comments = EXCLUDED.comments,
+             audio_transcript_reviewed = EXCLUDED.audio_transcript_reviewed,
+             outcome_validated = EXCLUDED.outcome_validated,
+             safety_tier_checked = EXCLUDED.safety_tier_checked,
+             review_duration_ms = EXCLUDED.review_duration_ms`,
+          [
+            caseId,
+            reviewerId,
+            input.comment,
+            cl.audio_transcript_reviewed ?? false,
+            cl.outcome_validated ?? false,
+            cl.safety_tier_checked ?? false,
+            input.reviewDurationMs ?? null,
+          ],
+        );
+        await db.query(
+          `INSERT INTO historical_case (case_id, organization_id, equipment_class_id, subsystem_id, status, promoted_at)
+           VALUES ($1, $2, $3, $4, 'VERIFIED', NOW())
+           ON CONFLICT (case_id) DO UPDATE SET
+             equipment_class_id = EXCLUDED.equipment_class_id,
+             subsystem_id = EXCLUDED.subsystem_id,
+             status = 'VERIFIED',
+             promoted_at = COALESCE(historical_case.promoted_at, NOW())`,
+          [caseId, organizationId, locked.equipmentClassId, locked.subsystemId],
+        );
+      } else if (decision === 'REJECTED') {
+        await db.query(
+          `INSERT INTO case_verification (
+             case_id, reviewer, review_date, overall_decision, comments, rejection_reason,
+             review_duration_ms, edited_fields_json
+           )
+           VALUES ($1, $2, CURRENT_DATE, 'REJECTED', $3, $3, $4, '{}'::jsonb)
+           ON CONFLICT (case_id)
+           WHERE overall_decision IN ('APPROVED', 'APPROVED WITH CHANGES', 'REJECTED')
+           DO UPDATE SET
+             reviewer = EXCLUDED.reviewer,
+             review_date = EXCLUDED.review_date,
+             overall_decision = 'REJECTED',
+             comments = EXCLUDED.comments,
+             rejection_reason = EXCLUDED.rejection_reason,
+             review_duration_ms = EXCLUDED.review_duration_ms`,
+          [caseId, reviewerId, input.comment, input.reviewDurationMs ?? null],
+        );
+      }
+
+      // 6. General audit trail (also the "revocation event" Domain 3 asked for: case, actor, reason, time).
+      const auditAction =
+        decision === 'REJECTED'
+          ? 'CASE_REJECTED'
+          : decision === 'REVOKED'
+            ? 'CASE_REVOKED'
+            : plan.finalVerified
+              ? 'CASE_VERIFIED'
+              : 'CASE_APPROVAL_RECORDED';
+      await auditCase(db, organizationId, reviewerId, auditAction, caseId, {
+        decision_id: decisionId,
+        decision,
+        from_status: plan.fromStatus,
+        to_status: plan.toStatus,
+        review_cycle: plan.reviewCycle,
+        review_stage: plan.reviewStage,
+        approval_count: plan.nextApprovalCount,
+        reason: decision === 'APPROVED' ? null : input.comment,
+        evidence_count: input.evidence.length,
+      });
+
+      // 7. Read the decision back exactly as the API will return it.
+      const back = await db.query(
+        `${DECISION_SELECT} WHERE h.organization_id = $1 AND h.decision_id = $2`,
+        [organizationId, decisionId],
+      );
+      return {
+        case: mapCaseRow(up.rows[0]),
+        decision: mapDecisionRow(back.rows[0]),
+        from_status: plan.fromStatus,
+        final_verified: plan.finalVerified,
+      };
+    });
+  }
+
+  listDecisions(organizationId: string, caseId: string): Promise<CaseDecisionRow[]> {
+    return withTenant(this.pool, organizationId, async (db) => {
+      const res = await db.query(
+        `${DECISION_SELECT}
+          WHERE h.organization_id = $1 AND h.case_id = $2
+          ORDER BY h.decided_at DESC, h.decision_id`,
+        [organizationId, caseId],
+      );
+      return res.rows.map(mapDecisionRow);
     });
   }
 

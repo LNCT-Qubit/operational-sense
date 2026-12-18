@@ -1,9 +1,13 @@
-import { ApiError, conflict, forbidden, notFound } from '../../http/errors';
+import { ApiError, badRequest, conflict, forbidden, notFound } from '../../http/errors';
 import type { AuthContext } from '../../middleware/auth';
 import type { RetrievalClient } from '../search/retrieval.client';
+import type { Logger } from '../../http/logger';
 import type {
+  CaseDecisionResult,
+  CaseDecisionRow,
   CaseListFilter,
   CaseStore,
+  CaseSubmitResult,
   CreateCaseInput,
   GuidedSessionStepRow,
   LogGuidedStepInput,
@@ -11,6 +15,9 @@ import type {
   OperationalCaseRow,
   PatchCaseInput,
   ResolveCaseInput,
+  ReviewDecision,
+  ReviewDecisionInput,
+  ReviewerRole,
   SupervisorDashboardSummary,
 } from './case.types';
 
@@ -21,12 +28,28 @@ export class CaseService {
   constructor(
     private readonly store: CaseStore,
     private readonly retrieval: RetrievalClient | null = null,
+    private readonly logger: Logger | null = null,
   ) {}
 
   create(ctx: AuthContext, input: CreateCaseInput) {
-    if (input.caseStatus === 'SUBMITTED' && ctx.role !== 'TECHNICIAN') throw forbidden();
-    if ((input.caseStatus && !['DRAFT', 'SUBMITTED'].includes(input.caseStatus)) || input.retrievalEligibility === 'eligible') {
-      throw conflict('INVALID_CASE_TRANSITION', 'Use evidence-based review to change case eligibility.');
+    // A case is born DRAFT or SUBMITTED for EVERY role. VERIFIED/REJECTED/REVOKED are reachable only via
+    // the review decisions, otherwise a reviewer could mint a "verified" case with no decision record.
+    if (input.caseStatus && !['DRAFT', 'SUBMITTED'].includes(input.caseStatus)) {
+      if (ctx.role === 'TECHNICIAN') {
+        throw forbidden('Technicians may only create cases with status DRAFT or SUBMITTED.');
+      }
+      throw badRequest(
+        'LIFECYCLE_STATUS_NOT_SETTABLE',
+        'A new case can only start as DRAFT or SUBMITTED. Use the review decision endpoints for other statuses.',
+      );
+    }
+    // Retrieval eligibility is derived from the lifecycle, never supplied by the client.
+    if (input.retrievalEligibility && input.retrievalEligibility !== 'demo_only_until_expert_review') {
+      throw badRequest(
+        'LIFECYCLE_FIELD_NOT_SETTABLE',
+        'retrievalEligibility is set by the review lifecycle and cannot be supplied when creating a case.',
+        [{ field: 'retrievalEligibility', issue: 'derived from case status' }],
+      );
     }
     return this.store.createCase(ctx.organizationId, ctx.userId, input);
   }
@@ -48,6 +71,14 @@ export class CaseService {
   }
 
   async remove(ctx: AuthContext, caseId: string): Promise<void> {
+    // A VERIFIED case must be revoked WITH a reason first; DELETE must not be a silent revoke.
+    const current = await this.get(ctx, caseId);
+    if (current.case_status === 'VERIFIED') {
+      throw conflict(
+        'REVOKE_REQUIRED',
+        'Verified cases must be revoked with a reason (POST /cases/:id/revoke) before they can be retired.',
+      );
+    }
     const deleted = await this.store.softDeleteCase(ctx.organizationId, ctx.userId, caseId);
     if (!deleted) throw notFound('Case not found.', 'CASE_NOT_FOUND');
   }
@@ -194,6 +225,66 @@ export class CaseService {
     const resolved = await this.store.resolveCase(ctx.organizationId, ctx.userId, caseId, input);
     if (!resolved) throw notFound('Case not found.', 'CASE_NOT_FOUND');
     return resolved;
+  }
+
+  // ---- S3-09 lifecycle / audit ------------------------------------------------------------
+
+  async submit(ctx: AuthContext, caseId: string): Promise<CaseSubmitResult> {
+    const res = await this.store.submitCase(ctx.organizationId, ctx.userId, ctx.role, caseId);
+    if (!res) throw notFound('Case not found.', 'CASE_NOT_FOUND');
+    return res;
+  }
+
+  /** Verify (approve). Tier 3 cases need two distinct reviewers; the first leaves the case UNDER_REVIEW. */
+  async verify(ctx: AuthContext, caseId: string, input: ReviewDecisionInput) {
+    const res = await this.decide(ctx, caseId, 'APPROVED', input);
+    let indexed = false;
+    if (res.final_verified && this.retrieval) {
+      try {
+        indexed = (await this.retrieval.embedCase({ organizationId: ctx.organizationId, caseId })).indexed;
+      } catch (err) {
+        // Verification is already committed; indexing can be retried by the ingest job.
+        this.logger?.warn('case verified but retrieval embedding skipped', {
+          case_id: caseId,
+          reason: err instanceof Error ? err.message : 'unknown error',
+        });
+      }
+    }
+    return { ...res, indexed_for_retrieval: indexed };
+  }
+
+  reject(ctx: AuthContext, caseId: string, input: ReviewDecisionInput) {
+    return this.decide(ctx, caseId, 'REJECTED', input);
+  }
+
+  revoke(ctx: AuthContext, caseId: string, input: ReviewDecisionInput) {
+    return this.decide(ctx, caseId, 'REVOKED', input);
+  }
+
+  async listDecisions(ctx: AuthContext, caseId: string): Promise<CaseDecisionRow[]> {
+    await this.get(ctx, caseId);
+    return this.store.listDecisions(ctx.organizationId, caseId);
+  }
+
+  private async decide(
+    ctx: AuthContext,
+    caseId: string,
+    decision: ReviewDecision,
+    input: ReviewDecisionInput,
+  ): Promise<CaseDecisionResult> {
+    if (!REVIEWER_ROLES.has(ctx.role)) {
+      throw forbidden('Only a supervisor, reliability engineer or admin can record a review decision.');
+    }
+    const res = await this.store.decideCase(
+      ctx.organizationId,
+      ctx.userId,
+      ctx.role as ReviewerRole,
+      caseId,
+      decision,
+      input,
+    );
+    if (!res) throw notFound('Case not found.', 'CASE_NOT_FOUND');
+    return res;
   }
 
   getSupervisorDashboard(ctx: AuthContext): Promise<SupervisorDashboardSummary> {

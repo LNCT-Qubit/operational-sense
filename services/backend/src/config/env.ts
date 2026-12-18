@@ -12,8 +12,8 @@ export interface AppConfig {
   autoProcess: boolean;
   staleClaimSeconds: number;
   maxTranscriptionAttempts: number;
-  retrieval: { baseUrl: string; timeoutMs: number; internalToken: string | null };
   transcriber: { baseUrl: string; timeoutMs: number; internalToken: string | null };
+  retrieval: { baseUrl: string; timeoutMs: number; internalToken: string | null };
   logLevel: 'debug' | 'info' | 'warn' | 'error';
   /** Public signup (POST /auth/signup). The organization is chosen HERE, never by the browser. */
   signup: { organizationName: string; bcryptRounds: number; corsAllowedOrigins: string[] };

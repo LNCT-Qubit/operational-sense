@@ -4,8 +4,8 @@
 
 \restrict 6sKhNMLh4lly271wAO23ZufuwuQIdlv0peeCIXLvfnNZg7jiexIwmum1Jn2URQx
 
--- Dumped from database version 16.16 (Debian 16.16-1.pgdg12+1)
--- Dumped by pg_dump version 16.16 (Debian 16.16-1.pgdg12+1)
+-- Dumped from database version 16.15 (Debian 16.15-1.pgdg12+2)
+-- Dumped by pg_dump version 16.15 (Debian 16.15-1.pgdg12+2)
 
 SET statement_timeout = 0;
 SET lock_timeout = 0;
@@ -292,98 +292,9 @@ END;
 $$;
 
 
---
--- Name: signup_org_id(text); Type: FUNCTION; Schema: public; Owner: -
---
-
-CREATE FUNCTION public.signup_org_id(p_name text) RETURNS uuid
-    LANGUAGE sql STABLE SECURITY DEFINER
-    SET search_path TO 'public', 'pg_temp'
-    AS $$ SELECT organization_id FROM organization WHERE name = p_name $$;
-
-
---
--- Name: sync_historical_case_status(); Type: FUNCTION; Schema: public; Owner: -
---
-
-CREATE FUNCTION public.sync_historical_case_status() RETURNS trigger
-    LANGUAGE plpgsql
-    SET search_path TO 'public', 'pg_temp'
-    AS $$
-BEGIN
-    IF NEW.deleted_at IS NOT NULL THEN
-        UPDATE public.historical_case
-           SET status = 'REVOKED'
-         WHERE organization_id = NEW.organization_id
-           AND case_id = NEW.case_id
-           AND status IS DISTINCT FROM 'REVOKED';
-    ELSIF NEW.case_status IS DISTINCT FROM OLD.case_status THEN
-        UPDATE public.historical_case
-           SET status = NEW.case_status,
-               promoted_at = CASE
-                   WHEN NEW.case_status = 'VERIFIED' THEN COALESCE(promoted_at, now())
-                   ELSE promoted_at
-               END
-         WHERE organization_id = NEW.organization_id
-           AND case_id = NEW.case_id;
-    END IF;
-
-    RETURN NULL;
-END;
-$$;
-
-
 SET default_tablespace = '';
 
 SET default_table_access_method = heap;
-
---
--- Name: app_user; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.app_user (
-    user_id uuid DEFAULT gen_random_uuid() NOT NULL,
-    organization_id uuid NOT NULL,
-    full_name text NOT NULL,
-    email text NOT NULL,
-    password_hash text NOT NULL,
-    role text NOT NULL,
-    is_active boolean DEFAULT true NOT NULL,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    updated_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT app_user_email_check CHECK ((((char_length(email) >= 3) AND (char_length(email) <= 254)) AND (email = lower(email)))),
-    CONSTRAINT app_user_full_name_check CHECK (((char_length(full_name) >= 1) AND (char_length(full_name) <= 100))),
-    CONSTRAINT app_user_role_check CHECK ((role = ANY (ARRAY['TECHNICIAN'::text, 'SUPERVISOR'::text, 'RELIABILITY_ENGINEER'::text, 'ADMIN'::text])))
-);
-
-ALTER TABLE ONLY public.app_user FORCE ROW LEVEL SECURITY;
-
-
---
--- Name: asset_criticality_assessment; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.asset_criticality_assessment (
-    assessment_id uuid DEFAULT gen_random_uuid() NOT NULL,
-    organization_id uuid NOT NULL,
-    asset_id bigint NOT NULL,
-    method_version text NOT NULL,
-    assessed_at timestamp with time zone DEFAULT now() NOT NULL,
-    assessed_by text,
-    total_score numeric(10,4),
-    category text,
-    status text DEFAULT 'DRAFT'::text NOT NULL,
-    rationale text,
-    deleted_at timestamp with time zone,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    updated_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT asset_criticality_assessment_method_version_check CHECK ((btrim(method_version) <> ''::text)),
-    CONSTRAINT asset_criticality_assessment_status_check CHECK ((status = ANY (ARRAY['DRAFT'::text, 'PENDING_REVIEW'::text, 'SUBMITTED'::text, 'APPROVED'::text, 'REJECTED'::text, 'REVOKED'::text]))),
-    CONSTRAINT asset_criticality_assessment_total_score_check CHECK (((total_score IS NULL) OR (total_score >= (0)::numeric)))
-);
-
-ALTER TABLE ONLY public.asset_criticality_assessment FORCE ROW LEVEL SECURITY;
-
 
 --
 -- Name: app_user; Type: TABLE; Schema: public; Owner: -
@@ -568,8 +479,6 @@ CREATE TABLE public.case_failure_mapping (
     mapping_status text,
     review_note text,
     is_primary boolean DEFAULT false NOT NULL
-    review_note text,
-    is_primary boolean DEFAULT false NOT NULL
 );
 
 ALTER TABLE ONLY public.case_failure_mapping FORCE ROW LEVEL SECURITY;
@@ -741,61 +650,6 @@ ALTER TABLE ONLY public.draft_attachment FORCE ROW LEVEL SECURITY;
 
 
 --
--- Name: criticality_factor_score; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.criticality_factor_score (
-    factor_score_id uuid DEFAULT gen_random_uuid() NOT NULL,
-    organization_id uuid NOT NULL,
-    assessment_id uuid NOT NULL,
-    factor_code text NOT NULL,
-    factor_name text,
-    score numeric(10,4) NOT NULL,
-    weight numeric(10,4) DEFAULT 1 NOT NULL,
-    rationale text,
-    deleted_at timestamp with time zone,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    updated_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT criticality_factor_score_factor_code_check CHECK ((btrim(factor_code) <> ''::text)),
-    CONSTRAINT criticality_factor_score_score_check CHECK ((score >= (0)::numeric)),
-    CONSTRAINT criticality_factor_score_weight_check CHECK ((weight >= (0)::numeric))
-);
-
-ALTER TABLE ONLY public.criticality_factor_score FORCE ROW LEVEL SECURITY;
-
-
---
--- Name: draft_attachment; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.draft_attachment (
-    attachment_id uuid DEFAULT gen_random_uuid() NOT NULL,
-    organization_id uuid NOT NULL,
-    draft_id uuid NOT NULL,
-    client_attachment_key text NOT NULL,
-    media_type text NOT NULL,
-    file_name text NOT NULL,
-    mime_type text NOT NULL,
-    size_bytes bigint NOT NULL,
-    sha256 text NOT NULL,
-    storage_uri text NOT NULL,
-    uploaded_by uuid NOT NULL,
-    deleted_at timestamp with time zone,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT chk_draft_attachment_size_limit CHECK ((size_bytes <= 10485760)),
-    CONSTRAINT draft_attachment_client_attachment_key_check CHECK ((btrim(client_attachment_key) <> ''::text)),
-    CONSTRAINT draft_attachment_file_name_check CHECK ((btrim(file_name) <> ''::text)),
-    CONSTRAINT draft_attachment_media_type_check CHECK ((media_type = ANY (ARRAY['photo'::text, 'video'::text, 'audio'::text, 'other'::text]))),
-    CONSTRAINT draft_attachment_mime_type_check CHECK ((btrim(mime_type) <> ''::text)),
-    CONSTRAINT draft_attachment_sha256_check CHECK ((sha256 ~ '^[0-9a-f]{64}$'::text)),
-    CONSTRAINT draft_attachment_size_bytes_check CHECK ((size_bytes > 0)),
-    CONSTRAINT draft_attachment_storage_uri_check CHECK ((btrim(storage_uri) <> ''::text))
-);
-
-ALTER TABLE ONLY public.draft_attachment FORCE ROW LEVEL SECURITY;
-
-
---
 -- Name: equipment_class; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -821,36 +675,6 @@ CREATE TABLE public.equipment_model (
     model_designation text NOT NULL,
     is_illustrative boolean DEFAULT true NOT NULL
 );
-
-
---
--- Name: extraction_draft; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.extraction_draft (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    organization_id uuid NOT NULL,
-    transcription_id uuid,
-    transcript text NOT NULL,
-    extraction jsonb NOT NULL,
-    missing_fields text[] DEFAULT ARRAY[]::text[] NOT NULL,
-    status text DEFAULT 'DRAFT'::text NOT NULL,
-    review jsonb DEFAULT '{}'::jsonb NOT NULL,
-    history jsonb DEFAULT '[]'::jsonb NOT NULL,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    updated_at timestamp with time zone DEFAULT now() NOT NULL,
-    legacy_transcription_ref text,
-    recording_id uuid,
-    CONSTRAINT chk_extraction_draft_transcription_has_recording CHECK (((transcription_id IS NULL) OR (recording_id IS NOT NULL))),
-    CONSTRAINT ck_extraction_draft_missing_fields CHECK ((missing_fields <@ ARRAY['equipment'::text, 'symptom'::text, 'operating_condition'::text, 'observation'::text])),
-    CONSTRAINT extraction_draft_extraction_check CHECK ((jsonb_typeof(extraction) = 'object'::text)),
-    CONSTRAINT extraction_draft_history_check CHECK ((jsonb_typeof(history) = 'array'::text)),
-    CONSTRAINT extraction_draft_review_check CHECK ((jsonb_typeof(review) = 'object'::text)),
-    CONSTRAINT extraction_draft_status_check CHECK ((status = ANY (ARRAY['DRAFT'::text, 'UNDER_REVIEW'::text, 'APPROVED'::text, 'REJECTED'::text]))),
-    CONSTRAINT extraction_draft_transcript_check CHECK ((length(btrim(transcript)) > 0))
-);
-
-ALTER TABLE ONLY public.extraction_draft FORCE ROW LEVEL SECURITY;
 
 
 --
@@ -994,14 +818,6 @@ CREATE TABLE public.historical_case (
     status text NOT NULL,
     embedding public.vector(384),
     promoted_at timestamp with time zone,
-    embedding_model text,
-    embedding_dimension integer,
-    embedding_text_sha256 text,
-    embedding_text_version text,
-    embedded_at timestamp with time zone,
-    CONSTRAINT chk_embedding_has_provenance CHECK (((embedding IS NULL) OR ((embedding_model IS NOT NULL) AND (embedding_dimension = public.vector_dims(embedding)) AND (embedding_text_sha256 IS NOT NULL)))),
-    CONSTRAINT chk_embedding_not_mock CHECK (((embedding_model IS NULL) OR (embedding_model !~* '(mock|fake|hashing|test-only)'::text))),
-    CONSTRAINT chk_historical_case_status CHECK ((status = ANY (ARRAY['DRAFT'::text, 'SUBMITTED'::text, 'UNDER_REVIEW'::text, 'VERIFIED'::text, 'REJECTED'::text, 'REVOKED'::text])))
     embedding_model text,
     embedding_dimension integer,
     embedding_text_sha256 text,
@@ -1247,41 +1063,6 @@ ALTER TABLE ONLY public.recording FORCE ROW LEVEL SECURITY;
 
 
 --
--- Name: recording; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.recording (
-    recording_id uuid DEFAULT gen_random_uuid() NOT NULL,
-    organization_id uuid NOT NULL,
-    client_recording_id uuid NOT NULL,
-    uploaded_by text NOT NULL,
-    mime_type text NOT NULL,
-    size_bytes bigint NOT NULL,
-    sha256 text NOT NULL,
-    storage_uri text NOT NULL,
-    duration_ms integer,
-    recorded_at timestamp with time zone,
-    processing_status text DEFAULT 'RECEIVED'::text NOT NULL,
-    failure_code text,
-    failure_message text,
-    processing_started_at timestamp with time zone,
-    transcription_attempts integer DEFAULT 0 NOT NULL,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    updated_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT chk_recording_failure_code CHECK (((processing_status = ANY (ARRAY['TRANSCRIPTION_FAILED'::text, 'EXTRACTION_FAILED'::text])) = (failure_code IS NOT NULL))),
-    CONSTRAINT chk_recording_in_progress_has_start CHECK (((processing_status <> ALL (ARRAY['TRANSCRIBING'::text, 'EXTRACTING'::text])) OR (processing_started_at IS NOT NULL))),
-    CONSTRAINT chk_recording_size_limit CHECK ((size_bytes <= 10485760)),
-    CONSTRAINT recording_duration_ms_check CHECK (((duration_ms IS NULL) OR (duration_ms >= 0))),
-    CONSTRAINT recording_processing_status_check CHECK ((processing_status = ANY (ARRAY['RECEIVED'::text, 'TRANSCRIBING'::text, 'TRANSCRIBED'::text, 'TRANSCRIPTION_FAILED'::text, 'EXTRACTING'::text, 'EXTRACTED'::text, 'EXTRACTION_FAILED'::text]))),
-    CONSTRAINT recording_sha256_check CHECK ((sha256 ~ '^[0-9a-f]{64}$'::text)),
-    CONSTRAINT recording_size_bytes_check CHECK ((size_bytes > 0)),
-    CONSTRAINT recording_transcription_attempts_check CHECK ((transcription_attempts >= 0))
-);
-
-ALTER TABLE ONLY public.recording FORCE ROW LEVEL SECURITY;
-
-
---
 -- Name: safety_procedure; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -1320,16 +1101,6 @@ CREATE TABLE public.schema_migrations (
 
 
 --
--- Name: schema_migrations; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.schema_migrations (
-    filename text NOT NULL,
-    applied_at timestamp with time zone DEFAULT now() NOT NULL
-);
-
-
---
 -- Name: source_reference; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -1343,8 +1114,6 @@ CREATE TABLE public.source_reference (
     reliability_class text,
     supports text,
     verification_status text DEFAULT 'not_verified'::text NOT NULL,
-    publication_version text,
-    accessed_at timestamp with time zone,
     publication_version text,
     accessed_at timestamp with time zone,
     CONSTRAINT source_reference_reliability_class_check CHECK ((reliability_class = ANY (ARRAY['A'::text, 'B'::text, 'C'::text, 'D'::text]))),
@@ -1361,8 +1130,6 @@ CREATE TABLE public.spare_part_reference (
     part_name text NOT NULL,
     function text,
     compatibility_note text,
-    source_id text,
-    associated_equipment text
     source_id text,
     associated_equipment text
 );
@@ -1502,77 +1269,6 @@ ALTER TABLE ONLY public.transcription FORCE ROW LEVEL SECURITY;
 
 
 --
--- Name: technician_draft; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.technician_draft (
-    draft_id uuid DEFAULT gen_random_uuid() NOT NULL,
-    organization_id uuid NOT NULL,
-    client_draft_id uuid NOT NULL,
-    created_by uuid NOT NULL,
-    recording_id uuid,
-    extraction_draft_id uuid,
-    case_id uuid,
-    capture_mode text NOT NULL,
-    equipment text DEFAULT ''::text NOT NULL,
-    subsystem text DEFAULT ''::text NOT NULL,
-    symptom text DEFAULT ''::text NOT NULL,
-    observation text DEFAULT ''::text NOT NULL,
-    probable_cause text DEFAULT ''::text NOT NULL,
-    action_taken text DEFAULT ''::text NOT NULL,
-    parts_used text DEFAULT ''::text NOT NULL,
-    safety_notes text DEFAULT ''::text NOT NULL,
-    duration_ms integer,
-    recorded_at timestamp with time zone,
-    client_created_at timestamp with time zone,
-    client_updated_at timestamp with time zone,
-    status text DEFAULT 'PENDING_REVIEW'::text NOT NULL,
-    reviewed_by uuid,
-    reviewed_at timestamp with time zone,
-    review_comment text,
-    deleted_at timestamp with time zone,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    updated_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT technician_draft_capture_mode_check CHECK ((capture_mode = ANY (ARRAY['voice'::text, 'text'::text]))),
-    CONSTRAINT technician_draft_duration_ms_check CHECK (((duration_ms IS NULL) OR (duration_ms >= 0))),
-    CONSTRAINT technician_draft_status_check CHECK ((status = ANY (ARRAY['DRAFT'::text, 'PENDING_REVIEW'::text, 'APPROVED'::text, 'REJECTED'::text])))
-);
-
-ALTER TABLE ONLY public.technician_draft FORCE ROW LEVEL SECURITY;
-
-
---
--- Name: transcription; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.transcription (
-    transcription_id uuid NOT NULL,
-    organization_id uuid NOT NULL,
-    recording_id uuid NOT NULL,
-    attempt_number integer NOT NULL,
-    status text NOT NULL,
-    transcript text,
-    detected_language text,
-    language_probability numeric(5,4),
-    segments jsonb DEFAULT '[]'::jsonb NOT NULL,
-    processing_duration_seconds numeric(10,3),
-    error_code text,
-    error_message text,
-    model_name text NOT NULL,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT chk_transcription_completed_has_text CHECK (((status = 'COMPLETED'::text) = ((transcript IS NOT NULL) AND (length(btrim(transcript)) > 0)))),
-    CONSTRAINT chk_transcription_failed_has_code CHECK (((status = 'FAILED'::text) = (error_code IS NOT NULL))),
-    CONSTRAINT transcription_attempt_number_check CHECK ((attempt_number >= 1)),
-    CONSTRAINT transcription_language_probability_check CHECK (((language_probability IS NULL) OR ((language_probability >= (0)::numeric) AND (language_probability <= (1)::numeric)))),
-    CONSTRAINT transcription_processing_duration_seconds_check CHECK (((processing_duration_seconds IS NULL) OR (processing_duration_seconds >= (0)::numeric))),
-    CONSTRAINT transcription_segments_check CHECK ((jsonb_typeof(segments) = 'array'::text)),
-    CONSTRAINT transcription_status_check CHECK ((status = ANY (ARRAY['COMPLETED'::text, 'EMPTY'::text, 'FAILED'::text])))
-);
-
-ALTER TABLE ONLY public.transcription FORCE ROW LEVEL SECURITY;
-
-
---
 -- Name: troubleshooting_step; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -1630,22 +1326,6 @@ ALTER TABLE ONLY public.asset_criticality_assessment
 
 
 --
--- Name: app_user app_user_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.app_user
-    ADD CONSTRAINT app_user_pkey PRIMARY KEY (user_id);
-
-
---
--- Name: asset_criticality_assessment asset_criticality_assessment_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.asset_criticality_assessment
-    ADD CONSTRAINT asset_criticality_assessment_pkey PRIMARY KEY (assessment_id);
-
-
---
 -- Name: asset_node asset_node_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -1659,22 +1339,6 @@ ALTER TABLE ONLY public.asset_node
 
 ALTER TABLE ONLY public.audit_log
     ADD CONSTRAINT audit_log_pkey PRIMARY KEY (audit_id);
-
-
---
--- Name: case_decision_evidence case_decision_evidence_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.case_decision_evidence
-    ADD CONSTRAINT case_decision_evidence_pkey PRIMARY KEY (evidence_link_id);
-
-
---
--- Name: case_decision_history case_decision_history_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.case_decision_history
-    ADD CONSTRAINT case_decision_history_pkey PRIMARY KEY (decision_id);
 
 
 --
@@ -1758,22 +1422,6 @@ ALTER TABLE ONLY public.draft_attachment
 
 
 --
--- Name: criticality_factor_score criticality_factor_score_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.criticality_factor_score
-    ADD CONSTRAINT criticality_factor_score_pkey PRIMARY KEY (factor_score_id);
-
-
---
--- Name: draft_attachment draft_attachment_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.draft_attachment
-    ADD CONSTRAINT draft_attachment_pkey PRIMARY KEY (attachment_id);
-
-
---
 -- Name: equipment_class equipment_class_class_name_key; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -1803,14 +1451,6 @@ ALTER TABLE ONLY public.equipment_model
 
 ALTER TABLE ONLY public.equipment_model
     ADD CONSTRAINT equipment_model_pkey PRIMARY KEY (equipment_model_id);
-
-
---
--- Name: extraction_draft extraction_draft_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.extraction_draft
-    ADD CONSTRAINT extraction_draft_pkey PRIMARY KEY (id);
 
 
 --
@@ -1918,27 +1558,11 @@ ALTER TABLE ONLY public.recording
 
 
 --
--- Name: recording recording_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.recording
-    ADD CONSTRAINT recording_pkey PRIMARY KEY (recording_id);
-
-
---
 -- Name: safety_procedure safety_procedure_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.safety_procedure
     ADD CONSTRAINT safety_procedure_pkey PRIMARY KEY (safety_procedure_id);
-
-
---
--- Name: schema_migrations schema_migrations_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.schema_migrations
-    ADD CONSTRAINT schema_migrations_pkey PRIMARY KEY (filename);
 
 
 --
@@ -2006,22 +1630,6 @@ ALTER TABLE ONLY public.transcription
 
 
 --
--- Name: technician_draft technician_draft_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.technician_draft
-    ADD CONSTRAINT technician_draft_pkey PRIMARY KEY (draft_id);
-
-
---
--- Name: transcription transcription_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.transcription
-    ADD CONSTRAINT transcription_pkey PRIMARY KEY (transcription_id);
-
-
---
 -- Name: troubleshooting_step troubleshooting_step_case_id_step_number_key; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -2035,30 +1643,6 @@ ALTER TABLE ONLY public.troubleshooting_step
 
 ALTER TABLE ONLY public.troubleshooting_step
     ADD CONSTRAINT troubleshooting_step_pkey PRIMARY KEY (step_id);
-
-
---
--- Name: asset_criticality_assessment uq_asset_criticality_org_id; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.asset_criticality_assessment
-    ADD CONSTRAINT uq_asset_criticality_org_id UNIQUE (organization_id, assessment_id);
-
-
---
--- Name: asset_node uq_asset_node_org_id; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.asset_node
-    ADD CONSTRAINT uq_asset_node_org_id UNIQUE (organization_id, asset_id);
-
-
---
--- Name: case_decision_history uq_case_decision_history_org_id; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.case_decision_history
-    ADD CONSTRAINT uq_case_decision_history_org_id UNIQUE (organization_id, decision_id);
 
 
 --
@@ -2158,75 +1742,11 @@ ALTER TABLE ONLY public.operational_case
 
 
 --
--- Name: media_evidence uq_media_evidence_org_id; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.media_evidence
-    ADD CONSTRAINT uq_media_evidence_org_id UNIQUE (organization_id, media_id);
-
-
---
--- Name: operational_case uq_operational_case_org_id; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.operational_case
-    ADD CONSTRAINT uq_operational_case_org_id UNIQUE (organization_id, case_id);
-
-
---
 -- Name: operational_case uq_org_capture; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.operational_case
     ADD CONSTRAINT uq_org_capture UNIQUE (organization_id, client_capture_id);
-
-
---
--- Name: recording uq_recording_org_client; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.recording
-    ADD CONSTRAINT uq_recording_org_client UNIQUE (organization_id, client_recording_id);
-
-
---
--- Name: recording uq_recording_org_id; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.recording
-    ADD CONSTRAINT uq_recording_org_id UNIQUE (organization_id, recording_id);
-
-
---
--- Name: technician_draft uq_technician_draft_org_client; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.technician_draft
-    ADD CONSTRAINT uq_technician_draft_org_client UNIQUE (organization_id, client_draft_id);
-
-
---
--- Name: technician_draft uq_technician_draft_org_id; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.technician_draft
-    ADD CONSTRAINT uq_technician_draft_org_id UNIQUE (organization_id, draft_id);
-
-
---
--- Name: transcription uq_transcription_attempt; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.transcription
-    ADD CONSTRAINT uq_transcription_attempt UNIQUE (recording_id, attempt_number);
-
-
---
--- Name: transcription uq_transcription_org_rec_id; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.transcription
-    ADD CONSTRAINT uq_transcription_org_rec_id UNIQUE (organization_id, recording_id, transcription_id);
 
 
 --
@@ -2492,27 +2012,6 @@ CREATE INDEX idx_step_case ON public.troubleshooting_step USING btree (case_id);
 --
 
 CREATE INDEX idx_verification_case ON public.case_verification USING btree (case_id);
-
-
---
--- Name: ix_app_user_org; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX ix_app_user_org ON public.app_user USING btree (organization_id);
-
-
---
--- Name: ix_asset_criticality_org_asset; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX ix_asset_criticality_org_asset ON public.asset_criticality_assessment USING btree (organization_id, asset_id, assessed_at DESC) WHERE (deleted_at IS NULL);
-
-
---
--- Name: ix_asset_criticality_org_status; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX ix_asset_criticality_org_status ON public.asset_criticality_assessment USING btree (organization_id, status) WHERE (deleted_at IS NULL);
 
 
 --
@@ -2847,22 +2346,6 @@ ALTER TABLE ONLY public.asset_criticality_assessment
 
 
 --
--- Name: app_user app_user_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.app_user
-    ADD CONSTRAINT app_user_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organization(organization_id) ON DELETE RESTRICT;
-
-
---
--- Name: asset_criticality_assessment asset_criticality_assessment_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.asset_criticality_assessment
-    ADD CONSTRAINT asset_criticality_assessment_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organization(organization_id) ON DELETE RESTRICT;
-
-
---
 -- Name: asset_node asset_node_equipment_class_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -3023,35 +2506,11 @@ ALTER TABLE ONLY public.draft_attachment
 
 
 --
--- Name: criticality_factor_score criticality_factor_score_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.criticality_factor_score
-    ADD CONSTRAINT criticality_factor_score_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organization(organization_id) ON DELETE RESTRICT;
-
-
---
--- Name: draft_attachment draft_attachment_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.draft_attachment
-    ADD CONSTRAINT draft_attachment_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organization(organization_id) ON DELETE RESTRICT;
-
-
---
 -- Name: equipment_model equipment_model_equipment_class_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.equipment_model
     ADD CONSTRAINT equipment_model_equipment_class_id_fkey FOREIGN KEY (equipment_class_id) REFERENCES public.equipment_class(equipment_class_id) ON DELETE RESTRICT;
-
-
---
--- Name: extraction_draft extraction_draft_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.extraction_draft
-    ADD CONSTRAINT extraction_draft_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organization(organization_id) ON DELETE RESTRICT;
 
 
 --
@@ -3084,14 +2543,6 @@ ALTER TABLE ONLY public.failure_mode_taxonomy
 
 ALTER TABLE ONLY public.failure_mode_vocabulary
     ADD CONSTRAINT failure_mode_vocabulary_equipment_class_id_fkey FOREIGN KEY (equipment_class_id) REFERENCES public.equipment_class(equipment_class_id) ON DELETE RESTRICT;
-
-
---
--- Name: asset_criticality_assessment fk_asset_criticality_asset; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.asset_criticality_assessment
-    ADD CONSTRAINT fk_asset_criticality_asset FOREIGN KEY (organization_id, asset_id) REFERENCES public.asset_node(organization_id, asset_id) ON DELETE RESTRICT;
 
 
 --
@@ -3431,14 +2882,6 @@ ALTER TABLE ONLY public.recording
 
 
 --
--- Name: recording recording_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.recording
-    ADD CONSTRAINT recording_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organization(organization_id) ON DELETE RESTRICT;
-
-
---
 -- Name: safety_procedure safety_procedure_equipment_class_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -3493,18 +2936,6 @@ ALTER TABLE ONLY public.technician_draft
 ALTER TABLE ONLY public.troubleshooting_step
     ADD CONSTRAINT troubleshooting_step_case_id_fkey FOREIGN KEY (case_id) REFERENCES public.operational_case(case_id) ON DELETE RESTRICT;
 
-
---
--- Name: app_user; Type: ROW SECURITY; Schema: public; Owner: -
---
-
-ALTER TABLE public.app_user ENABLE ROW LEVEL SECURITY;
-
---
--- Name: asset_criticality_assessment; Type: ROW SECURITY; Schema: public; Owner: -
---
-
-ALTER TABLE public.asset_criticality_assessment ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: app_user; Type: ROW SECURITY; Schema: public; Owner: -
@@ -3687,20 +3118,6 @@ CREATE POLICY tenant_insert ON public.case_decision_history FOR INSERT WITH CHEC
 
 
 --
--- Name: case_decision_evidence tenant_insert; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY tenant_insert ON public.case_decision_evidence FOR INSERT WITH CHECK ((organization_id = (NULLIF(current_setting('app.current_org_id'::text, true), ''::text))::uuid));
-
-
---
--- Name: case_decision_history tenant_insert; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY tenant_insert ON public.case_decision_history FOR INSERT WITH CHECK ((organization_id = (NULLIF(current_setting('app.current_org_id'::text, true), ''::text))::uuid));
-
-
---
 -- Name: case_failure_mapping tenant_insert; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -3823,47 +3240,12 @@ CREATE POLICY tenant_insert ON public.transcription FOR INSERT WITH CHECK ((orga
 
 
 --
--- Name: recording tenant_insert; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY tenant_insert ON public.recording FOR INSERT WITH CHECK ((organization_id = (NULLIF(current_setting('app.current_org_id'::text, true), ''::text))::uuid));
-
-
---
--- Name: technician_draft tenant_insert; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY tenant_insert ON public.technician_draft FOR INSERT WITH CHECK ((organization_id = (NULLIF(current_setting('app.current_org_id'::text, true), ''::text))::uuid));
-
-
---
--- Name: transcription tenant_insert; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY tenant_insert ON public.transcription FOR INSERT WITH CHECK ((organization_id = (NULLIF(current_setting('app.current_org_id'::text, true), ''::text))::uuid));
-
-
---
 -- Name: troubleshooting_step tenant_insert; Type: POLICY; Schema: public; Owner: -
 --
 
 CREATE POLICY tenant_insert ON public.troubleshooting_step FOR INSERT WITH CHECK ((EXISTS ( SELECT 1
    FROM public.operational_case c
   WHERE (c.case_id = troubleshooting_step.case_id))));
-
-
---
--- Name: app_user tenant_select; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY tenant_select ON public.app_user FOR SELECT USING ((organization_id = (NULLIF(current_setting('app.current_org_id'::text, true), ''::text))::uuid));
-
-
---
--- Name: asset_criticality_assessment tenant_select; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY tenant_select ON public.asset_criticality_assessment FOR SELECT USING ((organization_id = (NULLIF(current_setting('app.current_org_id'::text, true), ''::text))::uuid));
 
 
 --
@@ -3892,20 +3274,6 @@ CREATE POLICY tenant_select ON public.asset_node FOR SELECT USING ((organization
 --
 
 CREATE POLICY tenant_select ON public.audit_log FOR SELECT USING ((organization_id = (NULLIF(current_setting('app.current_org_id'::text, true), ''::text))::uuid));
-
-
---
--- Name: case_decision_evidence tenant_select; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY tenant_select ON public.case_decision_evidence FOR SELECT USING ((organization_id = (NULLIF(current_setting('app.current_org_id'::text, true), ''::text))::uuid));
-
-
---
--- Name: case_decision_history tenant_select; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY tenant_select ON public.case_decision_history FOR SELECT USING ((organization_id = (NULLIF(current_setting('app.current_org_id'::text, true), ''::text))::uuid));
 
 
 --
@@ -4075,13 +3443,6 @@ CREATE POLICY tenant_update ON public.asset_criticality_assessment FOR UPDATE US
 
 
 --
--- Name: asset_criticality_assessment tenant_update; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY tenant_update ON public.asset_criticality_assessment FOR UPDATE USING ((organization_id = (NULLIF(current_setting('app.current_org_id'::text, true), ''::text))::uuid)) WITH CHECK ((organization_id = (NULLIF(current_setting('app.current_org_id'::text, true), ''::text))::uuid));
-
-
---
 -- Name: asset_node tenant_update; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -4214,20 +3575,6 @@ CREATE POLICY tenant_update ON public.technician_draft FOR UPDATE USING ((organi
 
 
 --
--- Name: recording tenant_update; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY tenant_update ON public.recording FOR UPDATE USING ((organization_id = (NULLIF(current_setting('app.current_org_id'::text, true), ''::text))::uuid)) WITH CHECK ((organization_id = (NULLIF(current_setting('app.current_org_id'::text, true), ''::text))::uuid));
-
-
---
--- Name: technician_draft tenant_update; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY tenant_update ON public.technician_draft FOR UPDATE USING ((organization_id = (NULLIF(current_setting('app.current_org_id'::text, true), ''::text))::uuid)) WITH CHECK ((organization_id = (NULLIF(current_setting('app.current_org_id'::text, true), ''::text))::uuid));
-
-
---
 -- Name: troubleshooting_step tenant_update; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -4237,12 +3584,6 @@ CREATE POLICY tenant_update ON public.troubleshooting_step FOR UPDATE USING ((EX
    FROM public.operational_case c
   WHERE (c.case_id = troubleshooting_step.case_id))));
 
-
---
--- Name: transcription; Type: ROW SECURITY; Schema: public; Owner: -
---
-
-ALTER TABLE public.transcription ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: transcription; Type: ROW SECURITY; Schema: public; Owner: -

@@ -6,6 +6,7 @@ import {
   validateLogGuidedStep,
   validatePatchCase,
   validateResolveCase,
+  validateReviewDecision,
 } from './case.validation';
 import type { CaseService } from './case.service';
 
@@ -75,6 +76,39 @@ export function createCaseHandlers(service: CaseService) {
     res.status(200).json({ case: resolved });
   });
 
+  const submit: Handler = asyncHandler(async (req, res) => {
+    const caseId = requireUuidParam(req.params.id, 'case id');
+    const result = await service.submit(req.auth!, caseId);
+    res.status(200).json(result);
+  });
+
+  const verify: Handler = asyncHandler(async (req, res) => {
+    const caseId = requireUuidParam(req.params.id, 'case id');
+    const input = validateReviewDecision(req.body, 'APPROVED');
+    const result = await service.verify(req.auth!, caseId, input);
+    res.status(200).json(result);
+  });
+
+  const reject: Handler = asyncHandler(async (req, res) => {
+    const caseId = requireUuidParam(req.params.id, 'case id');
+    const input = validateReviewDecision(req.body, 'REJECTED');
+    const result = await service.reject(req.auth!, caseId, input);
+    res.status(200).json(result);
+  });
+
+  const revoke: Handler = asyncHandler(async (req, res) => {
+    const caseId = requireUuidParam(req.params.id, 'case id');
+    const input = validateReviewDecision(req.body, 'REVOKED');
+    const result = await service.revoke(req.auth!, caseId, input);
+    res.status(200).json(result);
+  });
+
+  const listDecisions: Handler = asyncHandler(async (req, res) => {
+    const caseId = requireUuidParam(req.params.id, 'case id');
+    const items = await service.listDecisions(req.auth!, caseId);
+    res.status(200).json({ items, count: items.length });
+  });
+
   const supervisorDashboard: Handler = asyncHandler(async (req, res) => {
     const summary = await service.getSupervisorDashboard(req.auth!);
     res.status(200).json(summary);
@@ -90,6 +124,11 @@ export function createCaseHandlers(service: CaseService) {
     listGuidedSteps,
     logGuidedStep,
     resolveCase,
+    submit,
+    verify,
+    reject,
+    revoke,
+    listDecisions,
     supervisorDashboard,
   };
 }

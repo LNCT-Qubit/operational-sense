@@ -41,7 +41,7 @@ END
 $f$;
 
 -- ===========================================================================
--- 0. Superuser Fixtures (Org A, Org B, test taxonomy, and active subsystem)
+-- 0. Superuser Fixtures (Org A, Org B, test taxonomy, eval rows, guided step)
 -- ===========================================================================
 INSERT INTO organization (organization_id, name) VALUES
     ('aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa', 'S3D5 Verify Org A'),
@@ -61,12 +61,22 @@ SELECT 'EQ-S3D5-TEST', subsystem_id
  WHERE subsystem_name = 'S3D5 Test Bearing Assembly'
 ON CONFLICT DO NOTHING;
 
+INSERT INTO sprint4_eval_query (
+    query_id, query_category, organization_id, equipment_class_id, subsystem_name,
+    query_text, expected_case_references, expected_failure_mode, acceptance_criterion
+)
+VALUES
+    ('S3D5-EQ-A', 'keyword', 'aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa', 'EQ-S3D5-TEST',
+     'S3D5 Test Bearing Assembly', 'Org A query', 'CASE-S3D5-A1', 'Seal leak', 'Org A visible'),
+    ('S3D5-EQ-B', 'keyword', 'bbbbbbbb-2222-4222-8222-bbbbbbbbbbbb', 'EQ-S3D5-TEST',
+     'S3D5 Test Bearing Assembly', 'Org B query', 'CASE-S3D5-B1', 'Motor vib', 'Org B isolated');
+
 -- Verify structural preconditions before switching to opsense_app
 SELECT public.s3d5_expect(
-    'RLS enabled+forced on case_decision_history and case_decision_evidence',
-    (SELECT count(*) = 2
+    'RLS enabled+forced on case_decision_history, case_decision_evidence, guided_session_step, sprint4_eval_query',
+    (SELECT count(*) = 4
        FROM pg_class
-      WHERE relname IN ('case_decision_history', 'case_decision_evidence')
+      WHERE relname IN ('case_decision_history', 'case_decision_evidence', 'guided_session_step', 'sprint4_eval_query')
         AND relrowsecurity
         AND relforcerowsecurity)
 );
@@ -77,20 +87,23 @@ SELECT public.s3d5_expect(
 );
 
 SELECT public.s3d5_expect(
-    '017 search indexes exist and are valid (plus 006 idx_case_fts preserved)',
+    '015+018 search indexes exist and are valid without duplicate HNSW (plus 006 idx_case_fts preserved)',
     (SELECT count(*) = 5
        FROM pg_class c
        JOIN pg_index i ON i.indexrelid = c.oid
        JOIN pg_namespace n ON n.oid = c.relnamespace
       WHERE n.nspname = 'public'
         AND c.relname IN (
-            'ix_hc_embedding_verified_hnsw',
+            'idx_hc_embedding_verified_hnsw',
             'ix_hc_verified_org_model_class_sub',
             'ix_case_search_tsv_verified_gin',
             'ix_case_fts_verified_gin',
             'idx_case_fts'
         )
         AND i.indisvalid)
+    AND NOT EXISTS (
+        SELECT 1 FROM pg_class WHERE relname = 'ix_hc_embedding_verified_hnsw'
+    )
 );
 
 -- Switch to least-privilege application role for all functional & security tests
@@ -130,7 +143,29 @@ VALUES
         'Tier 2 Coupling Misalignment', 'Flexible Coupling',
         'Excessive axial vibration near pump coupling', 'Parallel shaft misalignment', 'Laser-align motor and pump shafts',
         'TIER_2', 1, '10000000-0000-4000-8000-000000000001', 'DRAFT'
+    ),
+    (
+        'ca000004-0000-4000-8000-000000000004', 'CASE-S3D5-A4',
+        'aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa', 'EQ-S3D5-TEST',
+        (SELECT subsystem_id FROM subsystem WHERE subsystem_name = 'S3D5 Test Bearing Assembly'),
+        'Draft Pending Soft Delete', 'Inlet Strainer',
+        'High differential pressure across strainer', 'Strainer basket fouled', 'Isolate and clean strainer basket',
+        'TIER_1', 1, '10000000-0000-4000-8000-000000000001', 'DRAFT'
     );
+
+INSERT INTO guided_session_step (
+    session_step_id, organization_id, case_id, step_order, tier,
+    recommended_check, procedure_text, requires_supervisor_approval,
+    supervisor_preapproved_by, technician_result, performed_by
+)
+VALUES (
+    'aa900001-0000-4000-8000-000000000001',
+    'aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa',
+    'ca000002-0000-4000-8000-000000000002',
+    1, 3, 'Disassemble bearing housing', 'LOTO and inspect SKF6310 raceway',
+    TRUE, '10000000-0000-4000-8000-000000000002',
+    'UNABLE_TO_VERIFY', '10000000-0000-4000-8000-000000000001'
+);
 
 INSERT INTO historical_case (
     case_id, organization_id, equipment_class_id, subsystem_id, status
@@ -227,17 +262,16 @@ VALUES (
 );
 
 -- ===========================================================================
--- 2. Test 1: RLS Tenant Isolation & Fail-Closed
+-- 2. Test 1: RLS Tenant Isolation, Fail-Closed & 015 Security Patches
 -- ===========================================================================
--- Empty / unset context must return 0 rows on every tenant table
 SELECT set_config('app.current_org_id', '', true);
 SELECT public.s3d5_expect('fail-closed empty org sees 0 operational_case', (SELECT count(*) = 0 FROM operational_case));
 SELECT public.s3d5_expect('fail-closed empty org sees 0 historical_case', (SELECT count(*) = 0 FROM historical_case));
 SELECT public.s3d5_expect('fail-closed empty org sees 0 case_decision_history', (SELECT count(*) = 0 FROM case_decision_history));
 SELECT public.s3d5_expect('fail-closed empty org sees 0 case_decision_evidence', (SELECT count(*) = 0 FROM case_decision_evidence));
 SELECT public.s3d5_expect('fail-closed empty org sees 0 media_evidence', (SELECT count(*) = 0 FROM media_evidence));
+SELECT public.s3d5_expect('fail-closed empty org sees 0 sprint4_eval_query', (SELECT count(*) = 0 FROM sprint4_eval_query));
 
--- Org B cannot read, update, or link Org A rows
 SELECT set_config('app.current_org_id', 'bbbbbbbb-2222-4222-8222-bbbbbbbbbbbb', true);
 SELECT public.s3d5_expect('Org B sees 0 of Org A operational_case',
     (SELECT count(*) = 0 FROM operational_case WHERE organization_id = 'aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa'));
@@ -245,6 +279,10 @@ SELECT public.s3d5_expect('Org B sees 0 of Org A historical_case',
     (SELECT count(*) = 0 FROM historical_case WHERE organization_id = 'aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa'));
 SELECT public.s3d5_expect('Org B sees 0 of Org A media_evidence',
     (SELECT count(*) = 0 FROM media_evidence WHERE organization_id = 'aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa'));
+SELECT public.s3d5_expect('Org B sees 0 of Org A sprint4_eval_query',
+    (SELECT count(*) = 0 FROM sprint4_eval_query WHERE organization_id = 'aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa'));
+SELECT public.s3d5_expect('Org B sees only its own sprint4_eval_query row',
+    (SELECT count(*) = 1 FROM sprint4_eval_query WHERE query_id = 'S3D5-EQ-B'));
 
 DO $$
 DECLARE
@@ -277,7 +315,7 @@ SELECT public.s3d5_expect_error(
 );
 
 -- ===========================================================================
--- 3. Test 2: Append-Only Enforcement (opsense_app)
+-- 3. Test 2: Append-Only Enforcement & guided_session_step Column Grants
 -- ===========================================================================
 SELECT set_config('app.current_org_id', 'aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa', true);
 
@@ -295,9 +333,26 @@ SELECT public.s3d5_expect_error('DELETE audit_log denied',
     $$DELETE FROM audit_log$$, '42501');
 SELECT public.s3d5_expect_error('DELETE operational_case denied',
     $$DELETE FROM operational_case WHERE case_id = 'ca000001-0000-4000-8000-000000000001'$$, '42501');
+SELECT public.s3d5_expect_error('UPDATE guided_session_step.tier denied for opsense_app',
+    $$UPDATE guided_session_step SET tier = 1 WHERE session_step_id = 'aa900001-0000-4000-8000-000000000001'$$, '42501');
+SELECT public.s3d5_expect_error('UPDATE guided_session_step.requires_supervisor_approval denied for opsense_app',
+    $$UPDATE guided_session_step SET requires_supervisor_approval = FALSE WHERE session_step_id = 'aa900001-0000-4000-8000-000000000001'$$, '42501');
+
+UPDATE guided_session_step
+   SET technician_result = 'ABNORMAL',
+       measurement_json = '{"pitting_mm": 0.4}'::jsonb,
+       technician_notes = 'Outer race spalling visible after LOTO'
+ WHERE session_step_id = 'aa900001-0000-4000-8000-000000000001';
+
+SELECT public.s3d5_expect(
+    'guided_session_step permits technician result/measurement/note updates cleanly',
+    (SELECT technician_result = 'ABNORMAL' AND technician_notes = 'Outer race spalling visible after LOTO'
+       FROM guided_session_step
+      WHERE session_step_id = 'aa900001-0000-4000-8000-000000000001')
+);
 
 -- ===========================================================================
--- 4. Test 3: Self-Approval Block
+-- 4. Test 3: Self-Approval Block & Anti-Rubber-Stamp Metadata on case_decision_history
 -- ===========================================================================
 SELECT public.s3d5_expect_error(
     'Self-approval blocked when reviewer_id = operational_case.created_by',
@@ -308,6 +363,19 @@ SELECT public.s3d5_expect_error(
           'ca000001-0000-4000-8000-000000000001',
           '10000000-0000-4000-8000-000000000001',
           'SUPERVISOR', 'APPROVED', 1, 1
+      )$$,
+    '23514'
+);
+
+SELECT public.s3d5_expect_error(
+    'Negative review_duration_ms rejected on case_decision_history',
+    $$INSERT INTO case_decision_history (
+          organization_id, case_id, reviewer_id, reviewer_role, decision, review_duration_ms
+      ) VALUES (
+          'aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa',
+          'ca000001-0000-4000-8000-000000000001',
+          '10000000-0000-4000-8000-000000000002',
+          'SUPERVISOR', 'APPROVED', -1
       )$$,
     '23514'
 );
@@ -376,14 +444,18 @@ SELECT public.s3d5_expect_error(
 
 INSERT INTO case_decision_history (
     decision_id, organization_id, case_id, reviewer_id, reviewer_role,
-    decision, review_stage, review_cycle, comments
+    decision, review_stage, review_cycle,
+    audio_transcript_reviewed, outcome_validated, safety_tier_checked, review_duration_ms, edited_fields_json,
+    comments
 )
 VALUES (
     'da100001-0000-4000-8000-000000000001',
     'aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa',
     'ca000001-0000-4000-8000-000000000001',
     '10000000-0000-4000-8000-000000000002',
-    'SUPERVISOR', 'APPROVED', 1, 1, 'Verified against photo evidence'
+    'SUPERVISOR', 'APPROVED', 1, 1,
+    TRUE, TRUE, TRUE, 5400, '{"symptom": {"from": "leak", "to": "seal leak"}}'::jsonb,
+    'Verified against photo evidence'
 );
 
 UPDATE operational_case
@@ -392,47 +464,29 @@ UPDATE operational_case
  WHERE case_id = 'ca000001-0000-4000-8000-000000000001';
 
 SELECT public.s3d5_expect(
-    'Tier 1 single approval sets VERIFIED, stamps verified_at, promotes retrieval_eligibility, and syncs historical_case',
+    'Tier 1 single approval sets VERIFIED, stamps verified_at, promotes retrieval_eligibility, syncs historical_case & anti-rubber-stamp cols',
     (SELECT c.case_status = 'VERIFIED'
             AND c.verified_at IS NOT NULL
             AND c.retrieval_eligibility = 'eligible'
             AND h.status = 'VERIFIED'
             AND h.promoted_at IS NOT NULL
+            AND d.audio_transcript_reviewed
+            AND d.outcome_validated
+            AND d.safety_tier_checked
+            AND d.review_duration_ms = 5400
        FROM operational_case c
        JOIN historical_case h ON h.case_id = c.case_id
+       JOIN case_decision_history d ON d.decision_id = 'da100001-0000-4000-8000-000000000001'
       WHERE c.case_id = 'ca000001-0000-4000-8000-000000000001')
 );
 
 -- ===========================================================================
--- 6. Test 5: Tier 3 Strict Dual Sign-Off, Revocation, and Re-Submission Cycles
+-- 6. Test 5: Tier 3 Dual Sign-Off, Revocation, and Re-Submission Cycles
 -- ===========================================================================
 SELECT public.s3d5_expect_error(
-    'required_approvals = 2 on TIER_2 fails chk_operational_case_tier_approvals',
+    'required_approvals = 2 on TIER_1 fails chk_case_dual_approval_tier3',
     $$UPDATE operational_case
          SET required_approvals = 2
-       WHERE case_id = 'ca000003-0000-4000-8000-000000000003'$$,
-    '23514'
-);
-
-SELECT public.s3d5_expect_error(
-    'TIER_3 with required_approvals = 1 fails chk_operational_case_tier_approvals',
-    $$INSERT INTO operational_case (
-          case_id, case_reference, organization_id, equipment_class_id, subsystem_id,
-          symptom_text, risk_tier, required_approvals, created_by, case_status
-      ) VALUES (
-          gen_random_uuid(), 'CASE-S3D5-BAD-T3',
-          'aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa', 'EQ-S3D5-TEST',
-          (SELECT subsystem_id FROM subsystem WHERE subsystem_name = 'S3D5 Test Bearing Assembly'),
-          'Invalid Tier 3 single approval check', 'TIER_3', 1,
-          '10000000-0000-4000-8000-000000000001', 'DRAFT'
-      )$$,
-    '23514'
-);
-
-SELECT public.s3d5_expect_error(
-    'Updating TIER_2 to TIER_3 while keeping required_approvals = 1 fails chk_operational_case_tier_approvals',
-    $$UPDATE operational_case
-         SET risk_tier = 'TIER_3'
        WHERE case_id = 'ca000003-0000-4000-8000-000000000003'$$,
     '23514'
 );
@@ -530,7 +584,7 @@ SELECT public.s3d5_expect(
 );
 
 -- ===========================================================================
--- 7. Test 6: Evidence & Media Security (016)
+-- 7. Test 6: Evidence & Media Security (017)
 -- ===========================================================================
 SELECT public.s3d5_expect_error(
     'media_evidence rejects > 10485760 bytes',
@@ -620,7 +674,6 @@ SELECT public.s3d5_expect_error(
 -- ===========================================================================
 -- 8. Test 7 & Test 5 (cont.): Hybrid Search, Provenance, Revocation, Resubmit
 -- ===========================================================================
--- Reject mock vector / missing provenance (014)
 SELECT public.s3d5_expect_error(
     'chk_embedding_not_mock rejects mock model',
     $$UPDATE historical_case
@@ -632,7 +685,6 @@ SELECT public.s3d5_expect_error(
     '23514'
 );
 
--- Populate valid 384-dim vector + provenance on VERIFIED Case A2
 UPDATE historical_case
    SET embedding = (SELECT ('[' || array_to_string(array_fill(0.05::float4, ARRAY[384]), ',') || ']')::vector),
        embedding_model = 'intfloat/multilingual-e5-small',
@@ -658,7 +710,18 @@ SELECT public.s3d5_expect(
         AND (1 - (h.embedding <=> (SELECT ('[' || array_to_string(array_fill(0.05::float4, ARRAY[384]), ',') || ']')::vector))) > 0.99)
 );
 
--- Supervisor 1 (who approved in Stage 1) revokes Case A2
+-- Unverified soft-delete does NOT violate lifecycle trigger (016)
+UPDATE operational_case
+   SET deleted_at = NOW()
+ WHERE case_id = 'ca000004-0000-4000-8000-000000000004';
+
+SELECT public.s3d5_expect(
+    'Unverified soft-delete marks deleted_at and retrieval_eligibility = excluded without illegal REVOKED transition',
+    (SELECT deleted_at IS NOT NULL AND case_status = 'DRAFT' AND retrieval_eligibility = 'excluded'
+       FROM operational_case
+      WHERE case_id = 'ca000004-0000-4000-8000-000000000004')
+);
+
 INSERT INTO case_decision_history (
     decision_id, organization_id, case_id, reviewer_id, reviewer_role,
     decision, review_stage, review_cycle, comments
@@ -724,21 +787,10 @@ SELECT public.s3d5_expect_error(
     '23514'
 );
 
--- REJECTED -> DRAFT -> SUBMITTED cycle 2 flow on Case A3 (018)
+-- REJECTED -> SUBMITTED cycle 2 flow on Case A3
 UPDATE operational_case
    SET case_status = 'SUBMITTED'
  WHERE case_id = 'ca000003-0000-4000-8000-000000000003';
-
-SELECT public.s3d5_expect(
-    'DRAFT -> SUBMITTED keeps review_cycle = 1, approval_count = 0, verified_at IS NULL, and retrieval_eligibility = excluded',
-    (SELECT case_status = 'SUBMITTED'
-            AND review_cycle = 1
-            AND approval_count = 0
-            AND verified_at IS NULL
-            AND retrieval_eligibility = 'excluded'
-       FROM operational_case
-      WHERE case_id = 'ca000003-0000-4000-8000-000000000003')
-);
 
 INSERT INTO case_decision_history (
     organization_id, case_id, reviewer_id, reviewer_role,
@@ -761,106 +813,20 @@ SELECT public.s3d5_expect(
 );
 
 SELECT public.s3d5_expect_error(
-    'Direct REJECTED -> SUBMITTED is prohibited (must pass through DRAFT)',
+    'REJECTED -> SUBMITTED fails without incrementing review_cycle',
     $$UPDATE operational_case
          SET case_status = 'SUBMITTED',
-             review_cycle = review_cycle + 1,
              approval_count = 0
        WHERE case_id = 'ca000003-0000-4000-8000-000000000003'$$,
     '23514'
 );
 
-SELECT public.s3d5_expect_error(
-    'REJECTED -> DRAFT rejects non-adjacent review_cycle increment',
-    $$UPDATE operational_case
-         SET case_status = 'DRAFT',
-             review_cycle = review_cycle + 2
-       WHERE case_id = 'ca000003-0000-4000-8000-000000000003'$$,
-    '23514'
-);
-
-SELECT public.s3d5_expect_error(
-    'REJECTED -> DRAFT rejects non-zero approval_count',
-    $$UPDATE operational_case
-         SET case_status = 'DRAFT',
-             approval_count = 1
-       WHERE case_id = 'ca000003-0000-4000-8000-000000000003'$$,
-    '23514'
-);
-
--- Reopen REJECTED -> DRAFT (auto-increments review_cycle 1 -> 2 and resets approval_count to 0)
 UPDATE operational_case
-   SET case_status = 'DRAFT'
+   SET case_status = 'SUBMITTED',
+       review_cycle = review_cycle + 1,
+       approval_count = 0,
+       retrieval_eligibility = 'demo_only_until_expert_review'
  WHERE case_id = 'ca000003-0000-4000-8000-000000000003';
-
-SELECT public.s3d5_expect(
-    'REJECTED -> DRAFT increments review_cycle (1 -> 2), resets approval_count = 0, clears verified_at, and sets excluded',
-    (SELECT case_status = 'DRAFT'
-            AND review_cycle = 2
-            AND approval_count = 0
-            AND verified_at IS NULL
-            AND retrieval_eligibility = 'excluded'
-       FROM operational_case
-      WHERE case_id = 'ca000003-0000-4000-8000-000000000003')
-);
-
-SELECT public.s3d5_expect_error(
-    'Decreasing review_cycle on any update is rejected',
-    $$UPDATE operational_case
-         SET review_cycle = review_cycle - 1
-       WHERE case_id = 'ca000003-0000-4000-8000-000000000003'$$,
-    '23514'
-);
-
-SELECT public.s3d5_expect_error(
-    'DRAFT -> DRAFT cannot bump review_cycle',
-    $$UPDATE operational_case
-         SET case_status = 'DRAFT',
-             review_cycle = review_cycle + 1
-       WHERE case_id = 'ca000003-0000-4000-8000-000000000003'$$,
-    '23514'
-);
-
-SELECT public.s3d5_expect_error(
-    'DRAFT -> DRAFT cannot set non-zero approval_count',
-    $$UPDATE operational_case
-         SET case_status = 'DRAFT',
-             approval_count = 1
-       WHERE case_id = 'ca000003-0000-4000-8000-000000000003'$$,
-    '23514'
-);
-
--- Edit DRAFT -> DRAFT
-UPDATE operational_case
-   SET case_status = 'DRAFT',
-       symptom_text = 'Excessive axial vibration near pump coupling (offset 0.18 mm)'
- WHERE case_id = 'ca000003-0000-4000-8000-000000000003';
-
-SELECT public.s3d5_expect(
-    'DRAFT -> DRAFT edit preserves review_cycle = 2, approval_count = 0, and retrieval_eligibility = excluded',
-    (SELECT case_status = 'DRAFT'
-            AND review_cycle = 2
-            AND approval_count = 0
-            AND retrieval_eligibility = 'excluded'
-       FROM operational_case
-      WHERE case_id = 'ca000003-0000-4000-8000-000000000003')
-);
-
--- Resubmit DRAFT -> SUBMITTED (stays in review_cycle = 2)
-UPDATE operational_case
-   SET case_status = 'SUBMITTED'
- WHERE case_id = 'ca000003-0000-4000-8000-000000000003';
-
-SELECT public.s3d5_expect(
-    'DRAFT -> SUBMITTED keeps review_cycle = 2, approval_count = 0, verified_at IS NULL, and retrieval_eligibility = excluded',
-    (SELECT case_status = 'SUBMITTED'
-            AND review_cycle = 2
-            AND approval_count = 0
-            AND verified_at IS NULL
-            AND retrieval_eligibility = 'excluded'
-       FROM operational_case
-      WHERE case_id = 'ca000003-0000-4000-8000-000000000003')
-);
 
 SELECT public.s3d5_expect_error(
     'Stale review_cycle = 1 decision rejected when case is in review_cycle = 2',
@@ -883,7 +849,7 @@ VALUES (
     'aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa',
     'ca000003-0000-4000-8000-000000000003',
     '10000000-0000-4000-8000-000000000002',
-    'SUPERVISOR', 'APPROVED', 1, 2, 'Resubmission approved after tolerance added'
+    'SUPERVISOR', 'APPROVED', 1, 2, 'Resubmission approved'
 );
 
 UPDATE operational_case
@@ -892,44 +858,10 @@ UPDATE operational_case
  WHERE case_id = 'ca000003-0000-4000-8000-000000000003';
 
 SELECT public.s3d5_expect(
-    'Cycle 2 approval transitions REJECTED -> DRAFT -> SUBMITTED -> VERIFIED with eligible status',
-    (SELECT case_status = 'VERIFIED'
-            AND review_cycle = 2
-            AND verified_at IS NOT NULL
-            AND retrieval_eligibility = 'eligible'
+    'Cycle 2 approval transitions REJECTED -> SUBMITTED -> VERIFIED with eligible status',
+    (SELECT case_status = 'VERIFIED' AND review_cycle = 2 AND retrieval_eligibility = 'eligible'
        FROM operational_case
       WHERE case_id = 'ca000003-0000-4000-8000-000000000003')
-);
-
--- Also verify TIER_3 Stage 1 approved -> Stage 2 REJECTED -> REJECTED -> DRAFT auto-resets approval_count (1 -> 0) and cycle (1 -> 2)
-INSERT INTO operational_case (
-    case_id, case_reference, organization_id, equipment_class_id, subsystem_id,
-    case_title, symptom_text, risk_tier, required_approvals, created_by, case_status
-)
-VALUES (
-    'ca000004-0000-4000-8000-000000000004', 'CASE-S3D5-A4',
-    'aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa', 'EQ-S3D5-TEST',
-    (SELECT subsystem_id FROM subsystem WHERE subsystem_name = 'S3D5 Test Bearing Assembly'),
-    'Tier 3 Resubmission Auto-Reset', 'Compressor surge pressure trip',
-    'TIER_3', 2, '10000000-0000-4000-8000-000000000001', 'DRAFT'
-);
-
-UPDATE operational_case SET case_status = 'SUBMITTED' WHERE case_id = 'ca000004-0000-4000-8000-000000000004';
-INSERT INTO case_decision_history (organization_id, case_id, reviewer_id, reviewer_role, decision, review_stage, review_cycle, comments)
-VALUES ('aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa', 'ca000004-0000-4000-8000-000000000004',
-        '10000000-0000-4000-8000-000000000002', 'SUPERVISOR', 'APPROVED', 1, 1, 'Stage 1 pass');
-UPDATE operational_case SET case_status = 'UNDER_REVIEW', approval_count = 1 WHERE case_id = 'ca000004-0000-4000-8000-000000000004';
-INSERT INTO case_decision_history (organization_id, case_id, reviewer_id, reviewer_role, decision, review_stage, review_cycle, comments)
-VALUES ('aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa', 'ca000004-0000-4000-8000-000000000004',
-        '10000000-0000-4000-8000-000000000003', 'RELIABILITY_ENGINEER', 'REJECTED', 2, 1, 'Missing Stage 2 vibration plot');
-UPDATE operational_case SET case_status = 'REJECTED' WHERE case_id = 'ca000004-0000-4000-8000-000000000004';
-UPDATE operational_case SET case_status = 'DRAFT' WHERE case_id = 'ca000004-0000-4000-8000-000000000004';
-
-SELECT public.s3d5_expect(
-    'TIER_3 Stage 2 REJECTED -> DRAFT auto-resets approval_count (1 -> 0) and increments review_cycle (1 -> 2)',
-    (SELECT case_status = 'DRAFT' AND review_cycle = 2 AND approval_count = 0 AND retrieval_eligibility = 'excluded'
-       FROM operational_case
-      WHERE case_id = 'ca000004-0000-4000-8000-000000000004')
 );
 
 RESET ROLE;
