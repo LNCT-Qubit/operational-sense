@@ -14,6 +14,7 @@ from typing import Any, Optional
 from . import eligibility
 from .embedder import EmbeddingService, to_pgvector_literal, validate_query
 from .errors import InvalidQueryError
+from .ingest import check_dimension_matches_database
 
 log = logging.getLogger("retrieval.search")
 
@@ -97,6 +98,10 @@ def search_similar_cases(repo: Any, service: EmbeddingService, query: str, *,
 
     if service.is_mock and not getattr(repo, "ALLOWS_MOCK_VECTORS", False):
         service.require_real("searching a real database")           # raises MockEmbeddingError
+    if hasattr(repo, "get_embedding_column_dimension"):
+        check_dimension_matches_database(repo, service)
+    if not service.is_mock:
+        service.verify_model_dimension()
     vector = service.embed_query(cleaned)
     rows = repo.search(
         to_pgvector_literal(vector), include_demo=include_demo, limit=limit,
@@ -104,10 +109,18 @@ def search_similar_cases(repo: Any, service: EmbeddingService, query: str, *,
         equipment_model_id=equipment_model_id, taxonomy_code=taxonomy_code,
         failure_mode_id=failure_mode_id, is_synthetic=is_synthetic,
         embedding_model=service.model_name,
+        embedding_dimension=service.dimension,
     )
 
     results: list[SearchResult] = []
+    repo_org = getattr(repo, "organization_id", None)
     for row in rows:
+        if row.get("deleted_at") is not None:
+            log.error("Dropped %s: soft-deleted", row.get("case_reference"))
+            continue
+        if repo_org is not None and row.get("organization_id") is not None and str(row.get("organization_id")) != str(repo_org):
+            log.error("Dropped %s: cross-tenant row", row.get("case_reference"))
+            continue
         level = eligibility.evidence_level(row.get("case_status"), row.get("retrieval_eligibility"),
                                            include_demo=include_demo)
         if level is None:  # second safety net in case a repository returns something it should not
