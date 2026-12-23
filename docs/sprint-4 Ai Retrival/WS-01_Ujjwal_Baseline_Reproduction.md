@@ -81,3 +81,15 @@ All checks below ran cleanly against the unmodified pre-existing codebase (`--ig
 - **Running Python Tests on This Machine:** Invoke `<python-3.14-executable>` (not the `WindowsApps` alias) from inside `services/AI_Retrieval` or `services/ai-engine`.
 - **Untested / Blocked Claims:** Live PostgreSQL migrations, live pgvector storage/retrieval, real `intfloat/multilingual-e5-small` inference, and live vector row counts were **NOT** tested and are not claimed verified.
 - **Files Changed:** Created **only** `docs/sprint-4/WS-01_Ujjwal_Baseline_Reproduction.md`. All retrieval, ranking, FTS, scoring, database, query-bank, and teammate files remain completely untouched.
+
+---
+
+## 7. Addendum — Current Repository State Re-Verification (2026-12-23, `feat/ws10-4a-labeling`)
+
+- **Branch / HEAD:** `feat/ws10-4a-labeling` at `7f0c2101498ac78b9141ae965a528ad9f7aae025` (ahead `1` of `origin/Sprint-4-Ai-Retrival` @ `b7f6da1`), plus Ujjwal's uncommitted `WS-10`/`WS-14` preparation tooling.
+- **Note on Path & Upstream Changes Since Day-1 Baseline:** Git metadata IS now initialized; Udit's `WS-08` commit `b7f6da1` added `WS-08` provenance/consistency/eligibility tests and scripts, while Ujjwal added `WS-10` and `WS-14` offline modules and tests (`test_ws10_*`, `test_ws14_demo_queries.py`). Legacy Sprint-3 integration drift (`BACKGROUND_NOTICE` missing in `retrieval/search.py`), WSL `bash` denial (`Bash/E_ACCESSDENIED`), M09 path-layout mismatches (`services/AI_Retrieval/database/...`), and absent live DB/model runtime dependencies (`psql`, `.env`, `psycopg`, `pgvector`, `sentence-transformers`) remain unchanged in this environment.
+- **Re-Verified Offline Suites (E2):**
+  - `services/AI_Retrieval` (`32` collectable offline modules, excluding `test_sprint3_retrieval_integration.py` + `6` legacy DB-layout/WSL-bash modules): **`319 passed, 1 skipped`** *(exact command and output logged in Ujjwal's final Phase 4 verification)*.
+  - `python -m retrieval.evaluate --validate-only`: **`exit 0`** (`Dataset OK: 17 queries (sha256 ca331cf1b855...)`).
+  - `services/ai-engine` (`python -m pytest tests -q`): **`20 passed`** (`exit 0` on clean `ai-engine` baseline run; note that on Python 3.14 Windows sandbox teardown one run emitted a benign post-test `ctypes`/`colorama` console-handle warning / teardown status `-1073741819` after all `20` tests passed).
+- **Live Component Boundary:** Still strictly **offline (`E2`) / static (`E1`)** only; shared `WS-03` PostgreSQL parity (`E4`) and real `intfloat/multilingual-e5-small` inference (`E3`) are not claimed in this environment.

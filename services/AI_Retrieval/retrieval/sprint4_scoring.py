@@ -1,7 +1,7 @@
 """Sprint 4 WS-10.6 retrieval scoring, EV-03 candidate parity, and paired statistics.
 
-Pure, deterministic scoring module aligned to ``docs/sprint-4/WS-10.1_Evaluation_Protocol.md``
-(v1.2.0-draft) and ``docs/sprint-4/WS-10.2_Query_Set_Plan.md``.
+Pure, deterministic scoring module aligned to ``docs/sprint-4 Ai Retrival/WS-10.1_Evaluation_Protocol.md``
+(v1.2.0-draft) and ``docs/sprint-4 Ai Retrival/WS-10.2_Query_Set_Plan.md``.
 
 Pending OD-06 governance notice:
   * Master Plan v3.1 section 15.4 proposes ``K = 10`` (``MRR@10``), binary relevance ``R(q)``,
@@ -66,6 +66,8 @@ class ArmEvaluationContext:
     filters: Mapping[str, Any] = field(default_factory=dict)
     eligible_candidate_ids: Collection[str] = ()
     retrieved_ids: Optional[Sequence[str]] = None
+    mode: Optional[str] = None
+    fallback_used: Optional[bool] = None
 
 
 def _validate_positive_k(k: int, name: str = "k") -> int:
@@ -114,6 +116,88 @@ def validate_ranked_ids(
         seen.add(cid)
         cleaned.append(cid)
     return cleaned
+
+
+def _validate_finite_score(raw_score: Any, *, cid: str, score_key: str) -> float:
+    if raw_score is None or isinstance(raw_score, (bool, str, bytes, bytearray)):
+        raise ScoringValidationError(
+            f"Candidate '{cid}' has invalid '{score_key}' score type {type(raw_score).__name__}."
+        )
+    try:
+        val = float(raw_score)
+    except (TypeError, ValueError, ArithmeticError):
+        raise ScoringValidationError(
+            f"Candidate '{cid}' has non-numeric '{score_key}' score: {raw_score!r}."
+        ) from None
+    if not math.isfinite(val):
+        raise ScoringValidationError(
+            f"Candidate '{cid}' has non-finite '{score_key}' score: {raw_score!r}."
+        )
+    return val
+
+
+def normalize_scored_candidates(
+    candidates: Sequence[Mapping[str, Any]],
+    *,
+    score_key: str = "similarity",
+    tie_break_key: str = "case_reference",
+    tie_tolerance: float = 1e-12,
+    known_case_ids: Optional[AbstractSet[str]] = None,
+    top_k: Optional[int] = None,
+) -> list[str]:
+    """Deterministically rank scored candidate mappings with explicit tie-breaking.
+
+    Rejects booleans, strings, non-finite (NaN/inf) scores, duplicate IDs, and unknown IDs.
+    When two candidates have scores within ``tie_tolerance``, breaks ties deterministically by
+    ``tie_break_key`` ascending (supporting ``case_reference`` or ``case_id`` pending OD-06).
+    """
+    if candidates is None or isinstance(candidates, (str, bytes, bytearray, Mapping, AbstractSet)):
+        raise ScoringValidationError(
+            f"candidates must be a sequence of mappings, got {type(candidates).__name__}."
+        )
+    if tie_break_key not in ("case_reference", "case_id"):
+        raise ScoringValidationError(
+            f"Unsupported tie_break_key {tie_break_key!r}; expected 'case_reference' or 'case_id'."
+        )
+    if top_k is not None:
+        _validate_positive_k(top_k, "top_k")
+
+    seen_refs: set[str] = set()
+    parsed: list[tuple[float, str, str]] = []
+    for idx, row in enumerate(candidates):
+        if not isinstance(row, Mapping):
+            raise ScoringValidationError(
+                f"candidates[{idx}] must be a mapping, got {type(row).__name__}."
+            )
+        ref_raw = row.get("case_reference") if "case_reference" in row else row.get("case_id")
+        cid = _validate_id(ref_raw, field_name="candidates.case_reference", index=idx)
+        if cid in seen_refs:
+            raise ScoringValidationError(f"Duplicate candidate case ID '{cid}' at index {idx}.")
+        if known_case_ids is not None and cid not in known_case_ids:
+            raise ScoringValidationError(
+                f"Unknown candidate case ID '{cid}' is not in the known/eligible case set."
+            )
+        tie_raw = row.get(tie_break_key)
+        tie_val = _validate_id(tie_raw, field_name=f"candidates.{tie_break_key}", index=idx)
+        score = _validate_finite_score(row.get(score_key), cid=cid, score_key=score_key)
+        seen_refs.add(cid)
+        parsed.append((score, tie_val, cid))
+
+    # Quantize scores relative to tie_tolerance after initial descending sort so clustered
+    # float scores break ties deterministically by tie_val ascending rather than hash/DB jitter.
+    parsed.sort(key=lambda entry: (-entry[0], entry[1]))
+    ordered_ids: list[str] = []
+    i = 0
+    while i < len(parsed):
+        anchor_score = parsed[i][0]
+        j = i + 1
+        while j < len(parsed) and abs(anchor_score - parsed[j][0]) <= tie_tolerance:
+            j += 1
+        cluster = sorted(parsed[i:j], key=lambda entry: entry[1])
+        ordered_ids.extend(entry[2] for entry in cluster)
+        i = j
+
+    return ordered_ids[:top_k] if top_k is not None else ordered_ids
 
 
 def validate_relevant_ids(
@@ -323,6 +407,8 @@ def _coerce_parity_context(ctx: ArmEvaluationContext | Mapping[str, Any], defaul
         filters=ctx.get("filters") or {},
         eligible_candidate_ids=ctx["eligible_candidate_ids"],
         retrieved_ids=ctx.get("retrieved_ids"),
+        mode=ctx.get("mode"),
+        fallback_used=ctx.get("fallback_used"),
     )
 
 
@@ -381,6 +467,15 @@ def assert_candidate_parity(
     if f.retrieved_ids is not None:
         validate_ranked_ids(f.retrieved_ids, known_case_ids=f_pool)
 
+    if h.fallback_used is True:
+        problems.append(
+            f"hybrid fallback_used=True for {h_qid} violates EV-03 (DR-05/DR-18 silent keyword fallback forbidden)"
+        )
+    if h.mode is not None and str(h.mode).strip().lower() != "hybrid":
+        problems.append(f"hybrid mode must be 'hybrid' for {h_qid}, got {h.mode!r}")
+    if f.mode is not None and str(f.mode).strip().lower() not in ("fts", "keyword"):
+        problems.append(f"fts mode must be 'fts' or 'keyword' for {h_qid}, got {f.mode!r}")
+
     if problems:
         raise ParityMismatchError("EV-03 parity violation: " + "; ".join(problems))
 
@@ -433,8 +528,14 @@ def compute_relative_lift(
             "status": "not_computable",
             "meets_target": None,
         }
+    if isinstance(hybrid_score, bool) or isinstance(fts_score, bool):
+        raise ScoringValidationError("Metric scores cannot be boolean values.")
     if not math.isfinite(hybrid_score) or not math.isfinite(fts_score):
         raise ScoringValidationError("Metric scores must be finite.")
+    if hybrid_score < 0.0 or fts_score < 0.0:
+        raise ScoringValidationError(
+            f"Metric scores cannot be negative: hybrid={hybrid_score!r}, fts={fts_score!r}."
+        )
     delta = hybrid_score - fts_score
     if fts_score == 0.0:
         return {
@@ -445,8 +546,6 @@ def compute_relative_lift(
             "status": "not_computable_zero_baseline",
             "meets_target": None,
         }
-    if fts_score < 0.0:
-        raise ScoringValidationError(f"Baseline score cannot be negative: {fts_score!r}.")
     pct = (delta / fts_score) * 100.0
     meets = (pct > target_pct) if target_pct is not None else None
     return {
@@ -488,7 +587,17 @@ def compare_paired_per_query(
         if h_val is None:
             skipped_empty += 1
             continue
-        diff = float(h_val) - float(f_val)
+        if isinstance(h_val, bool) or isinstance(f_val, bool):
+            raise ScoringValidationError(
+                f"Boolean metric value not allowed for '{qid}' on '{metric}': {h_val!r}, {f_val!r}."
+            )
+        h_f = float(h_val)
+        f_f = float(f_val)
+        if not math.isfinite(h_f) or not math.isfinite(f_f):
+            raise ScoringValidationError(
+                f"Non-finite metric score for '{qid}' on '{metric}': hybrid={h_val!r}, fts={f_val!r}."
+            )
+        diff = h_f - f_f
         if abs(diff) <= tie_tolerance:
             outcome = "tie"
             diff = 0.0
@@ -502,8 +611,8 @@ def compare_paired_per_query(
         deltas.append(diff)
         pair_details.append({
             "query_id": qid,
-            "hybrid": float(h_val),
-            "fts": float(f_val),
+            "hybrid": h_f,
+            "fts": f_f,
             "diff": diff,
             "outcome": outcome,
         })
