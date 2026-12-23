@@ -407,6 +407,7 @@ def render_sprint4_evaluation_report_markdown(
         f"- **Governance Status:** `{status_banner}`",
         f"- **Split Evaluated:** `{report.get('split_filter')}` (`require_adjudicated={report.get('require_adjudicated')}`)",
         f"- **Baseline Arm:** {baseline_label}",
+        f"- **Primary MRR Window:** `MRR@{overall['hybrid'].get('primary_mrr_k', 3)}` (`MRR@3` primary per Sprint 4 specification; `mrr_at_10` retained as supplementary diagnostic only)",
         f"- **EV-03 Candidate Parity Verified:** `{overall.get('ev03_parity_verified')}`",
         f"- **EV-04 Independent Recomputation Verified:** `{report.get('ev04_recomputation_verified', True)}`",
         f"- **Corpus Snapshot / Exclusions:** {corpus_summary or 'See manifest (synthetic corpus; team-labelled)'}",
@@ -418,7 +419,7 @@ def render_sprint4_evaluation_report_markdown(
         "| Metric | Hybrid | FTS Baseline | Absolute Delta | Relative Lift (%) | >35% Target | W / L / T | Sign Test p | 95% Bootstrap CI & Interpretation |",
         "|---|---|---|---|---|---|---|---|---|",
     ]
-    for m in ("hit_at_3", "recall_at_3", "mrr_at_10", "mrr_at_3"):
+    for m in ("hit_at_3", "recall_at_3", "mrr_at_3", "mrr_at_10"):
         li = lift[m]
         st = stats[m]
         bt = st["bootstrap_ci"]
@@ -593,7 +594,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     p_score.add_argument("--query-bank", type=Path, default=DEFAULT_QUERY_BANK_PATH)
     p_score.add_argument("--corpus", type=Path, default=DEFAULT_CORPUS_SNAPSHOT_PATH)
     p_score.add_argument("--split", choices=("Dev", "Test", "ALL"), default="Dev")
-    p_score.add_argument("--primary-mrr-k", type=int, default=10)
+    p_score.add_argument("--primary-mrr-k", type=int, default=3)
     p_score.add_argument("--tie-break", choices=("case_reference", "case_id"), default="case_reference")
     p_score.add_argument("--require-adjudicated", action="store_true")
     p_score.add_argument("--out", type=Path, default=None)

@@ -6,7 +6,13 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from retrieval.ws10_4a_labeling import DEFAULT_CORPUS_SNAPSHOT_PATH, DEFAULT_QUERY_BANK_PATH
+from retrieval.ws10_4a_labeling import (
+    DEFAULT_CORPUS_SNAPSHOT_PATH,
+    DEFAULT_LABELS_PATH,
+    DEFAULT_QUERY_BANK_PATH,
+)
+from retrieval.ws10_5_adjudication import apply_third_reviewer_adjudications, merge_independent_label_sets
+from retrieval.ws10_6_runner_adapter import render_sprint4_evaluation_report_markdown, score_benchmark_runs
 from retrieval.ws10_7_freeze import (
     FreezeGateError,
     build_g3_freeze_manifest,
@@ -122,6 +128,8 @@ class WS107FreezeTests(unittest.TestCase):
             self.assertFalse(refused_out.exists())
 
             manifest_out = td / "frozen_manifest.json"
+            bsql = td / "baseline_fts.sql"
+            bsql.write_text("SELECT case_id FROM historical_case;\n", encoding="utf-8")
             rc = ws10_7_cli_main([
                 "freeze",
                 "--protocol", str(proto),
@@ -134,10 +142,126 @@ class WS107FreezeTests(unittest.TestCase):
                 "--approve-od", "OD-17",
                 "--shared-ws03-verified",
                 "--baseline-sql-locked",
+                "--baseline-sql", str(bsql),
                 "--out", str(manifest_out),
             ])
             self.assertEqual(rc, 0)
             self.assertTrue(manifest_out.is_file())
+            manifest_data = json.loads(manifest_out.read_text(encoding="utf-8"))
+            self.assertEqual(manifest_data["environment"]["primary_mrr_k"], 3)
+            self.assertEqual(manifest_data["environment"]["tie_break_rule"], "case_reference")
+            self.assertIn("baseline_sql", manifest_data["artifacts"])
+
+    def test_offline_ws10_pipeline_roundtrip_10_4a_to_10_5_to_10_7_freeze_to_10_6(self):
+        # End-to-end offline synthetic contract check across WS-10.4a -> 10.5 -> 10.7 -> 10.6
+        # (uses temporary fixture labels only; never mutates official repo label files).
+        qb = {**json.loads(DEFAULT_QUERY_BANK_PATH.read_text(encoding="utf-8")), "approval_status": "APPROVED"}
+        cs = {**json.loads(DEFAULT_CORPUS_SNAPSHOT_PATH.read_text(encoding="utf-8")), "approval_status": "APPROVED"}
+        base_labels = json.loads(DEFAULT_LABELS_PATH.read_text(encoding="utf-8"))
+
+        by_cls = {}
+        for c in cs["eligible_cases"]:
+            by_cls.setdefault(c["equipment_class_id"], []).append(c["case_reference"])
+
+        l1 = json.loads(json.dumps(base_labels))
+        l2 = json.loads(json.dumps(base_labels))
+        l2["labeler_id"] = "Ashi Jain"
+        for q1, q2 in zip(l1["queries"], l2["queries"]):
+            q2["labeler_id"] = "Ashi Jain"
+            if q1["track"] == "ranking":
+                pool = by_cls[q1["equipment_class_id"]]
+                for item in (q1, q2):
+                    item["labeling_status"] = "LABELED"
+                    item["human_reviewed"] = True
+                    item["label_source"] = "synthetic_fixture_test"
+                    item["ambiguity_or_unresolved"] = False
+                    item["unresolved_reason"] = None
+                    item["relevant_case_references"] = [pool[0]]
+                if q1["query_id"] == "EQ-01":
+                    q2["relevant_case_references"] = [pool[1]]
+
+        merged = merge_independent_label_sets(l1, l2, query_bank=qb, corpus_snapshot=cs)
+        adjudicated = apply_third_reviewer_adjudications(
+            merged,
+            [{
+                "query_id": "EQ-01",
+                "third_reviewer_id": "Dr. Reviewer",
+                "resolved_relevant_case_references": [by_cls["EQ-PUMP"][0]],
+                "empty_relevance_confirmed": False,
+                "resolution_reason": "Mechanism match on fixture pump bearing case.",
+            }],
+            corpus_snapshot=cs,
+            query_bank=qb,
+        )
+        adjudicated["approval_status"] = "APPROVED"
+
+        h_runs, f_runs = [], []
+        org_id = cs["evaluation_tenant_id"]
+        for q in qb["queries"]:
+            qid = q["query_id"]
+            cls = q["equipment_class_id"]
+            pool = by_cls[cls]
+            filters = {"equipment_class_id": cls}
+            if q["subsystem_name"] is not None:
+                filters["subsystem_id"] = q["subsystem_name"]
+            if q["track"] == "ranking":
+                h_runs.append({
+                    "query_id": qid, "organization_id": org_id, "filters": filters,
+                    "eligible_candidate_ids": pool, "ranked_ids": [pool[0], pool[1], pool[2]],
+                    "mode": "hybrid", "fallback_used": False,
+                })
+                f_runs.append({
+                    "query_id": qid, "organization_id": org_id, "filters": filters,
+                    "eligible_candidate_ids": pool, "ranked_ids": [pool[1], pool[2], pool[0]],
+                    "mode": "fts", "fallback_used": False,
+                })
+            else:
+                h_runs.append({
+                    "query_id": qid, "organization_id": org_id, "filters": filters,
+                    "eligible_candidate_ids": pool, "ranked_ids": [], "returned_rows_meta": [],
+                })
+                f_runs.append({
+                    "query_id": qid, "organization_id": org_id, "filters": filters,
+                    "eligible_candidate_ids": pool, "ranked_ids": [], "returned_rows_meta": [],
+                })
+
+        with tempfile.TemporaryDirectory() as tmp:
+            td = Path(tmp)
+            proto, qb_p, cs_p, adj_p, bsql = td / "p.md", td / "qb.json", td / "cs.json", td / "adj.json", td / "fts.sql"
+            proto.write_text("# Approved Protocol\nStatus: APPROVED\n", encoding="utf-8")
+            qb_p.write_text(json.dumps(qb), encoding="utf-8")
+            cs_p.write_text(json.dumps(cs), encoding="utf-8")
+            adj_p.write_text(json.dumps(adjudicated), encoding="utf-8")
+            bsql.write_text("SELECT 1;\n", encoding="utf-8")
+
+            manifest = build_g3_freeze_manifest(
+                protocol_path=proto,
+                query_bank_path=qb_p,
+                corpus_snapshot_path=cs_p,
+                adjudicated_labels_path=adj_p,
+                approvals={"OD-05": True, "OD-06": True, "OD-07": True, "OD-17": True},
+                shared_ws03_verified=True,
+                baseline_sql_locked=True,
+                baseline_sql_path=bsql,
+                primary_mrr_k=3,
+                protocol_status_override="APPROVED",
+                timestamp_utc="2026-12-23T12:00:00+00:00",
+            )
+            self.assertEqual(manifest["freeze_status"], "G3_FROZEN")
+            self.assertEqual(manifest["environment"]["primary_mrr_k"], 3)
+
+            scored = score_benchmark_runs(
+                adjudicated, h_runs, f_runs,
+                query_bank=qb, corpus_snapshot=cs,
+                split_filter="Test", require_adjudicated=True,
+            )
+            self.assertTrue(scored["ev04_recomputation_verified"])
+            self.assertEqual(scored["overall"]["hybrid"]["primary_mrr_k"], 3)
+            self.assertAlmostEqual(scored["overall"]["hybrid"]["aggregates"]["primary_mrr"], 1.0)
+            self.assertAlmostEqual(scored["overall"]["fts"]["aggregates"]["primary_mrr"], 1.0 / 3.0)
+            md = render_sprint4_evaluation_report_markdown(scored)
+            self.assertIn("Primary MRR Window:** `MRR@3`", md)
+            self.assertIn("evaluated split `Test` (`26` ranking queries:", md)
 
 
 if __name__ == "__main__":

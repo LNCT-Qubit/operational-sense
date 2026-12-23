@@ -87,6 +87,10 @@ def check_g3_readiness(
     approvals: Optional[Mapping[str, bool]] = None,
     shared_ws03_verified: bool = False,
     baseline_sql_locked: bool = False,
+    baseline_sql_path: Optional[Path] = None,
+    primary_mrr_k: int = 3,
+    tie_break_rule: str = "case_reference",
+    top_k_depth: int = 10,
     protocol_status_override: Optional[str] = None,
     migrations_dir: Optional[Path] = None,
     repo_root: Path = REPO_ROOT,
@@ -104,6 +108,12 @@ def check_g3_readiness(
         blockers.append("Shared WS-03 primary database & WS-08 vector parity not verified.")
     if not baseline_sql_locked:
         blockers.append("WS-11.1 FTS baseline SQL (OD-05) not locked.")
+    if baseline_sql_path is not None and not Path(baseline_sql_path).is_file():
+        blockers.append(f"Missing baseline SQL artifact 'baseline_sql': {baseline_sql_path}")
+    if primary_mrr_k not in (3, 10):
+        blockers.append(f"Unsupported primary_mrr_k={primary_mrr_k!r}; expected 3 or 10.")
+    if tie_break_rule not in ("case_reference", "case_id"):
+        blockers.append(f"Unsupported tie_break_rule={tie_break_rule!r}; expected 'case_reference' or 'case_id'.")
 
     artifacts: dict[str, Any] = {}
     for name, path in (
@@ -121,6 +131,10 @@ def check_g3_readiness(
             blockers.append(f"Missing required artifact '{name}': {p}")
         else:
             artifacts[name] = {"path": str(p), "sha256": sha256_file(p)}
+
+    if baseline_sql_path is not None and Path(baseline_sql_path).is_file():
+        bp = Path(baseline_sql_path)
+        artifacts["baseline_sql"] = {"path": str(bp), "sha256": sha256_file(bp)}
 
     # Check protocol draft marker
     if Path(protocol_path).is_file():
@@ -184,6 +198,9 @@ def check_g3_readiness(
             "embedding_model": DEFAULT_MODEL,
             "embedding_dimension": DEFAULT_DIMENSION,
             "text_builder_version": TEXT_BUILDER_VERSION,
+            "primary_mrr_k": primary_mrr_k,
+            "tie_break_rule": tie_break_rule,
+            "top_k_depth": max(top_k_depth, primary_mrr_k),
             "ordered_migrations": collect_ordered_migration_hashes(migrations_dir),
         },
         "artifacts": artifacts,
@@ -204,6 +221,10 @@ def build_g3_freeze_manifest(
     approvals: Optional[Mapping[str, bool]] = None,
     shared_ws03_verified: bool = False,
     baseline_sql_locked: bool = False,
+    baseline_sql_path: Optional[Path] = None,
+    primary_mrr_k: int = 3,
+    tie_break_rule: str = "case_reference",
+    top_k_depth: int = 10,
     protocol_status_override: Optional[str] = None,
     migrations_dir: Optional[Path] = None,
     repo_root: Path = REPO_ROOT,
@@ -222,6 +243,10 @@ def build_g3_freeze_manifest(
         approvals=approvals,
         shared_ws03_verified=shared_ws03_verified,
         baseline_sql_locked=baseline_sql_locked,
+        baseline_sql_path=baseline_sql_path,
+        primary_mrr_k=primary_mrr_k,
+        tie_break_rule=tie_break_rule,
+        top_k_depth=top_k_depth,
         protocol_status_override=protocol_status_override,
         migrations_dir=migrations_dir,
         repo_root=repo_root,
@@ -258,6 +283,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     p_frz.add_argument("--approve-od", action="append", default=[], choices=("OD-05", "OD-06", "OD-07", "OD-17"))
     p_frz.add_argument("--shared-ws03-verified", action="store_true")
     p_frz.add_argument("--baseline-sql-locked", action="store_true")
+    p_frz.add_argument("--baseline-sql", type=Path, default=None)
+    p_frz.add_argument("--primary-mrr-k", type=int, default=3, choices=(3, 10))
+    p_frz.add_argument("--tie-break", default="case_reference", choices=("case_reference", "case_id"))
     p_frz.add_argument("--out", type=Path, required=True)
 
     args = parser.parse_args(argv)
@@ -269,6 +297,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             "blockers": rep["blockers"],
             "approvals": rep["approvals"],
             "git_commit_sha": rep["environment"]["git_commit_sha"],
+            "primary_mrr_k": rep["environment"]["primary_mrr_k"],
+            "tie_break_rule": rep["environment"]["tie_break_rule"],
             "migration_count": len(rep["environment"]["ordered_migrations"]),
             "artifact_keys": sorted(rep["artifacts"].keys()),
         }
@@ -286,6 +316,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 approvals=approvals,
                 shared_ws03_verified=args.shared_ws03_verified,
                 baseline_sql_locked=args.baseline_sql_locked,
+                baseline_sql_path=args.baseline_sql,
+                primary_mrr_k=args.primary_mrr_k,
+                tie_break_rule=args.tie_break,
             )
         except (OSError, json.JSONDecodeError, FreezeGateError) as exc:
             print(json.dumps({"frozen": False, "error": str(exc)}, indent=2))

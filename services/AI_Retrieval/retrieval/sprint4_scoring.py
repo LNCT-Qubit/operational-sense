@@ -4,12 +4,12 @@ Pure, deterministic scoring module aligned to ``docs/sprint-4 Ai Retrival/WS-10.
 (v1.2.0-draft) and ``docs/sprint-4 Ai Retrival/WS-10.2_Query_Set_Plan.md``.
 
 Pending OD-06 governance notice:
-  * Master Plan v3.1 section 15.4 proposes ``K = 10`` (``MRR@10``), binary relevance ``R(q)``,
-    and paired bootstrap/sign-test statistics.
-  * AI Team Task Breakdown (10.1 / 11.2) and ``retrieval/evaluate.py`` use ``K = 3`` (``MRR@3``).
-  * Until ``OD-06`` is formally signed off at Gate ``G3``, ``MRR@10`` and ``MRR@3`` are isolated
-    behind distinct functions and configurable via ``ScoringConfig`` without silently
-    replacing ``retrieval/metrics.py`` or ``retrieval/evaluate.py``.
+  * AI Team Task Breakdown (10.1 / 11.2), ``retrieval/metrics.py``, and ``retrieval/evaluate.py``
+    specify ``K = 3`` (``MRR@3``). ``MRR@3`` is therefore the default primary MRR metric here.
+  * Master Plan v3.1 section 15.4 proposes ``K = 10`` (``MRR@10``). Until ``OD-06`` is formally
+    signed off at Gate ``G3``, ``mrr_at_10`` is computed ONLY as a supplementary diagnostic
+    alongside ``mrr_at_3`` — never as a replacement for ``MRR@3`` — without altering
+    ``retrieval/metrics.py`` or ``retrieval/evaluate.py``.
 """
 from __future__ import annotations
 
@@ -40,8 +40,8 @@ class ScoringConfig:
 
     hit_k: int = 3
     recall_k: int = 3
-    primary_mrr_k: int = 10       # Master Plan v3.1 s15.4 proposal (pending OD-06)
-    diagnostic_mrr_k: int = 3     # Repo/Task Breakdown CON-01 compatibility window
+    primary_mrr_k: int = 3        # Sprint 4 Task Breakdown & repo spec: MRR@3 is primary
+    diagnostic_mrr_k: int = 10    # Supplementary Master Plan v3.1 s15.4 K=10 window (non-replacing)
     bootstrap_resamples: int = 10_000
     bootstrap_seed: int = 42
     bootstrap_alpha: float = 0.05

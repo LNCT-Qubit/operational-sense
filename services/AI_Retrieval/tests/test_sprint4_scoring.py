@@ -140,12 +140,23 @@ class HandCalculatedMetricTests(unittest.TestCase):
         self.assertAlmostEqual(score_mrr_at_10(short, ["C1", "C2"]), 0.5)
 
     def test_configurable_mrr_window_for_pending_od06(self):
+        # Default primary_mrr_k MUST be 3 (MRR@3 per Sprint 4 specification; MRR@10 never replaces MRR@3).
+        default_cfg = ScoringConfig()
+        self.assertEqual(default_cfg.primary_mrr_k, 3)
+        self.assertEqual(default_cfg.diagnostic_mrr_k, 10)
+
         ranked = ["X1", "X2", "X3", "C1"]
-        cfg_k3 = ScoringConfig(primary_mrr_k=3, od06_approved=False)
-        row_k3 = score_query("Q1", ranked, ["C1"], config=cfg_k3)
-        self.assertEqual(row_k3["primary_mrr_k"], 3)
-        self.assertEqual(row_k3["primary_mrr"], 0.0)
-        self.assertAlmostEqual(row_k3["mrr_at_10"], 0.25)
+        row_default = score_query("Q1", ranked, ["C1"])
+        self.assertEqual(row_default["primary_mrr_k"], 3)
+        self.assertEqual(row_default["primary_mrr"], 0.0)
+        self.assertEqual(row_default["mrr_at_3"], 0.0)
+        self.assertAlmostEqual(row_default["mrr_at_10"], 0.25)
+
+        cfg_k10 = ScoringConfig(primary_mrr_k=10, od06_approved=False)
+        row_k10 = score_query("Q1", ranked, ["C1"], config=cfg_k10)
+        self.assertEqual(row_k10["primary_mrr_k"], 10)
+        self.assertAlmostEqual(row_k10["primary_mrr"], 0.25)
+        self.assertEqual(row_k10["mrr_at_3"], 0.0)
         self.assertAlmostEqual(score_mrr_at_k(ranked, ["C1"], k=5), 0.25)
 
 
