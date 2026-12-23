@@ -1,14 +1,15 @@
--- 018_tier3_strict_and_resubmission.sql
+-- 019_tier3_strict_and_resubmission.sql
 -- Sprint 3 Domain 5: Strict TIER_3 Dual-Approval Quorum & REJECTED -> DRAFT -> SUBMITTED Resubmission.
--- Apply AFTER 017_hybrid_search_indexes.sql. Additive and idempotent.
--- Rollback: database/rollback/018_tier3_strict_and_resubmission.down.sql
+-- Apply AFTER 018_hybrid_search_indexes.sql. Additive and idempotent.
+-- Rollback: database/rollback/019_tier3_strict_and_resubmission.down.sql
 --
 -- DESIGN NOTES:
 --   * Strictly enforces (risk_tier IN ('TIER_1', 'TIER_2') AND required_approvals = 1)
 --     OR (risk_tier = 'TIER_3' AND required_approvals = 2).
 --   * Replaces direct REJECTED -> SUBMITTED with REJECTED -> DRAFT -> SUBMITTED so technicians
 --     must revise rejected cases in DRAFT before resubmitting under a new review_cycle.
---   * Preserves all RLS policies, append-only grants, composite FKs, and sync_historical_case_status().
+--   * Preserves all RLS policies, append-only grants, composite FKs, sync_historical_case_status(),
+--     and all 5 anti-rubber-stamp columns added to case_decision_history in migration 016.
 
 BEGIN;
 

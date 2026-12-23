@@ -1,8 +1,8 @@
--- 016_case_decision_evidence.down.sql (NOT part of migrations/*.sql, so migrate.sh never runs it by accident)
--- Reverts 016_case_decision_evidence.sql.
+-- 017_case_decision_evidence.down.sql (stored in database/rollback so migrate.sh never runs it)
+-- Reverts 017_case_decision_evidence.sql.
 -- DATA LOSS WARNING: drops all rows in `case_decision_evidence` and removes the metadata/provenance
 -- columns added to `media_evidence`.
--- Take a backup first:  pg_dump -U postgres -d opsense -t case_decision_evidence -t media_evidence > backup_016.sql
+-- Take a backup first:  ./database/scripts/backup.sh
 
 BEGIN;
 
@@ -28,7 +28,7 @@ ALTER TABLE media_evidence
 
 ALTER TABLE media_evidence DROP CONSTRAINT IF EXISTS fk_media_evidence_case_org;
 
--- 4. Drop composite tenant unique keys added in 016.
+-- 4. Drop composite tenant unique keys added in 017.
 ALTER TABLE draft_attachment DROP CONSTRAINT IF EXISTS uq_draft_attachment_org_id;
 ALTER TABLE media_evidence DROP CONSTRAINT IF EXISTS uq_media_evidence_org_id;
 

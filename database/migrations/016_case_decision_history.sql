@@ -3,7 +3,7 @@
 -- risk tiers, dual sign-off support, and append-only case_decision_history with
 -- anti-rubber-stamp metadata.
 -- Apply AFTER 015_sprint3_guided_and_verification.sql. Additive and idempotent.
--- Rollback: database/migrations/rollback/016_case_decision_history.down.sql
+-- Rollback: database/rollback/016_case_decision_history.down.sql
 --
 -- DESIGN NOTES:
 --   * Run as table owner/superuser (postgres), same as 007-015.

@@ -1,16 +1,16 @@
--- 018_tier3_strict_and_resubmission.down.sql (NOT part of migrations/*.sql, so migrate.sh never runs it by accident)
--- Reverts 018_tier3_strict_and_resubmission.sql back to Migration 015's exact definitions.
+-- 019_tier3_strict_and_resubmission.down.sql (stored in database/rollback so migrate.sh never runs it)
+-- Reverts 019_tier3_strict_and_resubmission.sql back to Migration 016's exact definitions.
 
 BEGIN;
 
--- 1. Restore 015 table-level dual-approval constraint.
+-- 1. Restore 016 table-level dual-approval constraint.
 ALTER TABLE operational_case DROP CONSTRAINT IF EXISTS chk_operational_case_tier_approvals;
 ALTER TABLE operational_case DROP CONSTRAINT IF EXISTS chk_case_dual_approval_tier3;
 ALTER TABLE operational_case
     ADD CONSTRAINT chk_case_dual_approval_tier3
     CHECK (required_approvals = 1 OR risk_tier = 'TIER_3');
 
--- 2. Restore 015 enforce_operational_case_lifecycle() function and trigger column list.
+-- 2. Restore 016 enforce_operational_case_lifecycle() function and trigger column list.
 CREATE OR REPLACE FUNCTION enforce_operational_case_lifecycle()
 RETURNS TRIGGER
 LANGUAGE plpgsql

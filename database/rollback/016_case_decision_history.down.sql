@@ -1,9 +1,9 @@
--- 015_case_decision_history.down.sql (NOT part of migrations/*.sql, so migrate.sh never runs it by accident)
--- Reverts 015_case_decision_history.sql.
+-- 016_case_decision_history.down.sql (stored in database/rollback so migrate.sh never runs it)
+-- Reverts 016_case_decision_history.sql.
 -- DATA LOSS WARNING: drops all rows in `case_decision_history` and removes the lifecycle,
 -- risk-tier, dual-approval, and timestamp columns added to `operational_case`. Any rows in
 -- `UNDER_REVIEW` are mapped back to `SUBMITTED` before restoring the 005/006 status CHECKs.
--- Take a backup first:  pg_dump -U postgres -d opsense -t case_decision_history -t operational_case -t historical_case > backup_015.sql
+-- Take a backup first:  ./database/scripts/backup.sh
 
 BEGIN;
 
@@ -21,7 +21,7 @@ DROP FUNCTION IF EXISTS sync_historical_case_status();
 DROP TRIGGER IF EXISTS trg_operational_case_lifecycle ON operational_case;
 DROP FUNCTION IF EXISTS enforce_operational_case_lifecycle();
 
--- 3. Drop table-level and column-level constraints added by 015 on operational_case.
+-- 3. Drop table-level and column-level constraints added by 016 on operational_case.
 ALTER TABLE operational_case DROP CONSTRAINT IF EXISTS chk_case_revoked_not_eligible;
 ALTER TABLE operational_case DROP CONSTRAINT IF EXISTS chk_case_approval_count_bounds;
 ALTER TABLE operational_case DROP CONSTRAINT IF EXISTS chk_case_dual_approval_tier3;
@@ -30,7 +30,7 @@ ALTER TABLE operational_case DROP CONSTRAINT IF EXISTS chk_operational_case_appr
 ALTER TABLE operational_case DROP CONSTRAINT IF EXISTS chk_operational_case_required_approvals;
 ALTER TABLE operational_case DROP CONSTRAINT IF EXISTS chk_operational_case_risk_tier;
 
--- 4. Drop lifecycle/tier/approval columns added by 015.
+-- 4. Drop lifecycle/tier/approval columns added by 016.
 ALTER TABLE operational_case
     DROP COLUMN IF EXISTS status_updated_at,
     DROP COLUMN IF EXISTS revoked_at,
