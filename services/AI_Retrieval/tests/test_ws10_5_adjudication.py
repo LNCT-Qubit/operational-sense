@@ -179,13 +179,16 @@ class WS105AdjudicationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             td = Path(tmp)
             p1, p2 = td / "u.json", td / "a.json"
-            merged_p, adj_p, dec_p, rep_p = td / "merged.json", td / "adj.json", td / "decisions.json", td / "report.md"
+            merged_p, adj_p, dec_p, rep_p, tmpl_p = td / "merged.json", td / "adj.json", td / "decisions.json", td / "report.md", td / "decisions_template.json"
             p1.write_text(json.dumps(ujjwal), encoding="utf-8")
             p2.write_text(json.dumps(ashi), encoding="utf-8")
             self.assertEqual(
-                ws10_5_cli_main(["merge", "--first", str(p1), "--second", str(p2), "--out", str(merged_p), "--report-out", str(rep_p)]),
+                ws10_5_cli_main(["merge", "--first", str(p1), "--second", str(p2), "--out", str(merged_p), "--report-out", str(rep_p), "--decisions-template-out", str(tmpl_p)]),
                 0,
             )
+            tmpl_data = json.loads(tmpl_p.read_text(encoding="utf-8"))
+            self.assertEqual([x["query_id"] for x in tmpl_data], ["EQ-01"])
+            self.assertEqual(tmpl_data[0]["third_reviewer_id"], "")
             self.assertEqual(
                 ws10_5_cli_main(["validate", "--bundle", str(merged_p), "--require-complete"]),
                 1,

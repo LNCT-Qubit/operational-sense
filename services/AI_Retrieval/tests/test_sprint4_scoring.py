@@ -29,6 +29,7 @@ from retrieval.sprint4_scoring import (
     score_query,
     score_recall_at_k,
     serialize_results_deterministic,
+    verify_aggregates_independently,
 )
 
 
@@ -403,6 +404,57 @@ class PairedStatisticsAndZeroBaselineTests(unittest.TestCase):
         self.assertAlmostEqual(res1["hybrid"]["aggregates"]["recall_at_3"], 0.25)
         self.assertAlmostEqual(res1["hybrid"]["aggregates"]["mrr_at_10"], 0.625)
         self.assertAlmostEqual(res1["hybrid"]["aggregates"]["mrr_at_3"], 0.5)
+        self.assertTrue(verify_aggregates_independently(res1)["ev04_recomputation_verified"])
+
+        tampered = {**res1, "hybrid": {**res1["hybrid"], "aggregates": {**res1["hybrid"]["aggregates"], "hit_at_3": 0.99}}}
+        with self.assertRaises(ScoringValidationError):
+            verify_aggregates_independently(tampered)
+
+        tampered_boot = {
+            **res1,
+            "paired_statistics": {
+                **res1["paired_statistics"],
+                "hit_at_3": {
+                    **res1["paired_statistics"]["hit_at_3"],
+                    "bootstrap_ci": {
+                        **res1["paired_statistics"]["hit_at_3"]["bootstrap_ci"],
+                        "observed_mean_diff": 0.99,
+                    },
+                },
+            },
+        }
+        with self.assertRaises(ScoringValidationError):
+            verify_aggregates_independently(tampered_boot)
+
+        tampered_hit_target = {
+            **res1,
+            "provisional_targets": {
+                **res1["provisional_targets"],
+                "hit_at_3_ge_80pct": not res1["provisional_targets"]["hit_at_3_ge_80pct"],
+            },
+        }
+        with self.assertRaises(ScoringValidationError):
+            verify_aggregates_independently(tampered_hit_target)
+
+        tampered_lift_target = {
+            **res1,
+            "provisional_targets": {
+                **res1["provisional_targets"],
+                "relative_lift_gt_35pct": {
+                    **res1["provisional_targets"]["relative_lift_gt_35pct"],
+                    "hit_at_3": "BOGUS",
+                },
+            },
+        }
+        with self.assertRaises(ScoringValidationError):
+            verify_aggregates_independently(tampered_lift_target)
+
+        empty_only = evaluate_paired_comparison(
+            [{"query_id": "EQ-01", "ranked_ids": ["C1"], "relevant_ids": []}],
+            [{"query_id": "EQ-01", "ranked_ids": ["C1"], "relevant_ids": []}],
+            known_case_ids=frozenset(["C1"]),
+        )
+        self.assertTrue(verify_aggregates_independently(empty_only)["ev04_recomputation_verified"])
 
 
 if __name__ == "__main__":

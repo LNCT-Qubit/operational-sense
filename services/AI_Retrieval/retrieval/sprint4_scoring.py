@@ -793,6 +793,136 @@ def evaluate_paired_comparison(
     }
 
 
+def verify_aggregates_independently(
+    paired_report: Mapping[str, Any],
+    *,
+    abs_tolerance: float = 1e-12,
+) -> dict[str, Any]:
+    """Independently recompute arm macro-means, lift, targets, W/L/T, sign-test, and mean diffs (EV-04)."""
+    for arm_key in ("hybrid", "fts"):
+        arm = paired_report.get(arm_key)
+        if not isinstance(arm, Mapping):
+            raise ScoringValidationError(f"EV-04 recomputation failed: missing '{arm_key}' section.")
+        rows = arm.get("per_query")
+        aggs = arm.get("aggregates")
+        if not isinstance(rows, list) or not isinstance(aggs, Mapping):
+            raise ScoringValidationError(f"EV-04 recomputation failed: invalid '{arm_key}' structure.")
+        ans = [r for r in rows if r.get("is_answerable")]
+        if len(ans) != arm.get("n_answerable"):
+            raise ScoringValidationError(
+                f"EV-04 recomputation failed: {arm_key}.n_answerable={arm.get('n_answerable')} != {len(ans)}."
+            )
+        for m_key in ("hit_at_3", "recall_at_3", "mrr_at_10", "mrr_at_3", "primary_mrr"):
+            expected = (sum(float(r[m_key]) for r in ans) / len(ans)) if ans else None
+            reported = aggs.get(m_key)
+            if expected is None or reported is None:
+                if expected is not reported:
+                    raise ScoringValidationError(
+                        f"EV-04 recomputation failed: {arm_key}.{m_key} expected {expected!r}, got {reported!r}."
+                    )
+            elif abs(float(reported) - expected) > abs_tolerance:
+                raise ScoringValidationError(
+                    f"EV-04 recomputation failed: {arm_key}.{m_key} expected {expected!r}, got {reported!r}."
+                )
+
+    h_rows = {r["query_id"]: r for r in paired_report["hybrid"]["per_query"]}
+    f_rows = {r["query_id"]: r for r in paired_report["fts"]["per_query"]}
+    paired_stats = paired_report.get("paired_statistics") or {}
+    lift_map = paired_report.get("relative_lift") or {}
+    targets_map = paired_report.get("provisional_targets")
+
+    if isinstance(targets_map, Mapping):
+        h_hit3 = paired_report["hybrid"]["aggregates"].get("hit_at_3")
+        expected_hit3_target = (float(h_hit3) >= PROVISIONAL_HIT_AT_3_TARGET) if h_hit3 is not None else None
+        if targets_map.get("hit_at_3_ge_80pct") != expected_hit3_target:
+            raise ScoringValidationError(
+                f"EV-04 recomputation failed: provisional_targets.hit_at_3_ge_80pct expected "
+                f"{expected_hit3_target!r}, got {targets_map.get('hit_at_3_ge_80pct')!r}."
+            )
+        rep_lift_targets = targets_map.get("relative_lift_gt_35pct")
+        if not isinstance(rep_lift_targets, Mapping):
+            raise ScoringValidationError(
+                "EV-04 recomputation failed: provisional_targets.relative_lift_gt_35pct must be a mapping."
+            )
+    else:
+        rep_lift_targets = None
+
+    ans_qids = [qid for qid in sorted(h_rows) if h_rows[qid]["is_answerable"]]
+
+    for m_key in ("hit_at_3", "recall_at_3", "mrr_at_10", "mrr_at_3"):
+        exp_lift = compute_relative_lift(
+            paired_report["hybrid"]["aggregates"].get(m_key),
+            paired_report["fts"]["aggregates"].get(m_key),
+        )
+        rep_lift = lift_map.get(m_key) or {}
+        if exp_lift.get("status") != rep_lift.get("status"):
+            raise ScoringValidationError(
+                f"EV-04 recomputation failed: lift status mismatch for {m_key}."
+            )
+        if exp_lift.get("absolute_diff") is not None:
+            rep_abs = rep_lift.get("absolute_diff")
+            if rep_abs is None or abs(float(rep_abs) - float(exp_lift["absolute_diff"])) > abs_tolerance:
+                raise ScoringValidationError(
+                    f"EV-04 recomputation failed: absolute_diff mismatch for {m_key}."
+                )
+        if exp_lift.get("relative_improvement_pct") is not None:
+            if abs(float(rep_lift["relative_improvement_pct"]) - float(exp_lift["relative_improvement_pct"])) > abs_tolerance:
+                raise ScoringValidationError(
+                    f"EV-04 recomputation failed: relative_improvement_pct mismatch for {m_key}."
+                )
+        if rep_lift.get("meets_target") != exp_lift.get("meets_target"):
+            raise ScoringValidationError(
+                f"EV-04 recomputation failed: relative_lift[{m_key}].meets_target expected "
+                f"{exp_lift.get('meets_target')!r}, got {rep_lift.get('meets_target')!r}."
+            )
+        if rep_lift_targets is not None and rep_lift_targets.get(m_key) != exp_lift.get("meets_target"):
+            raise ScoringValidationError(
+                f"EV-04 recomputation failed: provisional_targets.relative_lift_gt_35pct[{m_key}] expected "
+                f"{exp_lift.get('meets_target')!r}, got {rep_lift_targets.get(m_key)!r}."
+            )
+
+        wins = sum(1 for qid in ans_qids if (float(h_rows[qid][m_key]) - float(f_rows[qid][m_key])) > abs_tolerance)
+        losses = sum(1 for qid in ans_qids if (float(f_rows[qid][m_key]) - float(h_rows[qid][m_key])) > abs_tolerance)
+        ties = sum(1 for qid in ans_qids if abs(float(h_rows[qid][m_key]) - float(f_rows[qid][m_key])) <= abs_tolerance)
+        rep_stat = paired_stats.get(m_key) or {}
+        if (rep_stat.get("wins"), rep_stat.get("losses"), rep_stat.get("ties")) != (wins, losses, ties):
+            raise ScoringValidationError(
+                f"EV-04 recomputation failed: W/L/T mismatch for {m_key}."
+            )
+        exp_sign = exact_two_sided_sign_test(wins, losses)
+        rep_p = (rep_stat.get("sign_test") or {}).get("p_value")
+        if rep_p is None or abs(float(rep_p) - float(exp_sign["p_value"])) > abs_tolerance:
+            raise ScoringValidationError(
+                f"EV-04 recomputation failed: sign_test p_value mismatch for {m_key}."
+            )
+
+        bt = rep_stat.get("bootstrap_ci")
+        if isinstance(bt, Mapping):
+            if bt.get("n_pairs") != len(ans_qids):
+                raise ScoringValidationError(
+                    f"EV-04 recomputation failed: bootstrap_ci.n_pairs expected {len(ans_qids)}, got {bt.get('n_pairs')!r}."
+                )
+            exp_obs_diff = (
+                sum(float(h_rows[qid][m_key]) - float(f_rows[qid][m_key]) for qid in ans_qids) / len(ans_qids)
+                if ans_qids
+                else None
+            )
+            rep_obs_diff = bt.get("observed_mean_diff")
+            if exp_obs_diff is None or rep_obs_diff is None:
+                if exp_obs_diff is not rep_obs_diff:
+                    raise ScoringValidationError(
+                        f"EV-04 recomputation failed: bootstrap_ci.observed_mean_diff for {m_key} expected "
+                        f"{exp_obs_diff!r}, got {rep_obs_diff!r}."
+                    )
+            elif abs(float(rep_obs_diff) - exp_obs_diff) > abs_tolerance:
+                raise ScoringValidationError(
+                    f"EV-04 recomputation failed: bootstrap_ci.observed_mean_diff for {m_key} expected "
+                    f"{exp_obs_diff!r}, got {rep_obs_diff!r}."
+                )
+
+    return {"ev04_recomputation_verified": True, "checked_metrics": 4}
+
+
 def serialize_results_deterministic(results: Mapping[str, Any]) -> str:
     """Emit canonical sorted JSON so repeated runs are byte-for-byte identical."""
     return json.dumps(results, indent=2, sort_keys=True, ensure_ascii=False)

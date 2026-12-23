@@ -15,6 +15,7 @@ from retrieval.ws10_4a_labeling import (
 )
 from retrieval.ws10_6_runner_adapter import (
     main as ws10_6_cli_main,
+    render_sprint4_evaluation_report_markdown,
     score_benchmark_runs,
     serialize_adapter_report,
 )
@@ -308,6 +309,10 @@ class WS106AdapterTests(unittest.TestCase):
         )
         self.assertEqual(res["overall"]["hybrid"]["n_empty_relevance"], 1)
         self.assertEqual(res["no_match_ranking_queries"][0]["query_id"], "EQ-02")
+        md_nm = render_sprint4_evaluation_report_markdown(res)
+        self.assertIn("evaluated split `Dev` (`6` ranking queries: `5` answerable, `1` empty `R(q)`; `2` behavior queries)", md_nm)
+        self.assertIn("No-Strict-Result Share (`[]` returned):", md_nm)
+        self.assertIn(res["no_match_ranking_queries"][0]["hybrid_returned_ids"][0], md_nm)
 
     def test_cli_score_and_ev03_fallback_rejection(self):
         # Hybrid arm with fallback_used=True violates EV-03
@@ -325,11 +330,16 @@ class WS106AdapterTests(unittest.TestCase):
                 split_filter="Dev",
             )
 
+        # Include a 4-item ranking on EQ-02 to confirm Top-10 is preserved (not sliced to Top-3)
+        pump_pool = [c["case_reference"] for c in self.corpus["eligible_cases"] if c["equipment_class_id"] == "EQ-PUMP"]
+        wide_h = copy.deepcopy(self.h_runs)
+        next(r for r in wide_h if r["query_id"] == "EQ-02")["ranked_ids"] = pump_pool[:4]
+
         with tempfile.TemporaryDirectory() as tmp:
             td = Path(tmp)
-            lp, hp, fp, outp = td / "labels.json", td / "h.json", td / "f.json", td / "report.json"
+            lp, hp, fp, outp, mdp = td / "labels.json", td / "h.json", td / "f.json", td / "report.json", td / "report.md"
             lp.write_text(json.dumps(self.labels), encoding="utf-8")
-            hp.write_text(json.dumps(self.h_runs), encoding="utf-8")
+            hp.write_text(json.dumps(wide_h), encoding="utf-8")
             fp.write_text(json.dumps(self.f_runs), encoding="utf-8")
             rc = ws10_6_cli_main([
                 "score",
@@ -338,9 +348,43 @@ class WS106AdapterTests(unittest.TestCase):
                 "--fts", str(fp),
                 "--split", "Dev",
                 "--out", str(outp),
+                "--markdown-out", str(mdp),
             ])
             self.assertEqual(rc, 0)
             self.assertTrue(outp.is_file())
+            self.assertTrue(mdp.is_file())
+            md_txt = mdp.read_text(encoding="utf-8")
+            self.assertIn("PROVISIONAL / NOT FROZEN", md_txt)
+            self.assertIn("EV-04 Independent Recomputation Verified", md_txt)
+            self.assertIn("Per-Query Ranking Results", md_txt)
+            self.assertIn("Hybrid Recall@3", md_txt)
+            self.assertIn("Hybrid MRR@3", md_txt)
+            self.assertIn("Hybrid Top-10", md_txt)
+            self.assertIn("R(q) Relevant IDs", md_txt)
+            self.assertIn(pump_pool[3], md_txt)
+            self.assertNotIn("26 ranking queries", md_txt)
+            self.assertIn("evaluated split `Dev` (`6` ranking queries: `6` answerable, `0` empty `R(q)`; `2` behavior queries)", md_txt)
+
+            # Confirm ALL split renders individual EQ-33..EQ-40 behavior rows & dynamic sample count
+            all_rep = score_benchmark_runs(
+                self.labels,
+                wide_h,
+                self.f_runs,
+                query_bank=self.qbank,
+                corpus_snapshot=self.corpus,
+                split_filter=None,
+            )
+            md_all = render_sprint4_evaluation_report_markdown(all_rep)
+            for beh_id in ("EQ-33", "EQ-34", "EQ-35", "EQ-36", "EQ-37", "EQ-38", "EQ-39", "EQ-40"):
+                self.assertIn(f"| `{beh_id}` |", md_all)
+            self.assertIn("evaluated split `ALL` (`32` ranking queries:", md_all)
+
+            # Confirm omitted metadata renders 'Unavailable' explicitly instead of guessing
+            legacy_payload = json.loads(outp.read_text(encoding="utf-8"))
+            legacy_payload.pop("per_query_metadata", None)
+            md_legacy = render_sprint4_evaluation_report_markdown(legacy_payload)
+            self.assertIn("Unavailable", md_legacy)
+            self.assertIn("Subgroup Breakdowns", render_sprint4_evaluation_report_markdown(json.loads(outp.read_text(encoding="utf-8"))))
 
 
 if __name__ == "__main__":

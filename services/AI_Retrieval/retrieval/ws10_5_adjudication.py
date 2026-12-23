@@ -561,7 +561,26 @@ def validate_adjudicated_bundle(
     }
 
 
-def _write_json(path: Path, payload: Mapping[str, Any]) -> None:
+def build_third_reviewer_decision_template(merged_bundle: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """Create an empty third-reviewer decision scaffold for every disputed/unresolved query (no fabricated decisions)."""
+    out: list[dict[str, Any]] = []
+    for entry in merged_bundle.get("adjudication_log", []):
+        if entry.get("resolution_status") != "PENDING_THIRD_REVIEWER":
+            continue
+        out.append({
+            "query_id": entry["query_id"],
+            "equipment_class_id": entry.get("equipment_class_id"),
+            "first_labeler_relevant": list(entry.get("first_relevant") or []),
+            "second_labeler_relevant": list(entry.get("second_relevant") or []),
+            "third_reviewer_id": "",
+            "resolved_relevant_case_references": [],
+            "empty_relevance_confirmed": False,
+            "resolution_reason": "",
+        })
+    return out
+
+
+def _write_json(path: Path, payload: Mapping[str, Any] | Sequence[Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
@@ -577,6 +596,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     p_merge.add_argument("--corpus", type=Path, default=DEFAULT_CORPUS_SNAPSHOT_PATH)
     p_merge.add_argument("--out", type=Path, required=True)
     p_merge.add_argument("--report-out", type=Path, default=None)
+    p_merge.add_argument("--decisions-template-out", type=Path, default=None)
     p_merge.add_argument("--allow-incomplete-preview", action="store_true")
 
     p_adj = sub.add_parser("adjudicate", help="Apply distinct third-reviewer decisions to a merged WS-10.5 bundle")
@@ -611,6 +631,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             if args.report_out is not None:
                 args.report_out.parent.mkdir(parents=True, exist_ok=True)
                 args.report_out.write_text(render_adjudication_report_markdown(merged), encoding="utf-8")
+            if args.decisions_template_out is not None:
+                _write_json(args.decisions_template_out, build_third_reviewer_decision_template(merged))
             print(json.dumps({"merged": True, "out": str(args.out), "agreement": merged["agreement"], "ready_for_g3_freeze": merged["ready_for_g3_freeze"]}, indent=2))
             return 0
         if args.command == "adjudicate":

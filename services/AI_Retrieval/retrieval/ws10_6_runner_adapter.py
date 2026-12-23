@@ -24,6 +24,7 @@ from .sprint4_scoring import (
     evaluate_paired_comparison,
     normalize_scored_candidates,
     serialize_results_deterministic,
+    verify_aggregates_independently,
 )
 from .ws10_4a_labeling import (
     DEFAULT_CORPUS_SNAPSHOT_PATH,
@@ -262,6 +263,7 @@ def score_benchmark_runs(
     h_parity: list[ArmEvaluationContext] = []
     f_parity: list[ArmEvaluationContext] = []
     no_match_queries: list[dict[str, Any]] = []
+    per_query_metadata: dict[str, dict[str, Any]] = {}
 
     for q in ranking_qs:
         qid = q["query_id"]
@@ -272,6 +274,11 @@ def score_benchmark_runs(
         hr = h_by_id[qid]
         fr = f_by_id[qid]
         rel = list(label_map[qid]["relevant_case_references"])
+        per_query_metadata[qid] = {
+            "query_category": q.get("query_category"),
+            "equipment_class_id": q.get("equipment_class_id"),
+            "relevant_ids": rel,
+        }
         h_ranked = _extract_ranked_ids_for_run(
             hr,
             known_case_ids=known_case_ids,
@@ -325,6 +332,7 @@ def score_benchmark_runs(
         known_case_ids=known_case_ids,
         config=config,
     )
+    ev04_check = verify_aggregates_independently(paired)
     behavior_summary = (
         evaluate_behavior_traps(behavior_qs, h_by_id, f_by_id, evaluation_org_id=eval_org_id)
         if behavior_qs
@@ -334,7 +342,9 @@ def score_benchmark_runs(
     return {
         "split_filter": split_filter or "ALL",
         "require_adjudicated": require_adjudicated,
+        "ev04_recomputation_verified": ev04_check["ev04_recomputation_verified"],
         "overall": paired,
+        "per_query_metadata": per_query_metadata,
         "by_category": _subgroup_summary(
             paired["hybrid"]["per_query"],
             paired["fts"]["per_query"],
@@ -350,6 +360,212 @@ def score_benchmark_runs(
         "no_match_ranking_queries": no_match_queries,
         "behavior_traps": behavior_summary,
     }
+
+
+def _fmt_metric(val: Optional[float]) -> str:
+    return "N/A" if val is None else f"{val:.4f}"
+
+
+def _fmt_md_cell(val: Any) -> str:
+    return str(val).replace("|", "/")
+
+
+def _fmt_id_list(ids: Any, *, empty_text: str = "(none)") -> str:
+    if ids is None:
+        return "Unavailable"
+    seq = list(ids)
+    if not seq:
+        return empty_text
+    return ", ".join(_fmt_md_cell(x) for x in seq)
+
+
+def render_sprint4_evaluation_report_markdown(
+    report: Mapping[str, Any],
+    *,
+    baseline_label: str = "PostgreSQL FTS (pending OD-05 confirmation)",
+    corpus_summary: Optional[str] = None,
+    adjudication_summary: Optional[str] = None,
+    latency_summary: Optional[str] = None,
+) -> str:
+    """Render Master Plan v3.1 §15.7 / EV-06 compliant Markdown report from score_benchmark_runs() output."""
+    overall = report["overall"]
+    verify_aggregates_independently(overall)
+    h_agg = overall["hybrid"]["aggregates"]
+    f_agg = overall["fts"]["aggregates"]
+    lift = overall["relative_lift"]
+    stats = overall["paired_statistics"]
+    targets = overall["provisional_targets"]
+    status_banner = (
+        "APPROVED / ADJUDICATED"
+        if report.get("require_adjudicated") and overall.get("protocol_status") == "APPROVED"
+        else f"PROVISIONAL / NOT FROZEN ({overall.get('protocol_status')}, split={report.get('split_filter')})"
+    )
+
+    lines = [
+        "# Sprint 4 Retrieval Evaluation Report (EV-06 Format)",
+        "",
+        f"- **Governance Status:** `{status_banner}`",
+        f"- **Split Evaluated:** `{report.get('split_filter')}` (`require_adjudicated={report.get('require_adjudicated')}`)",
+        f"- **Baseline Arm:** {baseline_label}",
+        f"- **EV-03 Candidate Parity Verified:** `{overall.get('ev03_parity_verified')}`",
+        f"- **EV-04 Independent Recomputation Verified:** `{report.get('ev04_recomputation_verified', True)}`",
+        f"- **Corpus Snapshot / Exclusions:** {corpus_summary or 'See manifest (synthetic corpus; team-labelled)'}",
+        f"- **WS-10.5 Adjudication Summary:** {adjudication_summary or 'See WS-10.5 adjudication log'}",
+        f"- **Latency (p50 / p95):** {latency_summary or 'Pending live PostgreSQL + E5 timing from WS-11'}",
+        "",
+        "## 1. Overall Aggregates, Lift & Paired Statistics (`§15.4`, `§15.7`)",
+        "",
+        "| Metric | Hybrid | FTS Baseline | Absolute Delta | Relative Lift (%) | >35% Target | W / L / T | Sign Test p | 95% Bootstrap CI & Interpretation |",
+        "|---|---|---|---|---|---|---|---|---|",
+    ]
+    for m in ("hit_at_3", "recall_at_3", "mrr_at_10", "mrr_at_3"):
+        li = lift[m]
+        st = stats[m]
+        bt = st["bootstrap_ci"]
+        pct_s = "not computable (zero baseline)" if li["status"] == "not_computable_zero_baseline" else (
+            f"{li['relative_improvement_pct']:.2f}%" if li["relative_improvement_pct"] is not None else "N/A"
+        )
+        tgt_s = "N/A" if li["meets_target"] is None else ("MET" if li["meets_target"] else "MISSED")
+        ci_s = (
+            f"[{bt['ci_low']:.4f}, {bt['ci_high']:.4f}] ({bt['interpretation']})"
+            if bt["ci_low"] is not None
+            else str(bt["interpretation"])
+        )
+        lines.append(
+            f"| `{m}` | `{_fmt_metric(h_agg.get(m))}` | `{_fmt_metric(f_agg.get(m))}` | "
+            f"`{_fmt_metric(li.get('absolute_diff'))}` | `{pct_s}` | `{tgt_s}` | "
+            f"`{st['wins']}/{st['losses']}/{st['ties']}` | `{st['sign_test']['p_value']:.4f}` | `{ci_s}` |"
+        )
+
+    lines.extend([
+        "",
+        f"- **Provisional `Hit@3 >= 80%` Target:** `{targets.get('hit_at_3_ge_80pct')}`",
+        f"- **Answerable Queries:** `{overall['hybrid']['n_answerable']}` | **Empty `R(q)` Ranking Queries:** `{overall['hybrid']['n_empty_relevance']}`",
+        "",
+        "## 2. Subgroup Breakdowns (`by_equipment_class` & `by_category`)",
+        "",
+        "| Dimension | Group | Answerable | Hybrid Hit@3 | FTS Hit@3 | Hybrid Recall@3 | FTS Recall@3 | Hybrid MRR@3 | FTS MRR@3 | Hybrid MRR@10 | FTS MRR@10 |",
+        "|---|---|---|---|---|---|---|---|---|---|---|",
+    ])
+    for dim_name, key in (("Class", "by_equipment_class"), ("Category", "by_category")):
+        for grp, vals in sorted((report.get(key) or {}).items()):
+            hy = vals.get("hybrid") or {}
+            ft = vals.get("fts") or {}
+            lines.append(
+                f"| {dim_name} | {_fmt_md_cell(grp)} | `{vals['n_answerable']}` | "
+                f"`{_fmt_metric(hy.get('hit_at_3'))}` | `{_fmt_metric(ft.get('hit_at_3'))}` | "
+                f"`{_fmt_metric(hy.get('recall_at_3'))}` | `{_fmt_metric(ft.get('recall_at_3'))}` | "
+                f"`{_fmt_metric(hy.get('mrr_at_3'))}` | `{_fmt_metric(ft.get('mrr_at_3'))}` | "
+                f"`{_fmt_metric(hy.get('mrr_at_10'))}` | `{_fmt_metric(ft.get('mrr_at_10'))}` |"
+            )
+
+    lines.extend([
+        "",
+        "## 3. Per-Query Ranking Results",
+        "",
+        "| Query ID | Category | Equipment Class | Answerable | R(q) Relevant IDs | Hybrid Top-10 | FTS Top-10 | Hybrid Hit@3 | FTS Hit@3 | Hybrid Recall@3 | FTS Recall@3 | Hybrid RR@3 | FTS RR@3 | Hybrid RR@10 | FTS RR@10 |",
+        "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|",
+    ])
+    h_by_q = {r["query_id"]: r for r in overall["hybrid"]["per_query"]}
+    f_by_q = {r["query_id"]: r for r in overall["fts"]["per_query"]}
+    meta_map = report.get("per_query_metadata") or {}
+    has_missing_meta = False
+    for qid in sorted(h_by_q):
+        hq, fq = h_by_q[qid], f_by_q[qid]
+        qm = meta_map.get(qid)
+        if isinstance(qm, Mapping):
+            cat_s = _fmt_md_cell(qm.get("query_category") or "Unavailable")
+            cls_s = _fmt_md_cell(qm.get("equipment_class_id") or "Unavailable")
+            rq_s = _fmt_id_list(qm.get("relevant_ids"), empty_text="[] (no-match)")
+        else:
+            has_missing_meta = True
+            cat_s = "Unavailable"
+            cls_s = "Unavailable"
+            rq_s = "Unavailable"
+        lines.append(
+            f"| `{qid}` | {cat_s} | {cls_s} | `{hq['is_answerable']}` | `{rq_s}` | "
+            f"`{_fmt_id_list(hq.get('ranked_top10'))}` | `{_fmt_id_list(fq.get('ranked_top10'))}` | "
+            f"`{_fmt_metric(hq.get('hit_at_3'))}` | `{_fmt_metric(fq.get('hit_at_3'))}` | "
+            f"`{_fmt_metric(hq.get('recall_at_3'))}` | `{_fmt_metric(fq.get('recall_at_3'))}` | "
+            f"`{_fmt_metric(hq.get('mrr_at_3'))}` | `{_fmt_metric(fq.get('mrr_at_3'))}` | "
+            f"`{_fmt_metric(hq.get('mrr_at_10'))}` | `{_fmt_metric(fq.get('mrr_at_10'))}` |"
+        )
+    if has_missing_meta:
+        lines.extend([
+            "",
+            "- *Note:* `per_query_metadata` was absent from the input report payload for one or more queries; `Category`, `Equipment Class`, and `R(q)` are shown as `Unavailable` rather than inferred.",
+        ])
+
+    bt_rep = report.get("behavior_traps") or {}
+    bt_per_q = bt_rep.get("per_query")
+    n_beh = bt_rep.get("n_behavior_queries", 0)
+    lines.extend([
+        "",
+        "## 4. Behavior Traps & No-Match Queries",
+        "",
+        f"- **Behavior Traps Passed:** Hybrid `{bt_rep.get('hybrid_passed', 0)}/{n_beh}` · FTS `{bt_rep.get('fts_passed', 0)}/{n_beh}`",
+    ])
+    if isinstance(bt_per_q, list) and bt_per_q:
+        lines.extend([
+            "",
+            "| Query ID | Category | Equipment Class | Hybrid Pass | Hybrid Returned | Hybrid Reason | FTS Pass | FTS Returned | FTS Reason |",
+            "|---|---|---|---|---|---|---|---|---|",
+        ])
+        for row in sorted(bt_per_q, key=lambda x: str(x.get("query_id", ""))):
+            hy = row.get("hybrid") or {}
+            ft = row.get("fts") or {}
+            lines.append(
+                f"| `{row.get('query_id', 'Unavailable')}` | {_fmt_md_cell(row.get('query_category', 'Unavailable'))} | "
+                f"{_fmt_md_cell(row.get('equipment_class_id', 'Unavailable'))} | "
+                f"`{hy.get('passed')}` | `{_fmt_id_list(hy.get('returned_ids'))}` | {_fmt_md_cell(hy.get('reason', 'Unavailable'))} | "
+                f"`{ft.get('passed')}` | `{_fmt_id_list(ft.get('returned_ids'))}` | {_fmt_md_cell(ft.get('reason', 'Unavailable'))} |"
+            )
+    elif n_beh > 0:
+        lines.append("- *Per-query behavior outcomes (`EQ-33`–`EQ-40`) are unavailable in this report payload.*")
+    else:
+        lines.append("- *No behavior queries in the evaluated split.*")
+
+    no_match_raw = report.get("no_match_ranking_queries")
+    n_empty_agg = overall["hybrid"].get("n_empty_relevance", 0)
+    lines.append("")
+    if isinstance(no_match_raw, list):
+        lines.append(f"- **No-Match Ranking Queries (`R(q) = []`):** `{len(no_match_raw)}`")
+        if no_match_raw:
+            h_strict = sum(1 for nm in no_match_raw if len(nm.get("hybrid_returned_ids") or []) == 0)
+            f_strict = sum(1 for nm in no_match_raw if len(nm.get("fts_returned_ids") or []) == 0)
+            n_nm = len(no_match_raw)
+            lines.extend([
+                f"- **No-Strict-Result Share (`[]` returned):** Hybrid `{h_strict}/{n_nm}` · FTS `{f_strict}/{n_nm}`",
+                "",
+                "| Query ID | Hybrid Strict Empty? | Hybrid Returned Case IDs | FTS Strict Empty? | FTS Returned Case IDs |",
+                "|---|---|---|---|---|",
+            ])
+            for nm in sorted(no_match_raw, key=lambda x: str(x.get("query_id", ""))):
+                h_ids = nm.get("hybrid_returned_ids")
+                f_ids = nm.get("fts_returned_ids")
+                h_empty = (len(h_ids) == 0) if h_ids is not None else "Unavailable"
+                f_empty = (len(f_ids) == 0) if f_ids is not None else "Unavailable"
+                lines.append(
+                    f"| `{nm.get('query_id', 'Unavailable')}` | `{h_empty}` | `{_fmt_id_list(h_ids)}` | `{f_empty}` | `{_fmt_id_list(f_ids)}` |"
+                )
+        elif n_empty_agg > 0:
+            lines.append("- *No-match returned case IDs unavailable in report payload (`n_empty_relevance > 0` but `no_match_ranking_queries` is empty).*")
+        else:
+            lines.append("- *None in the evaluated split.*")
+    else:
+        lines.append("- **No-Match Ranking Queries (`R(q) = []`):** `Unavailable` *(field omitted from report payload)*")
+
+    split_val = report.get("split_filter", "unknown")
+    n_ranking = overall["hybrid"].get("n_total_queries", len(h_by_q))
+    n_ans = overall["hybrid"].get("n_answerable", 0)
+    lines.extend([
+        "",
+        "## 5. Limitations & Governance (`§15.7`, `§16`)",
+        "",
+        f"- Synthetic evaluation corpus (`030_seed_kb_v2_adapted.sql`), evaluated split `{split_val}` (`{n_ranking}` ranking queries: `{n_ans}` answerable, `{n_empty_agg}` empty `R(q)`; `{n_beh}` behavior queries), and team-labelled ground truth unless `OD-11` practitioner review is completed.",
+        "",
+    ])
+    return "\n".join(lines)
 
 
 def serialize_adapter_report(report: Mapping[str, Any]) -> str:
@@ -381,6 +597,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     p_score.add_argument("--tie-break", choices=("case_reference", "case_id"), default="case_reference")
     p_score.add_argument("--require-adjudicated", action="store_true")
     p_score.add_argument("--out", type=Path, default=None)
+    p_score.add_argument("--markdown-out", type=Path, default=None)
 
     args = parser.parse_args(argv)
     if args.command == "score":
@@ -410,6 +627,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         if args.out is not None:
             args.out.parent.mkdir(parents=True, exist_ok=True)
             args.out.write_text(rendered + "\n", encoding="utf-8")
+        if args.markdown_out is not None:
+            args.markdown_out.parent.mkdir(parents=True, exist_ok=True)
+            args.markdown_out.write_text(render_sprint4_evaluation_report_markdown(report), encoding="utf-8")
         print(rendered)
         return 0
     return 1
