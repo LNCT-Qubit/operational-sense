@@ -3,6 +3,8 @@ import { badRequest, payloadTooLarge, unsupportedMediaType } from '../../http/er
 import { compileValidator, headerValue } from '../../http/validation';
 import type { HttpRequest } from '../../http/types';
 import { isUuid } from '../../middleware/auth';
+import { EVIDENCE_ITEM_SCHEMA, parseEvidenceList } from '../cases/case.validation';
+import type { RiskTier } from '../cases/case.types';
 import type {
   AttachmentMediaType,
   CaptureMode,
@@ -115,6 +117,17 @@ const DECISION_SCHEMA = {
   properties: {
     decision: { type: 'string', enum: ['APPROVED', 'REJECTED'] },
     comment: { type: ['string', 'null'], maxLength: 4000 },
+    risk_tier: { type: 'string', enum: ['TIER_1', 'TIER_2', 'TIER_3'] },
+    evidence: {
+      type: 'array',
+      maxItems: 20,
+      items: EVIDENCE_ITEM_SCHEMA,
+    },
+    evidenceRefs: {
+      type: 'array',
+      maxItems: 20,
+      items: EVIDENCE_ITEM_SCHEMA,
+    },
     verification_checklist: {
       type: 'object',
       additionalProperties: false,
@@ -147,6 +160,9 @@ const checkPatchShape = compileValidator<Record<string, unknown>>(PATCH_SCHEMA);
 const checkDecisionShape = compileValidator<{
   decision: DraftDecision;
   comment?: string | null;
+  risk_tier?: RiskTier;
+  evidence?: unknown[];
+  evidenceRefs?: unknown[];
   verification_checklist?: Partial<VerificationChecklist>;
   review_duration_ms?: number;
   refined_fields?: RefinedDraftFields & { observed_outcome?: ObservedOutcome };
@@ -400,9 +416,17 @@ export function validateDecision(body: unknown): DecideDraftInput {
     };
   }
 
+  const seen = new Set<string>();
+  const evidence = [
+    ...parseEvidenceList(parsed.evidence, 'evidence', seen),
+    ...parseEvidenceList(parsed.evidenceRefs, 'evidenceRefs', seen),
+  ];
+
   return {
     decision: parsed.decision,
     comment,
+    ...(parsed.risk_tier ? { risk_tier: parsed.risk_tier } : {}),
+    ...(evidence.length > 0 ? { evidence } : {}),
     ...(parsed.verification_checklist
       ? { verification_checklist: parsed.verification_checklist as VerificationChecklist }
       : {}),

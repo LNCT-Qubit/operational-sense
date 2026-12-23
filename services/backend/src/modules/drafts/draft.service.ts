@@ -1,7 +1,9 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { notFound } from '../../http/errors';
+import { forbidden, notFound } from '../../http/errors';
 import type { Logger } from '../../http/logger';
 import type { AuthContext } from '../../middleware/auth';
+import { REVIEWER_ROLES } from '../cases/case-lifecycle';
+import type { ReviewerRole } from '../cases/case.types';
 import type { RetrievalClient } from '../search/retrieval.client';
 import type { AttachmentStorage } from './attachment-storage';
 import type {
@@ -43,11 +45,16 @@ export class TechnicianDraftService {
   }
 
   async decide(ctx: AuthContext, draftId: string, input: DecideDraftInput): Promise<DecideDraftResult> {
-    const reviewerRole = ctx.role === 'ADMIN' ? 'ADMIN' : 'SUPERVISOR';
+    if (!REVIEWER_ROLES.has(ctx.role)) {
+      throw forbidden('Only a supervisor, reliability engineer or admin can decide a draft.');
+    }
+    // Preserve the caller's exact authenticated role (never demote RELIABILITY_ENGINEER to SUPERVISOR).
+    const reviewerRole = ctx.role as ReviewerRole;
     const res = await this.store.decideDraft(ctx.organizationId, ctx.userId, draftId, input, reviewerRole);
+    const pendingSecondApproval = Boolean(res.pendingSecondApproval);
     let indexed = false;
 
-    if (res.promotedCaseId && this.retrieval) {
+    if (res.promotedCaseId && !pendingSecondApproval && this.retrieval) {
       try {
         const embedRes = await this.retrieval.embedCase({
           organizationId: ctx.organizationId,
@@ -66,6 +73,11 @@ export class TechnicianDraftService {
       draft: res.detail,
       indexed_for_retrieval: indexed,
       next_pending_draft_id: res.nextPendingDraftId,
+      case_status: res.caseStatus ?? null,
+      approval_count: res.approvalCount ?? null,
+      required_approvals: res.requiredApprovals ?? null,
+      review_cycle: res.reviewCycle ?? null,
+      pending_second_approval: pendingSecondApproval,
     };
   }
 

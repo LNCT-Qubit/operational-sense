@@ -1,4 +1,5 @@
 import type { Role } from '../../middleware/auth';
+import type { CaseStatus, DecisionEvidenceRef, RiskTier } from '../cases/case.types';
 
 export type CaptureMode = 'voice' | 'text';
 export type DraftStatus = 'DRAFT' | 'PENDING_REVIEW' | 'APPROVED' | 'REJECTED';
@@ -29,18 +30,32 @@ export interface DecideDraftInput {
   verification_checklist?: VerificationChecklist;
   review_duration_ms?: number;
   refined_fields?: RefinedDraftFields;
+  /** Optional explicit evidence refs (`{ kind, id }` or `media_`/`att_`/`rec_` prefixed strings). */
+  evidence?: DecisionEvidenceRef[];
+  /** Optional risk tier when promoting an unlinked draft (defaults to TIER_1; TIER_3 requires 2 distinct approvals). */
+  risk_tier?: RiskTier;
 }
 
 export interface DecideDraftRepoResult {
   detail: TechnicianDraftDetail;
   promotedCaseId: string | null;
   nextPendingDraftId: string | null;
+  caseStatus?: CaseStatus | null;
+  approvalCount?: number | null;
+  requiredApprovals?: number | null;
+  reviewCycle?: number | null;
+  pendingSecondApproval?: boolean;
 }
 
 export interface DecideDraftResult {
   draft: TechnicianDraftDetail;
   indexed_for_retrieval: boolean;
   next_pending_draft_id: string | null;
+  case_status: CaseStatus | null;
+  approval_count: number | null;
+  required_approvals: number | null;
+  review_cycle: number | null;
+  pending_second_approval: boolean;
 }
 
 export interface TechnicianDraftRow {

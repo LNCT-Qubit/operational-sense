@@ -2,10 +2,13 @@ import { ApiError, badRequest, conflict, forbidden, notFound } from '../../http/
 import type { AuthContext } from '../../middleware/auth';
 import type { RetrievalClient } from '../search/retrieval.client';
 import type { Logger } from '../../http/logger';
+import { redactCaseForViewer, REVIEWER_ROLES } from './case-lifecycle';
 import type {
   CaseDecisionResult,
   CaseDecisionRow,
   CaseListFilter,
+  CaseReopenResult,
+  CaseReviewDetail,
   CaseStore,
   CaseSubmitResult,
   CreateCaseInput,
@@ -18,11 +21,11 @@ import type {
   ReviewDecision,
   ReviewDecisionInput,
   ReviewerRole,
+  ReviewQueueResult,
   SupervisorDashboardSummary,
 } from './case.types';
 
 const SAFETY_BANNER = 'Diagnosis is not confirmed — perform one check at a time.';
-const REVIEWER_ROLES = new Set(['SUPERVISOR', 'RELIABILITY_ENGINEER', 'ADMIN']);
 
 export class CaseService {
   constructor(
@@ -54,20 +57,26 @@ export class CaseService {
     return this.store.createCase(ctx.organizationId, ctx.userId, input);
   }
 
-  list(ctx: AuthContext, filter: CaseListFilter) {
-    return this.store.listCases(ctx.organizationId, filter);
+  async list(ctx: AuthContext, filter: CaseListFilter) {
+    const viewer = { userId: ctx.userId, role: ctx.role };
+    const result = await this.store.listCases(ctx.organizationId, filter, viewer);
+    return {
+      ...result,
+      items: result.items.map((row) => redactCaseForViewer(row, viewer)),
+    };
   }
 
   async get(ctx: AuthContext, caseId: string): Promise<OperationalCaseRow> {
-    const item = await this.store.getCase(ctx.organizationId, caseId);
+    const viewer = { userId: ctx.userId, role: ctx.role };
+    const item = await this.store.getCase(ctx.organizationId, caseId, viewer);
     if (!item) throw notFound('Case not found.', 'CASE_NOT_FOUND');
-    return item;
+    return redactCaseForViewer(item, viewer);
   }
 
   async patch(ctx: AuthContext, caseId: string, patch: PatchCaseInput): Promise<OperationalCaseRow> {
-    const updated = await this.store.patchCase(ctx.organizationId, ctx.userId, caseId, patch);
+    const updated = await this.store.patchCase(ctx.organizationId, ctx.userId, ctx.role, caseId, patch);
     if (!updated) throw notFound('Case not found.', 'CASE_NOT_FOUND');
-    return updated;
+    return redactCaseForViewer(updated, { userId: ctx.userId, role: ctx.role });
   }
 
   async remove(ctx: AuthContext, caseId: string): Promise<void> {
@@ -125,13 +134,18 @@ export class CaseService {
           })),
         });
         if (rec?.check_title && rec?.procedure) {
+          const checkTitle = rec.check_title;
           const tier = (rec.tier === 1 || rec.tier === 2 || rec.tier === 3 ? rec.tier : 1) as 1 | 2 | 3;
+          const matchedCandidate = remaining.find(
+            (c) => c.check_measurement.trim().toLowerCase() === checkTitle.trim().toLowerCase(),
+          );
+          const requiresApproval = tier === 3 || Boolean(matchedCandidate?.supervisor_approval_required);
           proposal = {
             safety_banner: SAFETY_BANNER,
             step_order: stepOrder,
             tier,
-            requires_supervisor_approval: tier === 3,
-            check_title: rec.check_title,
+            requires_supervisor_approval: requiresApproval,
+            check_title: checkTitle,
             procedure: rec.procedure,
             safety_warning: rec.safety_warning ?? null,
             cited_case_ids: rec.cited_case_ids ?? [],
@@ -191,6 +205,7 @@ export class CaseService {
     await this.store.logCaseAudit(ctx.organizationId, ctx.userId, caseId, 'AI_CHECK_PROPOSED', {
       step_order: proposal.step_order,
       tier: proposal.tier,
+      requires_supervisor_approval: proposal.requires_supervisor_approval,
       check_title: proposal.check_title,
       cited_case_ids: proposal.cited_case_ids,
     });
@@ -201,33 +216,33 @@ export class CaseService {
   async logGuidedStep(ctx: AuthContext, caseId: string, input: LogGuidedStepInput): Promise<GuidedSessionStepRow> {
     await this.get(ctx, caseId);
 
-    const isReviewer = REVIEWER_ROLES.has(ctx.role);
-    if (input.tier === 3 && !input.supervisor_preapproved_by && !isReviewer) {
-      throw new ApiError(
-        403,
-        'TIER3_SUPERVISOR_APPROVAL_REQUIRED',
-        'Tier 3 intrusive actions require supervisor pre-approval before logging or execution.',
-      );
+    if (input.tier === 3) {
+      if (!input.supervisor_preapproved_by) {
+        throw new ApiError(
+          403,
+          'TIER3_SUPERVISOR_APPROVAL_REQUIRED',
+          'Tier 3 intrusive actions require explicit pre-approval from another supervisor, reliability engineer, or admin.',
+        );
+      }
+      if (input.supervisor_preapproved_by.toLowerCase() === ctx.userId.toLowerCase()) {
+        throw new ApiError(
+          403,
+          'SELF_APPROVAL_PROHIBITED',
+          'A user cannot pre-approve their own Tier 3 guided troubleshooting step.',
+        );
+      }
     }
 
-    const preapprovedBy =
-      input.tier === 3 && !input.supervisor_preapproved_by && isReviewer
-        ? ctx.userId
-        : input.supervisor_preapproved_by;
-
-    return this.store.insertGuidedStep(ctx.organizationId, ctx.userId, caseId, {
-      ...input,
-      supervisor_preapproved_by: preapprovedBy,
-    });
+    return this.store.insertGuidedStep(ctx.organizationId, ctx.userId, caseId, input);
   }
 
   async resolveCase(ctx: AuthContext, caseId: string, input: ResolveCaseInput): Promise<OperationalCaseRow> {
-    const resolved = await this.store.resolveCase(ctx.organizationId, ctx.userId, caseId, input);
+    const resolved = await this.store.resolveCase(ctx.organizationId, ctx.userId, ctx.role, caseId, input);
     if (!resolved) throw notFound('Case not found.', 'CASE_NOT_FOUND');
-    return resolved;
+    return redactCaseForViewer(resolved, { userId: ctx.userId, role: ctx.role });
   }
 
-  // ---- S3-09 lifecycle / audit ------------------------------------------------------------
+  // ---- S3-09 / Migration 019 lifecycle / review queue / audit -----------------------------
 
   async submit(ctx: AuthContext, caseId: string): Promise<CaseSubmitResult> {
     const res = await this.store.submitCase(ctx.organizationId, ctx.userId, ctx.role, caseId);
@@ -235,7 +250,19 @@ export class CaseService {
     return res;
   }
 
-  /** Verify (approve). Tier 3 cases need two distinct reviewers; the first leaves the case UNDER_REVIEW. */
+  async resubmit(ctx: AuthContext, caseId: string): Promise<CaseSubmitResult> {
+    const res = await this.store.submitCase(ctx.organizationId, ctx.userId, ctx.role, caseId, { requireReopened: true });
+    if (!res) throw notFound('Case not found.', 'CASE_NOT_FOUND');
+    return res;
+  }
+
+  async reopen(ctx: AuthContext, caseId: string): Promise<CaseReopenResult> {
+    const res = await this.store.reopenCase(ctx.organizationId, ctx.userId, ctx.role, caseId);
+    if (!res) throw notFound('Case not found.', 'CASE_NOT_FOUND');
+    return res;
+  }
+
+  /** Verify (approve). Tier 3 cases need two distinct reviewers; the first keeps the case SUBMITTED (excluded). */
   async verify(ctx: AuthContext, caseId: string, input: ReviewDecisionInput) {
     const res = await this.decide(ctx, caseId, 'APPROVED', input);
     let indexed = false;
@@ -264,6 +291,22 @@ export class CaseService {
   async listDecisions(ctx: AuthContext, caseId: string): Promise<CaseDecisionRow[]> {
     await this.get(ctx, caseId);
     return this.store.listDecisions(ctx.organizationId, caseId);
+  }
+
+  reviewQueue(ctx: AuthContext, limit: number, offset: number): Promise<ReviewQueueResult> {
+    if (!REVIEWER_ROLES.has(ctx.role)) {
+      throw forbidden('Only a supervisor, reliability engineer or admin can access the review queue.');
+    }
+    return this.store.getReviewQueue(ctx.organizationId, limit, offset);
+  }
+
+  async reviewDetail(ctx: AuthContext, caseId: string): Promise<CaseReviewDetail> {
+    if (!REVIEWER_ROLES.has(ctx.role)) {
+      throw forbidden('Only a supervisor, reliability engineer or admin can inspect case review details.');
+    }
+    const detail = await this.store.getReviewDetail(ctx.organizationId, ctx, caseId);
+    if (!detail) throw notFound('Case not found.', 'CASE_NOT_FOUND');
+    return detail;
   }
 
   private async decide(
