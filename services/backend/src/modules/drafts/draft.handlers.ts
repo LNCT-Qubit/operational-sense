@@ -115,6 +115,11 @@ export function createDraftHandlers(service: TechnicianDraftService, maxAttachme
       draft: draftDetailView(result.draft),
       indexed_for_retrieval: result.indexed_for_retrieval,
       next_pending_draft_id: result.next_pending_draft_id,
+      case_status: result.case_status,
+      approval_count: result.approval_count,
+      required_approvals: result.required_approvals,
+      review_cycle: result.review_cycle,
+      pending_second_approval: result.pending_second_approval,
     });
   });
 

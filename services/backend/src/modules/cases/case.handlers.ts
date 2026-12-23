@@ -3,6 +3,7 @@ import { headerValue, parsePagination, requireUuidParam } from '../../http/valid
 import {
   parseCaseListQuery,
   validateCreateCase,
+  validateEmptyLifecycleBody,
   validateLogGuidedStep,
   validatePatchCase,
   validateResolveCase,
@@ -29,6 +30,18 @@ export function createCaseHandlers(service: CaseService) {
       limit,
       offset,
     });
+  });
+
+  const reviewQueue: Handler = asyncHandler(async (req, res) => {
+    const { limit, offset } = parsePagination(req.query);
+    const result = await service.reviewQueue(req.auth!, limit, offset);
+    res.status(200).json(result);
+  });
+
+  const reviewDetail: Handler = asyncHandler(async (req, res) => {
+    const caseId = requireUuidParam(req.params.id, 'case id');
+    const detail = await service.reviewDetail(req.auth!, caseId);
+    res.status(200).json({ case: detail });
   });
 
   const get: Handler = asyncHandler(async (req, res) => {
@@ -78,7 +91,22 @@ export function createCaseHandlers(service: CaseService) {
 
   const submit: Handler = asyncHandler(async (req, res) => {
     const caseId = requireUuidParam(req.params.id, 'case id');
+    validateEmptyLifecycleBody(req.body);
     const result = await service.submit(req.auth!, caseId);
+    res.status(200).json(result);
+  });
+
+  const resubmit: Handler = asyncHandler(async (req, res) => {
+    const caseId = requireUuidParam(req.params.id, 'case id');
+    validateEmptyLifecycleBody(req.body);
+    const result = await service.resubmit(req.auth!, caseId);
+    res.status(200).json(result);
+  });
+
+  const reopen: Handler = asyncHandler(async (req, res) => {
+    const caseId = requireUuidParam(req.params.id, 'case id');
+    validateEmptyLifecycleBody(req.body);
+    const result = await service.reopen(req.auth!, caseId);
     res.status(200).json(result);
   });
 
@@ -117,6 +145,8 @@ export function createCaseHandlers(service: CaseService) {
   return {
     create,
     list,
+    reviewQueue,
+    reviewDetail,
     get,
     patch,
     remove,
@@ -125,6 +155,8 @@ export function createCaseHandlers(service: CaseService) {
     logGuidedStep,
     resolveCase,
     submit,
+    resubmit,
+    reopen,
     verify,
     reject,
     revoke,

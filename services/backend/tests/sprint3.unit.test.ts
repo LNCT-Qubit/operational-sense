@@ -23,12 +23,16 @@ import { SIMILARITY_DISCLAIMER, type SearchCaseRecord, type SearchStore } from '
 const ORG_ID = '54a0e68e-0d64-4529-a52b-77b413cff590';
 const TECH_ID = '11111111-1111-4111-8111-111111111111';
 const SUP_ID = '22222222-2222-4222-8222-222222222222';
+const ENG_ID = '99999999-9999-4999-8999-999999999999';
 const CASE_ID = '33333333-3333-4333-8333-333333333333';
 const DRAFT_ID = '44444444-4444-4444-8444-444444444444';
+const ATT_ID = '77777777-7777-4777-8777-777777777777';
+const REC_ID = '88888888-8888-4888-8888-888888888888';
 const JWT_SECRET = 'test-secret-key-at-least-thirty-two-chars-long';
 
 const TECH_CTX: AuthContext = { userId: TECH_ID, organizationId: ORG_ID, role: 'TECHNICIAN' };
 const SUP_CTX: AuthContext = { userId: SUP_ID, organizationId: ORG_ID, role: 'SUPERVISOR' };
+const ENG_CTX: AuthContext = { userId: ENG_ID, organizationId: ORG_ID, role: 'RELIABILITY_ENGINEER' };
 
 const noopLogger: Logger = {
   debug() {},
@@ -231,11 +235,27 @@ test('validateDecision enforces anti-rubber-stamp checklist on APPROVED and >=10
 
   const okApprove = validateDecision({
     decision: 'APPROVED',
+    risk_tier: 'TIER_3',
+    evidence: [`rec_${REC_ID}`, `att_${ATT_ID}`],
     verification_checklist: { audio_transcript_reviewed: true, outcome_validated: true, safety_tier_checked: true },
     review_duration_ms: 4200,
   });
   assert.equal(okApprove.decision, 'APPROVED');
+  assert.equal(okApprove.risk_tier, 'TIER_3');
   assert.equal(okApprove.review_duration_ms, 4200);
+  assert.deepEqual(okApprove.evidence?.map((e) => [e.kind, e.id]), [
+    ['recording', REC_ID],
+    ['attachment', ATT_ID],
+  ]);
+
+  assert.throws(
+    () => validateDecision({
+      decision: 'APPROVED',
+      evidence: [`badprefix_${REC_ID}`],
+      verification_checklist: { audio_transcript_reviewed: true, outcome_validated: true, safety_tier_checked: true },
+    }),
+    (err: unknown) => err instanceof ApiError && err.status === 400 && err.code === 'VALIDATION_ERROR',
+  );
 });
 
 test('PostgresDraftSyncStore throws 409 DRAFT_ALREADY_DECIDED on repeat decision and service handles offline embedder', async () => {
@@ -284,11 +304,12 @@ test('PostgresDraftSyncStore throws 409 DRAFT_ALREADY_DECIDED on repeat decision
 // ---------------------------------------------------------------------------
 // 3. CaseService Tier 3 safety gate & resolve keeps case quarantined (SUBMITTED)
 // ---------------------------------------------------------------------------
-test('CaseService blocks Tier 3 step without supervisor approval (403) and resolve keeps case quarantined', async () => {
+test('CaseService blocks Tier 3 step without explicit supervisor approval or self-preapproval (403) and resolve locks DRAFT -> SUBMITTED (excluded)', async () => {
   const fakeCaseRow = {
     case_id: CASE_ID,
     case_reference: 'CASE-001',
     organization_id: ORG_ID,
+    created_by: TECH_ID,
     client_capture_id: null,
     equipment_class_id: 'EQ-PUMP',
     subsystem_id: 1,
@@ -324,24 +345,29 @@ test('CaseService blocks Tier 3 step without supervisor approval (403) and resol
     is_synthetic: false,
     model_is_illustrative: false,
     needs_depth_expansion: false,
+    risk_tier: 'TIER_1',
+    required_approvals: 1,
+    approval_count: 0,
+    review_cycle: 1,
     case_status: 'DRAFT',
-    retrieval_eligibility: 'demo_only_until_expert_review',
+    retrieval_eligibility: 'excluded',
     verification_duration_seconds: null,
     deleted_at: null,
     created_at: '2026-12-01T00:00:00.000Z',
     updated_at: '2026-12-01T00:00:00.000Z',
   } as any;
 
+  let currentStatus = 'DRAFT';
   const { pool, queries } = makeFakePool((sql) => {
     if (sql.includes('FROM operational_case') && sql.includes('WHERE organization_id = $1 AND case_id = $2')) {
-      return { rows: [fakeCaseRow] };
+      return { rows: [{ ...fakeCaseRow, case_status: currentStatus }] };
     }
     if (sql.startsWith('UPDATE operational_case')) {
       return {
         rows: [{
           ...fakeCaseRow,
           case_status: 'SUBMITTED',
-          retrieval_eligibility: 'demo_only_until_expert_review',
+          retrieval_eligibility: 'excluded',
           observed_outcome: 'RESOLVED',
         }],
       };
@@ -352,6 +378,7 @@ test('CaseService blocks Tier 3 step without supervisor approval (403) and resol
   const store = new PostgresCaseStore(pool);
   const svc = new CaseService(store, null);
 
+  // Technician without supervisor_preapproved_by -> 403
   await assert.rejects(
     () =>
       svc.logGuidedStep(TECH_CTX, CASE_ID, {
@@ -369,6 +396,70 @@ test('CaseService blocks Tier 3 step without supervisor approval (403) and resol
     (err: unknown) => err instanceof ApiError && err.status === 403 && err.code === 'TIER3_SUPERVISOR_APPROVAL_REQUIRED',
   );
 
+  // Supervisor omitting preapproval cannot silently self-preapprove -> 403
+  await assert.rejects(
+    () =>
+      svc.logGuidedStep(SUP_CTX, CASE_ID, {
+        step_order: 1,
+        tier: 3,
+        recommended_check: 'Disassemble bearing housing',
+        procedure_text: 'Isolate motor and open bearing end cover.',
+        cited_case_ids: [],
+        differentiates_between: [],
+        supervisor_preapproved_by: null,
+        technician_result: 'ABNORMAL',
+        measurement_json: {},
+        technician_notes: null,
+      }),
+    (err: unknown) => err instanceof ApiError && err.status === 403 && err.code === 'TIER3_SUPERVISOR_APPROVAL_REQUIRED',
+  );
+
+  // Supervisor explicitly supplying their own userId -> 403 SELF_APPROVAL_PROHIBITED
+  await assert.rejects(
+    () =>
+      svc.logGuidedStep(SUP_CTX, CASE_ID, {
+        step_order: 1,
+        tier: 3,
+        recommended_check: 'Disassemble bearing housing',
+        procedure_text: 'Isolate motor and open bearing end cover.',
+        cited_case_ids: [],
+        differentiates_between: [],
+        supervisor_preapproved_by: SUP_ID,
+        technician_result: 'ABNORMAL',
+        measurement_json: {},
+        technician_notes: null,
+      }),
+    (err: unknown) => err instanceof ApiError && err.status === 403 && err.code === 'SELF_APPROVAL_PROHIBITED',
+  );
+
+  // Another technician cannot resolve someone else's DRAFT case -> 403
+  await assert.rejects(
+    () =>
+      svc.resolveCase(SUP_CTX, CASE_ID, {
+        confirmed_root_cause: 'Dry inner bearing race',
+        repair_action_taken: 'Cleaned housing and lubricated bearing',
+        outcome: 'RESOLVED',
+        verification_photo_url: null,
+        post_repair_notes: null,
+      }),
+    (err: unknown) => err instanceof ApiError && err.status === 403,
+  );
+
+  // Cannot resolve a VERIFIED or REJECTED case -> 409
+  currentStatus = 'VERIFIED';
+  await assert.rejects(
+    () =>
+      svc.resolveCase(TECH_CTX, CASE_ID, {
+        confirmed_root_cause: 'Dry inner bearing race',
+        repair_action_taken: 'Cleaned housing and lubricated bearing',
+        outcome: 'RESOLVED',
+        verification_photo_url: null,
+        post_repair_notes: null,
+      }),
+    (err: unknown) => err instanceof ApiError && err.status === 409 && err.code === 'INVALID_CASE_TRANSITION',
+  );
+
+  currentStatus = 'DRAFT';
   const nextCheck = await svc.proposeNextCheck(TECH_CTX, CASE_ID);
   assert.equal(nextCheck.safety_banner, 'Diagnosis is not confirmed — perform one check at a time.');
 
@@ -381,10 +472,11 @@ test('CaseService blocks Tier 3 step without supervisor approval (403) and resol
   });
 
   assert.equal(resolved.case_status, 'SUBMITTED');
-  assert.equal(resolved.retrieval_eligibility, 'demo_only_until_expert_review');
+  assert.equal(resolved.retrieval_eligibility, 'excluded');
   const updateSql = queries.find((q) => q.sql.startsWith('UPDATE operational_case'))?.sql ?? '';
   assert.match(updateSql, /case_status = 'SUBMITTED'/);
-  assert.match(updateSql, /retrieval_eligibility = 'demo_only_until_expert_review'/);
+  assert.match(updateSql, /retrieval_eligibility = 'excluded'/);
+  assert.match(updateSql, /case_status = 'DRAFT'/);
 });
 
 // ---------------------------------------------------------------------------
@@ -397,6 +489,21 @@ test('RBAC blocks TECHNICIAN with 403 on GET /api/v1/supervisor/dashboard and PO
         kpis: { pending_review: 1, approved_cases: 2, rejected_drafts: 0, verified_this_shift: 1 },
         urgent_pending: [],
         recent_activity: [],
+      };
+    },
+    async getReviewQueue() {
+      return { items: [], total: 0, count: 0, limit: 20, offset: 0 };
+    },
+    async reopenCase() {
+      return {
+        case: { case_id: CASE_ID, case_status: 'DRAFT', review_cycle: 2, approval_count: 0 } as any,
+        from_status: 'REJECTED',
+        previous_review_cycle: 1,
+        review_cycle: 2,
+        caseId: CASE_ID,
+        status: 'DRAFT',
+        approval_count: 0,
+        required_approvals: 1,
       };
     },
   } as unknown as CaseStore;
@@ -490,6 +597,29 @@ test('RBAC blocks TECHNICIAN with 403 on GET /api/v1/supervisor/dashboard and PO
     const dashJson = (await dashSup.json()) as any;
     assert.equal(dashJson.kpis.pending_review, 1);
 
+    // /review-queue must be registered before /:id so Express does not treat "review-queue" as a UUID.
+    const queueTech = await fetch(`${baseUrl}/api/v1/cases/review-queue`, {
+      headers: { Authorization: `Bearer ${techToken}` },
+    });
+    assert.equal(queueTech.status, 403);
+    const queueSup = await fetch(`${baseUrl}/api/v1/cases/review-queue`, {
+      headers: { Authorization: `Bearer ${supToken}` },
+    });
+    assert.equal(queueSup.status, 200);
+    const queueJson = (await queueSup.json()) as any;
+    assert.equal(queueJson.total, 0);
+
+    // /reopen route is mounted on /api/v1/cases/:id/reopen.
+    const reopenRes = await fetch(`${baseUrl}/api/v1/cases/${CASE_ID}/reopen`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${techToken}`, 'Content-Type': 'application/json' },
+      body: '{}',
+    });
+    assert.equal(reopenRes.status, 200);
+    const reopenJson = (await reopenRes.json()) as any;
+    assert.equal(reopenJson.status, 'DRAFT');
+    assert.equal(reopenJson.review_cycle, 2);
+
     const decideSup = await fetch(`${baseUrl}/api/v1/drafts/${DRAFT_ID}/decision`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${supToken}`, 'Content-Type': 'application/json' },
@@ -515,9 +645,24 @@ test('loadConfig defaults MAX_UPLOAD_BYTES to 10 MiB (10485760) matching DB cons
   assert.equal(cfg.maxUploadBytes, 10 * 1024 * 1024);
 });
 
-test('PostgresCaseStore softDeleteCase avoids illegal DRAFT -> REVOKED transition and resolveCase bumps cycle on REJECTED', async () => {
+test('PostgresCaseStore softDeleteCase avoids illegal DRAFT -> REVOKED transition and reopenCase bumps cycle on REJECTED', async () => {
   const { pool, queries } = makeFakePool((sql) => {
     if (sql.includes('RETURNING case_id')) return { rows: [{ case_id: CASE_ID }] };
+    if (sql.includes('FROM operational_case') && sql.includes('FOR UPDATE')) {
+      return {
+        rows: [{
+          case_status: 'REJECTED',
+          risk_tier: 'TIER_3',
+          required_approvals: 2,
+          approval_count: 1,
+          review_cycle: 1,
+          created_by: TECH_ID,
+          equipment_class_id: 'EQ-PUMP',
+          subsystem_id: null,
+          revoked_at: null,
+        }],
+      };
+    }
     if (sql.startsWith('UPDATE operational_case')) {
       return {
         rows: [{
@@ -526,10 +671,14 @@ test('PostgresCaseStore softDeleteCase avoids illegal DRAFT -> REVOKED transitio
           organization_id: ORG_ID,
           equipment_class_id: 'EQ-PUMP',
           symptom_text: 'Seal leak',
-          case_status: 'SUBMITTED',
-          retrieval_eligibility: 'demo_only_until_expert_review',
+          case_status: 'DRAFT',
+          risk_tier: 'TIER_3',
+          required_approvals: 2,
+          approval_count: 0,
+          review_cycle: 2,
+          retrieval_eligibility: 'excluded',
           confirmed_count: 0,
-          rejected_count: 0,
+          rejected_count: 1,
           is_synthetic: false,
           model_is_illustrative: false,
           needs_depth_expansion: false,
@@ -547,86 +696,178 @@ test('PostgresCaseStore softDeleteCase avoids illegal DRAFT -> REVOKED transitio
   const delSql = queries.find((q) => q.sql.includes('deleted_at = NOW()'))?.sql ?? '';
   assert.match(delSql, /CASE WHEN case_status = 'VERIFIED' THEN 'REVOKED' ELSE case_status END/i);
 
-  await store.resolveCase(ORG_ID, TECH_ID, CASE_ID, {
-    confirmed_root_cause: 'Dry seal',
-    repair_action_taken: 'Replaced seal',
-    outcome: 'RESOLVED',
-    verification_photo_url: null,
-    post_repair_notes: null,
-  });
-  const resolveSql = queries.find((q) => q.sql.includes('observed_outcome = $3'))?.sql ?? '';
-  assert.match(resolveSql, /WHEN case_status IN \('REJECTED', 'REVOKED'\) THEN review_cycle \+ 1/i);
-  assert.match(resolveSql, /WHEN case_status IN \('REJECTED', 'REVOKED'\) THEN 0/i);
+  const reopened = await store.reopenCase(ORG_ID, TECH_ID, 'TECHNICIAN', CASE_ID);
+  assert.equal(reopened?.status, 'DRAFT');
+  assert.equal(reopened?.previous_review_cycle, 1);
+  assert.equal(reopened?.review_cycle, 2);
+  assert.equal(reopened?.approval_count, 0);
+  const reopenSql = queries.find((q) => q.sql.includes("SET case_status = 'DRAFT'"))?.sql ?? '';
+  assert.match(reopenSql, /review_cycle = review_cycle \+ 1/i);
+  assert.match(reopenSql, /approval_count = 0/i);
+  assert.match(reopenSql, /AND case_status = 'REJECTED'/i);
+  assert.match(reopenSql, /AND review_cycle = \$3/i);
 });
 
-test('PostgresDraftSyncStore decideDraft sets approval_count = 1, writes case_decision_history, and blocks self-approval', async () => {
+test('TechnicianDraftService.decide preserves RELIABILITY_ENGINEER role (never demotes to SUPERVISOR)', async () => {
+  let seenRole = '';
+  const mockStore = {
+    async decideDraft(_org: string, _reviewerId: string, _draftId: string, _input: unknown, role?: string) {
+      seenRole = role ?? '';
+      return {
+        detail: {
+          draft: { draft_id: DRAFT_ID, status: 'APPROVED' } as any,
+          recording: null,
+          transcription: null,
+          extraction_draft: null,
+          attachments: [],
+        },
+        promotedCaseId: CASE_ID,
+        nextPendingDraftId: null,
+        caseStatus: 'VERIFIED',
+        approvalCount: 1,
+        requiredApprovals: 1,
+        reviewCycle: 1,
+        pendingSecondApproval: false,
+      };
+    },
+  } as unknown as DraftSyncStore;
+  const svc = new TechnicianDraftService(mockStore, {} as AttachmentStorage, noopLogger, null);
+  await svc.decide(ENG_CTX, DRAFT_ID, {
+    decision: 'APPROVED',
+    comment: 'Verified by engineer',
+    verification_checklist: { audio_transcript_reviewed: true, outcome_validated: true, safety_tier_checked: true },
+  });
+  assert.equal(seenRole, 'RELIABILITY_ENGINEER');
+});
+
+test('PostgresDraftSyncStore decideDraft closes Tier 3, evidence, equipment, duplicate-approver, and VERIFIED-reject bypasses', async () => {
+  const CHECKLIST = { audio_transcript_reviewed: true, outcome_validated: true, safety_tier_checked: true };
+
+  // 1. Self-approval blocked
   const selfPool = makeFakePool((sql) => {
-    if (sql.includes('FROM technician_draft') && sql.includes('SELECT draft_id, case_id, status')) {
+    if (sql.includes('FROM technician_draft') && sql.includes('FOR UPDATE')) {
       return { rows: [{ draft_id: DRAFT_ID, case_id: null, status: 'PENDING_REVIEW', created_by: TECH_ID }] };
     }
     return { rows: [] };
   });
-  const selfRepo = new PostgresDraftSyncStore(selfPool.pool);
   await assert.rejects(
     () =>
-      selfRepo.decideDraft(ORG_ID, TECH_ID, DRAFT_ID, {
+      new PostgresDraftSyncStore(selfPool.pool).decideDraft(ORG_ID, TECH_ID, DRAFT_ID, {
         decision: 'APPROVED',
         comment: null,
-        verification_checklist: { audio_transcript_reviewed: true, outcome_validated: true, safety_tier_checked: true },
+        verification_checklist: CHECKLIST,
       }),
     (err: unknown) => err instanceof ApiError && err.status === 403 && err.code === 'SELF_APPROVAL_PROHIBITED',
   );
 
-  const okPool = makeFakePool((sql) => {
-    if (sql.includes('FROM technician_draft') && sql.includes('SELECT draft_id, case_id, status')) {
+  // 2. Zero evidence (no payload, no recording_id, no draft_attachment) -> 400 EVIDENCE_REQUIRED
+  const noEvPool = makeFakePool((sql) => {
+    if (sql.includes('FROM technician_draft') && sql.includes('FOR UPDATE')) {
       return {
         rows: [{
-          draft_id: DRAFT_ID,
-          case_id: null,
-          status: 'PENDING_REVIEW',
-          created_by: TECH_ID,
-          recording_id: null,
-          equipment: 'Centrifugal Pump',
-          subsystem: 'Bearing Assembly',
-          symptom: 'High temp',
-          observation: 'Bearing hot',
-          probable_cause: 'Dry grease',
-          action_taken: 'Greased',
-          parts_used: '',
+          draft_id: DRAFT_ID, case_id: null, status: 'PENDING_REVIEW', created_by: TECH_ID,
+          recording_id: null, equipment: 'Centrifugal Pump', subsystem: 'Bearing Assembly',
+          symptom: 'High temp', observation: '', probable_cause: '', action_taken: '', parts_used: '',
         }],
       };
     }
-    if (sql.startsWith('UPDATE technician_draft') && sql.includes('RETURNING draft_id, case_id')) {
-      return { rows: [{ draft_id: DRAFT_ID, case_id: null }] };
+    return { rows: [] };
+  });
+  await assert.rejects(
+    () =>
+      new PostgresDraftSyncStore(noEvPool.pool).decideDraft(ORG_ID, SUP_ID, DRAFT_ID, {
+        decision: 'APPROVED',
+        comment: null,
+        verification_checklist: CHECKLIST,
+      }),
+    (err: unknown) => err instanceof ApiError && err.status === 400 && err.code === 'EVIDENCE_REQUIRED',
+  );
+
+  // 3. Unknown equipment class -> 400 INVALID_EQUIPMENT_CLASS (no silent EQ-PUMP fallback)
+  const badEqPool = makeFakePool((sql) => {
+    if (sql.includes('FROM technician_draft') && sql.includes('FOR UPDATE')) {
+      return {
+        rows: [{
+          draft_id: DRAFT_ID, case_id: null, status: 'PENDING_REVIEW', created_by: TECH_ID,
+          recording_id: REC_ID, equipment: 'Unknown Conveyor X9', subsystem: '',
+          symptom: 'Weird noise', observation: '', probable_cause: '', action_taken: '', parts_used: '',
+        }],
+      };
     }
-    if (sql.startsWith('INSERT INTO operational_case')) {
-      return { rows: [{ case_id: CASE_ID, case_reference: 'CASE-NEW1' }] };
+    if (sql.includes('FROM equipment_class')) return { rows: [] };
+    return { rows: [] };
+  });
+  await assert.rejects(
+    () =>
+      new PostgresDraftSyncStore(badEqPool.pool).decideDraft(ORG_ID, SUP_ID, DRAFT_ID, {
+        decision: 'APPROVED',
+        comment: null,
+        verification_checklist: CHECKLIST,
+      }),
+    (err: unknown) => err instanceof ApiError && err.status === 400 && err.code === 'INVALID_EQUIPMENT_CLASS',
+  );
+
+  // 4. Unlinked TIER_3 draft approval creates SUBMITTED (approval_count=0, excluded) and stops at SUBMITTED (approval_count=1, excluded, pending_second_approval=true)
+  const tier3Pool = makeFakePool((sql) => {
+    if (sql.includes('FROM technician_draft') && sql.includes('FOR UPDATE')) {
+      return {
+        rows: [{
+          draft_id: DRAFT_ID, case_id: null, status: 'PENDING_REVIEW', created_by: TECH_ID,
+          recording_id: REC_ID, equipment: 'Centrifugal Pump', subsystem: 'Bearing Assembly',
+          symptom: 'High temp', observation: 'Bearing hot', probable_cause: 'Dry grease', action_taken: 'Greased', parts_used: '',
+        }],
+      };
     }
-    if (sql.startsWith('INSERT INTO case_decision_history')) {
-      return { rows: [{ decision_id: '55555555-5555-4555-8555-555555555555' }] };
+    if (sql.includes('FROM equipment_class')) return { rows: [{ equipment_class_id: 'EQ-PUMP' }] };
+    if (sql.includes('FROM class_subsystem')) return { rows: [{ subsystem_id: 1 }] };
+    if (sql.startsWith('INSERT INTO operational_case')) return { rows: [{ case_id: CASE_ID, case_reference: 'CASE-T3' }] };
+    if (sql.includes('FROM operational_case') && sql.includes('FOR UPDATE')) {
+      return {
+        rows: [{
+          case_status: 'SUBMITTED', risk_tier: 'TIER_3', required_approvals: 2,
+          approval_count: 0, review_cycle: 1, created_by: TECH_ID,
+          equipment_class_id: 'EQ-PUMP', subsystem_id: 1, revoked_at: null,
+        }],
+      };
     }
+    if (sql.includes('FROM audit_log')) return { rows: [] };
+    if (sql.includes('FROM recording')) return { rows: [{ recording_id: REC_ID }] };
+    if (sql.includes('FROM technician_draft') && sql.includes('recording_id = $2')) return { rows: [{ draft_id: DRAFT_ID, case_id: null }] };
+    if (sql.startsWith('INSERT INTO case_decision_history')) return { rows: [{ decision_id: '55555555-5555-4555-8555-555555555555' }] };
+    if (sql.startsWith('UPDATE operational_case')) {
+      return {
+        rows: [{
+          case_id: CASE_ID, case_reference: 'CASE-T3', organization_id: ORG_ID,
+          equipment_class_id: 'EQ-PUMP', subsystem_id: 1, symptom_text: 'High temp',
+          case_status: 'SUBMITTED', risk_tier: 'TIER_3', required_approvals: 2,
+          approval_count: 1, review_cycle: 1, retrieval_eligibility: 'excluded',
+          is_synthetic: false, model_is_illustrative: false, needs_depth_expansion: false,
+          created_at: '2026-12-01T00:00:00.000Z', updated_at: '2026-12-01T00:00:00.000Z',
+        }],
+      };
+    }
+    if (sql.includes('FROM case_decision_history h')) {
+      return {
+        rows: [{
+          decision_id: '55555555-5555-4555-8555-555555555555', case_id: CASE_ID,
+          reviewer_id: ENG_ID, reviewer_role: 'RELIABILITY_ENGINEER', decision: 'APPROVED',
+          review_stage: 1, review_cycle: 1, post_repair_verified: true,
+          audio_transcript_reviewed: true, outcome_validated: true, safety_tier_checked: true,
+          review_duration_ms: 3500, comments: 'Stage 1', decided_at: '2026-12-01T12:00:00.000Z', evidence: [],
+        }],
+      };
+    }
+    if (sql.startsWith('UPDATE technician_draft')) return { rows: [{ draft_id: DRAFT_ID, case_id: CASE_ID }] };
     if (sql.includes('FROM technician_draft d')) {
       return {
         rows: [{
-          draft_id: DRAFT_ID,
-          organization_id: ORG_ID,
-          client_draft_id: DRAFT_ID,
-          created_by: TECH_ID,
-          case_id: CASE_ID,
-          capture_mode: 'text',
-          equipment: 'Centrifugal Pump',
-          subsystem: 'Bearing Assembly',
-          symptom: 'High temp',
-          observation: 'Bearing hot',
-          probable_cause: 'Dry grease',
-          action_taken: 'Greased',
-          parts_used: '',
-          safety_notes: '',
-          status: 'APPROVED',
-          reviewed_by: SUP_ID,
-          reviewed_at: '2026-12-01T12:00:00.000Z',
-          created_at: '2026-12-01T10:00:00.000Z',
-          updated_at: '2026-12-01T12:00:00.000Z',
+          draft_id: DRAFT_ID, organization_id: ORG_ID, client_draft_id: DRAFT_ID,
+          created_by: TECH_ID, case_id: CASE_ID, capture_mode: 'voice',
+          equipment: 'Centrifugal Pump', subsystem: 'Bearing Assembly',
+          symptom: 'High temp', observation: 'Bearing hot', probable_cause: 'Dry grease',
+          action_taken: 'Greased', parts_used: '', safety_notes: '',
+          status: 'PENDING_REVIEW', reviewed_by: ENG_ID, reviewed_at: '2026-12-01T12:00:00.000Z',
+          created_at: '2026-12-01T10:00:00.000Z', updated_at: '2026-12-01T12:00:00.000Z',
           attachments_json: [],
         }],
       };
@@ -634,21 +875,103 @@ test('PostgresDraftSyncStore decideDraft sets approval_count = 1, writes case_de
     return { rows: [] };
   });
 
-  const okRepo = new PostgresDraftSyncStore(okPool.pool);
-  const res = await okRepo.decideDraft(ORG_ID, SUP_ID, DRAFT_ID, {
-    decision: 'APPROVED',
-    comment: 'Verified cleanly',
-    verification_checklist: { audio_transcript_reviewed: true, outcome_validated: true, safety_tier_checked: true },
-    review_duration_ms: 3500,
-  });
+  const tier3Res = await new PostgresDraftSyncStore(tier3Pool.pool).decideDraft(
+    ORG_ID,
+    ENG_ID,
+    DRAFT_ID,
+    {
+      decision: 'APPROVED',
+      comment: 'Stage 1',
+      risk_tier: 'TIER_3',
+      verification_checklist: CHECKLIST,
+      review_duration_ms: 3500,
+    },
+    'RELIABILITY_ENGINEER',
+  );
+  assert.equal(tier3Res.promotedCaseId, null, 'Stage 1 Tier 3 must NOT index for retrieval');
+  assert.equal(tier3Res.caseStatus, 'SUBMITTED');
+  assert.equal(tier3Res.approvalCount, 1);
+  assert.equal(tier3Res.requiredApprovals, 2);
+  assert.equal(tier3Res.pendingSecondApproval, true);
+  assert.equal(tier3Res.detail.draft.status, 'PENDING_REVIEW');
 
-  assert.equal(res.promotedCaseId, CASE_ID);
-  const insertCaseSql = okPool.queries.find((q) => q.sql.includes('INSERT INTO operational_case'))?.sql ?? '';
-  assert.match(insertCaseSql, /\bapproval_count\b/i);
-  assert.match(insertCaseSql, /\bverified_at\b/i);
-  assert.match(insertCaseSql, /\bcreated_by\b/i);
-  const insertHistSql = okPool.queries.find((q) => q.sql.includes('INSERT INTO case_decision_history'))?.sql ?? '';
-  assert.match(insertHistSql, /\baudio_transcript_reviewed\b/i);
-  assert.match(insertHistSql, /\boutcome_validated\b/i);
-  assert.match(insertHistSql, /\bsafety_tier_checked\b/i);
+  const insertCaseSql = tier3Pool.queries.find((q) => q.sql.startsWith('INSERT INTO operational_case'))?.sql ?? '';
+  assert.match(insertCaseSql, /'SUBMITTED', 'excluded'/);
+  assert.doesNotMatch(insertCaseSql, /'VERIFIED', 'eligible'/);
+
+  const histIdx = tier3Pool.queries.findIndex((q) => q.sql.startsWith('INSERT INTO case_decision_history'));
+  const caseUpdIdx = tier3Pool.queries.findIndex((q) => q.sql.startsWith('UPDATE operational_case'));
+  assert.ok(histIdx >= 0 && caseUpdIdx > histIdx, 'case_decision_history INSERT must happen BEFORE operational_case UPDATE');
+
+  const histParams = tier3Pool.queries[histIdx].values ?? [];
+  assert.equal(histParams[3], 'RELIABILITY_ENGINEER', 'reviewer_role must be preserved');
+
+  // 5. Duplicate reviewer returns 409 and never updates operational_case
+  const dupPool = makeFakePool((sql) => {
+    if (sql.includes('FROM technician_draft') && sql.includes('FOR UPDATE')) {
+      return {
+        rows: [{
+          draft_id: DRAFT_ID, case_id: CASE_ID, status: 'PENDING_REVIEW', created_by: TECH_ID,
+          recording_id: REC_ID, equipment: 'Centrifugal Pump', subsystem: 'Bearing Assembly',
+          symptom: 'High temp', observation: 'Bearing hot', probable_cause: 'Dry grease', action_taken: 'Greased', parts_used: '',
+        }],
+      };
+    }
+    if (sql.includes('FROM equipment_class')) return { rows: [{ equipment_class_id: 'EQ-PUMP' }] };
+    if (sql.includes('FROM class_subsystem')) return { rows: [{ subsystem_id: 1 }] };
+    if (sql.includes('FROM operational_case') && sql.includes('FOR UPDATE')) {
+      return {
+        rows: [{
+          case_status: 'SUBMITTED', risk_tier: 'TIER_3', required_approvals: 2,
+          approval_count: 1, review_cycle: 1, created_by: TECH_ID,
+          equipment_class_id: 'EQ-PUMP', subsystem_id: 1, revoked_at: null,
+        }],
+      };
+    }
+    if (sql.includes('FROM recording')) return { rows: [{ recording_id: REC_ID }] };
+    if (sql.includes('FROM technician_draft') && sql.includes('recording_id = $2')) return { rows: [{ draft_id: DRAFT_ID, case_id: CASE_ID }] };
+    if (sql.startsWith('INSERT INTO case_decision_history')) return { rows: [], rowCount: 0 };
+    return { rows: [] };
+  });
+  await assert.rejects(
+    () =>
+      new PostgresDraftSyncStore(dupPool.pool).decideDraft(ORG_ID, SUP_ID, DRAFT_ID, {
+        decision: 'APPROVED',
+        comment: null,
+        verification_checklist: CHECKLIST,
+      }),
+    (err: unknown) => err instanceof ApiError && err.status === 409 && err.code === 'ALREADY_APPROVED_BY_REVIEWER',
+  );
+  assert.equal(dupPool.queries.some((q) => q.sql.startsWith('UPDATE operational_case')), false);
+
+  // 6. Rejecting an already VERIFIED linked case -> 409 INVALID_CASE_TRANSITION
+  const verifiedRejectPool = makeFakePool((sql) => {
+    if (sql.includes('FROM technician_draft') && sql.includes('FOR UPDATE')) {
+      return {
+        rows: [{
+          draft_id: DRAFT_ID, case_id: CASE_ID, status: 'PENDING_REVIEW', created_by: TECH_ID,
+          recording_id: null, equipment: 'EQ-PUMP', subsystem: '',
+          symptom: 'x', observation: '', probable_cause: '', action_taken: '', parts_used: '',
+        }],
+      };
+    }
+    if (sql.includes('FROM operational_case') && sql.includes('FOR UPDATE')) {
+      return {
+        rows: [{
+          case_status: 'VERIFIED', risk_tier: 'TIER_1', required_approvals: 1,
+          approval_count: 1, review_cycle: 1, created_by: TECH_ID,
+          equipment_class_id: 'EQ-PUMP', subsystem_id: null, revoked_at: null,
+        }],
+      };
+    }
+    return { rows: [] };
+  });
+  await assert.rejects(
+    () =>
+      new PostgresDraftSyncStore(verifiedRejectPool.pool).decideDraft(ORG_ID, SUP_ID, DRAFT_ID, {
+        decision: 'REJECTED',
+        comment: 'Trying to reject an already verified case',
+      }),
+    (err: unknown) => err instanceof ApiError && err.status === 409 && err.code === 'INVALID_CASE_TRANSITION',
+  );
 });

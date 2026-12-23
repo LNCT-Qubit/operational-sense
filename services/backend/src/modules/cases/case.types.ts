@@ -1,8 +1,16 @@
+import type { Role } from '../../middleware/auth';
+
 export type CaseStatus = 'DRAFT' | 'SUBMITTED' | 'UNDER_REVIEW' | 'VERIFIED' | 'REJECTED' | 'REVOKED';
 export type RetrievalEligibility = 'demo_only_until_expert_review' | 'eligible' | 'excluded';
+export type RiskTier = 'TIER_1' | 'TIER_2' | 'TIER_3';
 export type SourceReliability = 'A' | 'B' | 'C' | 'D';
 export type ObservedOutcome = 'RESOLVED' | 'PARTIALLY_RESOLVED' | 'NOT_RESOLVED';
 export type GuidedStepResult = 'NORMAL' | 'ABNORMAL' | 'UNABLE_TO_VERIFY';
+
+export interface ViewerContext {
+  userId: string;
+  role: Role;
+}
 
 export interface OperationalCaseRow {
   case_id: string;
@@ -45,6 +53,14 @@ export interface OperationalCaseRow {
   needs_depth_expansion: boolean;
   case_status: CaseStatus;
   retrieval_eligibility: RetrievalEligibility;
+  risk_tier?: RiskTier;
+  required_approvals?: number;
+  approval_count?: number;
+  review_cycle?: number;
+  created_by?: string | null;
+  verified_at?: string | null;
+  revoked_at?: string | null;
+  status_updated_at?: string;
   verification_duration_seconds: number | null;
   observed_outcome?: ObservedOutcome | null;
   confirmed_count?: number;
@@ -93,12 +109,13 @@ export interface CreateCaseInput {
   isSynthetic?: boolean;
   modelIsIllustrative?: boolean;
   needsDepthExpansion?: boolean;
+  riskTier?: RiskTier;
   caseStatus?: CaseStatus;
   retrievalEligibility?: RetrievalEligibility;
 }
 
-/** Lifecycle fields (status, eligibility) are changed ONLY through the lifecycle methods, never by a generic patch. */
-export type PatchCaseInput = Partial<Omit<CreateCaseInput, 'caseStatus' | 'retrievalEligibility'>>;
+/** Lifecycle fields (status, eligibility, riskTier) are changed ONLY through the lifecycle methods, never by a generic patch. */
+export type PatchCaseInput = Partial<Omit<CreateCaseInput, 'caseStatus' | 'retrievalEligibility' | 'riskTier'>>;
 
 export interface CaseListFilter {
   limit: number;
@@ -107,6 +124,7 @@ export interface CaseListFilter {
   equipmentClassId?: string;
   subsystemId?: number;
   q?: string;
+  mine?: boolean;
 }
 
 export interface GuidedSessionStepRow {
@@ -204,7 +222,7 @@ export interface SupervisorDashboardSummary {
 }
 
 // ---------------------------------------------------------------------------------------------
-// S3-09 lifecycle / audit types
+// S3-09 / Migration 019 lifecycle / audit types
 // ---------------------------------------------------------------------------------------------
 
 export type ReviewDecision = 'APPROVED' | 'REJECTED' | 'REVOKED';
@@ -214,6 +232,7 @@ export type EvidenceKind = 'media' | 'attachment' | 'recording';
 /** Case state read under a row lock; input to the pure lifecycle planner. */
 export interface LockedCaseState {
   status: CaseStatus;
+  riskTier?: RiskTier;
   requiredApprovals: number;
   approvalCount: number;
   reviewCycle: number;
@@ -275,12 +294,92 @@ export interface CaseDecisionResult {
   from_status: CaseStatus;
   /** True only when this approval completed verification (Tier 3 needs two approvals). */
   final_verified: boolean;
+  caseId?: string;
+  status?: CaseStatus;
+  approval_count?: number;
+  required_approvals?: number;
+  review_cycle?: number;
+  pending_second_approval?: boolean;
 }
 
 export interface CaseSubmitResult {
   case: OperationalCaseRow;
   from_status: CaseStatus;
   review_cycle: number;
+  caseId?: string;
+  status?: CaseStatus;
+  approval_count?: number;
+  required_approvals?: number;
+}
+
+export interface CaseReopenResult {
+  case: OperationalCaseRow;
+  from_status: CaseStatus;
+  previous_review_cycle: number;
+  review_cycle: number;
+  caseId: string;
+  status: CaseStatus;
+  approval_count: number;
+  required_approvals: number;
+}
+
+export interface ReviewQueueItem {
+  case_id: string;
+  case_reference: string;
+  case_title: string | null;
+  symptom_text: string;
+  equipment_class_id: string;
+  subsystem_id: number | null;
+  case_status: CaseStatus;
+  risk_tier: RiskTier;
+  required_approvals: number;
+  approval_count: number;
+  review_cycle: number;
+  created_by: string | null;
+  retrieval_eligibility: RetrievalEligibility;
+  status_updated_at: string;
+}
+
+export interface ReviewQueueResult {
+  items: ReviewQueueItem[];
+  total: number;
+  count: number;
+  limit: number;
+  offset: number;
+}
+
+export interface CaseReviewDetail {
+  case_id: string;
+  case_reference: string;
+  case_title: string | null;
+  symptom_text: string;
+  equipment_class_id: string;
+  subsystem_id: number | null;
+  case_status: CaseStatus;
+  retrieval_eligibility: RetrievalEligibility;
+  risk_tier: RiskTier;
+  required_approvals: number;
+  approval_count: number;
+  review_cycle: number;
+  created_by: string | null;
+  model_designation: string | null;
+  verification_duration_seconds: number | null;
+  evidence: unknown[];
+  steps: unknown[];
+  outcome: string | null;
+  allowed_actions: Array<'VERIFY' | 'REJECT' | 'REVOKE' | 'REOPEN'>;
+  history: Array<{
+    action: string;
+    actor_id: string | null;
+    recorded_at: string;
+    evidenceRef: string | null;
+    note: string | null;
+    reason: string | null;
+    outcome: string | null;
+    previous_review_cycle: number | null;
+    new_review_cycle: number | null;
+  }>;
+  decisions: CaseDecisionRow[];
 }
 
 export interface CaseStore {
@@ -289,9 +388,19 @@ export interface CaseStore {
     actorId: string,
     input: CreateCaseInput,
   ): Promise<{ item: OperationalCaseRow; created: boolean }>;
-  listCases(organizationId: string, filter: CaseListFilter): Promise<{ items: OperationalCaseRow[]; total: number }>;
-  getCase(organizationId: string, caseId: string): Promise<OperationalCaseRow | null>;
-  patchCase(organizationId: string, actorId: string, caseId: string, patch: PatchCaseInput): Promise<OperationalCaseRow | null>;
+  listCases(
+    organizationId: string,
+    filter: CaseListFilter,
+    viewer?: ViewerContext,
+  ): Promise<{ items: OperationalCaseRow[]; total: number }>;
+  getCase(organizationId: string, caseId: string, viewer?: ViewerContext): Promise<OperationalCaseRow | null>;
+  patchCase(
+    organizationId: string,
+    actorId: string,
+    actorRole: Role,
+    caseId: string,
+    patch: PatchCaseInput,
+  ): Promise<OperationalCaseRow | null>;
   softDeleteCase(organizationId: string, actorId: string, caseId: string): Promise<boolean>;
   listGuidedSteps(organizationId: string, caseId: string): Promise<GuidedSessionStepRow[]>;
   listCandidateSteps(
@@ -308,6 +417,7 @@ export interface CaseStore {
   resolveCase(
     organizationId: string,
     actorId: string,
+    actorRole: Role,
     caseId: string,
     input: ResolveCaseInput,
   ): Promise<OperationalCaseRow | null>;
@@ -319,16 +429,24 @@ export interface CaseStore {
     details: Record<string, unknown>,
   ): Promise<void>;
   getSupervisorDashboard(organizationId: string): Promise<SupervisorDashboardSummary>;
-  /** DRAFT -> SUBMITTED, or REJECTED/REVOKED -> SUBMITTED (new review cycle). Returns null if the case does not exist. */
+  /** DRAFT -> SUBMITTED, or REVOKED -> SUBMITTED (new review cycle). Returns null if the case does not exist. */
   submitCase(
     organizationId: string,
     actorId: string,
     actorRole: string,
     caseId: string,
+    options?: { requireReopened?: boolean },
   ): Promise<CaseSubmitResult | null>;
+  /** REJECTED -> DRAFT (review_cycle + 1, approval_count = 0, excluded). Returns null if not found. */
+  reopenCase(
+    organizationId: string,
+    actorId: string,
+    actorRole: string,
+    caseId: string,
+  ): Promise<CaseReopenResult | null>;
   /**
-   * Applies ONE reviewer decision atomically: locks the case, validates the transition, updates the case,
-   * appends case_decision_history + case_decision_evidence, and writes audit_log. Returns null if not found.
+   * Applies ONE reviewer decision atomically: locks the case, validates the transition, verifies evidence,
+   * inserts case_decision_history BEFORE updating operational_case, links case_decision_evidence, and writes audit_log.
    */
   decideCase(
     organizationId: string,
@@ -339,4 +457,10 @@ export interface CaseStore {
     input: ReviewDecisionInput,
   ): Promise<CaseDecisionResult | null>;
   listDecisions(organizationId: string, caseId: string): Promise<CaseDecisionRow[]>;
+  getReviewQueue(organizationId: string, limit: number, offset: number): Promise<ReviewQueueResult>;
+  getReviewDetail(
+    organizationId: string,
+    viewer: { userId: string; organizationId: string; role: Role },
+    caseId: string,
+  ): Promise<CaseReviewDetail | null>;
 }

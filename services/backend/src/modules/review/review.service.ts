@@ -1,4 +1,12 @@
 
+/**
+ * @deprecated Unmounted legacy duplicate superseded by `modules/cases`
+ * (`case-lifecycle.ts`, `case.service.ts`, `case.repository.ts`, `case.routes.ts`).
+ *
+ * Kept temporarily ONLY because `services/backend/tests/unit.test.cjs` (Domain 2 scope)
+ * imports `ReviewService` directly. Do NOT mount or add new logic here.
+ * Domain 2 should migrate `tests/unit.test.cjs` to `CaseService` and delete this file.
+ */
 import { withTenant, type PoolLike } from '../../database/tenant';
 import { badRequest, conflict, forbidden } from '../../http/errors';
 import type { AuthContext, Role } from '../../middleware/auth';
