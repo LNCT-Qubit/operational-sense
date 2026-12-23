@@ -20,6 +20,7 @@ from retrieval.sprint4_scoring import (
     compute_relative_lift,
     evaluate_paired_comparison,
     exact_two_sided_sign_test,
+    normalize_scored_candidates,
     score_arm,
     score_hit_at_k,
     score_mrr_at_3,
@@ -176,6 +177,47 @@ class InputValidationTests(unittest.TestCase):
         with self.assertRaises(ScoringValidationError):
             score_recall_at_k(["CASE-1"], ["CASE-NOT-IN-CORPUS"], known_case_ids=known)
 
+    def test_scored_candidates_tie_breaking_and_invalid_scores_rejected(self):
+        # Exact tie + near tie within tie_tolerance=1e-12 break by case_reference ASC.
+        cands = [
+            {"case_id": "uuid-2", "case_reference": "CASE-PUMP-010", "similarity": 0.85},
+            {"case_id": "uuid-1", "case_reference": "CASE-PUMP-002", "similarity": 0.85 + 5e-13},
+            {"case_id": "uuid-3", "case_reference": "CASE-PUMP-005", "similarity": 0.90},
+        ]
+        self.assertEqual(
+            normalize_scored_candidates(cands, tie_break_key="case_reference"),
+            ["CASE-PUMP-005", "CASE-PUMP-002", "CASE-PUMP-010"],
+        )
+        # Alternate OD-06 tie-breaker case_id ASC orders uuid-1 before uuid-2 even if case_reference swaps.
+        cands_alt = [
+            {"case_id": "0000-b", "case_reference": "CASE-PUMP-001", "similarity": 0.85},
+            {"case_id": "0000-a", "case_reference": "CASE-PUMP-009", "similarity": 0.85},
+        ]
+        self.assertEqual(
+            normalize_scored_candidates(cands_alt, tie_break_key="case_id"),
+            ["CASE-PUMP-009", "CASE-PUMP-001"],
+        )
+        # Top-K slicing after deterministic tie-break
+        self.assertEqual(normalize_scored_candidates(cands, top_k=2), ["CASE-PUMP-005", "CASE-PUMP-002"])
+
+        # Invalid scores (NaN, inf, -inf, bool, str, None) must fail cleanly
+        for bad_score in (float("nan"), float("inf"), float("-inf"), True, "0.85", None):
+            with self.assertRaises(ScoringValidationError):
+                normalize_scored_candidates([
+                    {"case_id": "uuid-1", "case_reference": "CASE-PUMP-001", "similarity": bad_score}
+                ])
+
+        # Invalid paired metric scores (NaN, inf, bool) must raise, never turn into losses
+        for bad_metric in (float("nan"), float("inf"), True):
+            with self.assertRaises(ScoringValidationError):
+                compare_paired_per_query(
+                    [{"query_id": "Q1", "mrr_at_10": bad_metric}],
+                    [{"query_id": "Q1", "mrr_at_10": 0.5}],
+                    metric="mrr_at_10",
+                )
+            with self.assertRaises(ScoringValidationError):
+                compute_relative_lift(bad_metric, 0.5)
+
 
 class EV03ParityTests(unittest.TestCase):
     def test_matching_contexts_pass_ev03_parity(self):
@@ -235,6 +277,19 @@ class EV03ParityTests(unittest.TestCase):
         # Batch query-set mismatch
         with self.assertRaises(ParityMismatchError):
             assert_batch_parity([base], [{**base, "query_id": "EQ-02"}])
+
+        # EV-03 DR-05/DR-18 fallback_used=True or non-hybrid mode in hybrid arm must abort
+        with self.assertRaises(ParityMismatchError):
+            assert_candidate_parity({**base, "mode": "hybrid", "fallback_used": True}, base)
+        with self.assertRaises(ParityMismatchError):
+            assert_candidate_parity({**base, "mode": "keyword"}, base)
+        with self.assertRaises(ParityMismatchError):
+            assert_candidate_parity({**base, "mode": "hybrid", "fallback_used": False}, {**base, "mode": "hybrid"})
+        ok = assert_candidate_parity(
+            {**base, "mode": "hybrid", "fallback_used": False},
+            {**base, "mode": "fts", "fallback_used": False},
+        )
+        self.assertTrue(ok["parity_verified"])
 
 
 class PairedStatisticsAndZeroBaselineTests(unittest.TestCase):
