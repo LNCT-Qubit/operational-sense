@@ -58,6 +58,8 @@ def main(argv=None) -> int:
 
 class _DryRunService:
     """Stands in for EmbeddingService when --dry-run: never loads a model."""
+    is_mock = False
+
     def __init__(self, settings):
         self.settings = settings
         self.model_name = settings.model

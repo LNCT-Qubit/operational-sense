@@ -52,6 +52,12 @@ class MockIngestionTests(unittest.TestCase):
         summary = run_ingestion(repo, svc(BrokenBackend()), dry_run=True)   # would fail if called
         self.assertEqual((summary.selected, summary.embedded, len(repo.historical)), (2, 0, 0))
 
+    def test_dry_run_service_stub_works_with_run_ingestion(self):
+        from retrieval.embed_cases import _DryRunService
+        repo = InMemoryRepository(sample_cases(), column_dim=384)
+        summary = run_ingestion(repo, _DryRunService(small_settings(dimension=384)), dry_run=True)
+        self.assertEqual((summary.selected, summary.embedded, len(repo.historical)), (2, 0, 0))
+
     def test_dimension_mismatch_with_database_column_stops_run(self):
         repo = InMemoryRepository(sample_cases(), column_dim=384)   # service dimension is 256
         with self.assertRaises(DimensionMismatchError):
