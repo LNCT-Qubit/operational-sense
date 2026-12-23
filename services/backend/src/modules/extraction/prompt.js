@@ -16,6 +16,6 @@ Example (illustrative only):
 <transcript>The press stops randomly, could be the sensor or the PLC, not sure.</transcript>
 {"equipment":"press","symptom":"stops randomly","operating_condition":null,"observation":null,"uncertain_fields":["equipment"]}`;
 
-const userPrompt = (transcript) => `<transcript>${transcript}</transcript>`;
+const userPrompt = (transcript) => `<transcript>${transcript.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')}</transcript>`;
 
 module.exports = { SYSTEM_PROMPT, userPrompt };

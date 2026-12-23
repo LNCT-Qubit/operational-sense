@@ -1,9 +1,11 @@
 import type { Logger } from '../../http/logger';
 import type { AuthContext } from '../../middleware/auth';
+import { redactCaseForViewer } from '../cases/case-lifecycle';
 import type { RetrievalClient } from './retrieval.client';
 import {
   SIMILARITY_DISCLAIMER,
   type EvidenceStrength,
+  type RetrievalHit,
   type SearchCaseRecord,
   type SearchCasesQuery,
   type SearchMatchItem,
@@ -12,6 +14,8 @@ import {
   type SearchSimilarInput,
   type SearchStore,
 } from './search.types';
+
+type RankedCase = SearchCaseRecord & Pick<SearchMatchItem, 'stage1_match'>;
 
 const STRENGTH_RANK: Record<EvidenceStrength, number> = {
   Strong: 3,
@@ -71,7 +75,7 @@ export class SearchService {
       .filter((s): s is string => Boolean(s && s.trim()))
       .join(' ');
 
-    const response = await this.executeSearch(ctx.organizationId, {
+    const response = await this.executeSearch(ctx, {
       equipmentClassId: input.equipment_class_id,
       subsystemId: input.subsystem_id,
       query,
@@ -96,7 +100,7 @@ export class SearchService {
   }
 
   searchCases(ctx: AuthContext, q: SearchCasesQuery): Promise<SearchResponse> {
-    return this.executeSearch(ctx.organizationId, {
+    return this.executeSearch(ctx, {
       equipmentClassId: q.equipment_class_id,
       subsystemId: q.subsystem_id,
       query: q.q,
@@ -106,7 +110,7 @@ export class SearchService {
   }
 
   private async executeSearch(
-    organizationId: string,
+    ctx: AuthContext,
     params: {
       equipmentClassId: string | null;
       subsystemId: number | null;
@@ -115,9 +119,9 @@ export class SearchService {
       mode: SearchMode;
     },
   ): Promise<SearchResponse> {
+    const { organizationId } = ctx;
     let fallbackUsed = false;
-    let relaxed = false;
-    let records: SearchCaseRecord[] = [];
+    let records: RankedCase[];
 
     if (params.mode === 'hybrid' && this.retrieval) {
       try {
@@ -130,44 +134,27 @@ export class SearchService {
           include_relaxed: params.subsystemId !== null,
         });
 
-        const orderedIds = res.matches.map((h) => h.case_id);
-        if (orderedIds.length > 0) {
-          let verified = await this.store.findVerifiedCasesByIds(organizationId, orderedIds, {
-            equipmentClassId: params.equipmentClassId,
-            subsystemId: params.subsystemId,
-          });
-          if (verified.length === 0 && params.subsystemId !== null) {
-            verified = await this.store.findVerifiedCasesByIds(organizationId, orderedIds, {
-              equipmentClassId: params.equipmentClassId,
-              subsystemId: null,
-            });
-            if (verified.length > 0) relaxed = true;
-          }
-          const byId = new Map(verified.map((v) => [v.case_id.toLowerCase(), v]));
-          records = orderedIds.map((id) => byId.get(id.toLowerCase())).filter((v): v is SearchCaseRecord => Boolean(v));
-        }
-        if (res.relaxed) relaxed = true;
+        records = await this.loadHybridMatches(organizationId, res.matches, params);
       } catch (err) {
         fallbackUsed = true;
         this.logger.warn('retrieval service unavailable, falling back to PostgreSQL FTS', {
           reason: err instanceof Error ? err.message : 'unknown error',
         });
-        const fts = await this.runFtsWithStage1(organizationId, params);
-        records = fts.records;
-        relaxed = fts.relaxed;
+        records = await this.runFtsWithStage1(organizationId, params);
       }
     } else {
       if (params.mode === 'hybrid' && !this.retrieval) fallbackUsed = true;
-      const fts = await this.runFtsWithStage1(organizationId, params);
-      records = fts.records;
-      relaxed = fts.relaxed;
+      records = await this.runFtsWithStage1(organizationId, params);
     }
 
     const matches: SearchMatchItem[] = records.slice(0, params.topK).map((r, idx) => ({
       ...r,
+      corrective_action_text: redactCaseForViewer({
+        case_status: 'VERIFIED',
+        corrective_action_text: r.corrective_action_text,
+      }, ctx).corrective_action_text,
       evidence_strength: computeEvidenceStrength(r.confirmed_count, r.rejected_count),
       match_rank: idx + 1,
-      stage1_match: relaxed ? 'relaxed' : 'strict',
     }));
 
     return {
@@ -178,12 +165,42 @@ export class SearchService {
       stage1_filter_applied: {
         equipment_class_id: params.equipmentClassId,
         subsystem_id: params.subsystemId,
-        relaxed,
+        relaxed: matches.some((match) => match.stage1_match === 'relaxed'),
       },
       mode_used: params.mode,
       fallback_used: fallbackUsed,
       matches,
     };
+  }
+
+  private async loadHybridMatches(
+    organizationId: string,
+    hits: RetrievalHit[],
+    filter: { equipmentClassId: string | null; subsystemId: number | null },
+  ): Promise<RankedCase[]> {
+    const strictIds = hits.filter((hit) => hit.relaxed !== true).map((hit) => hit.case_id);
+    const strict = strictIds.length
+      ? await this.store.findVerifiedCasesByIds(organizationId, strictIds, filter)
+      : [];
+
+    // Older retrieval responses can omit per-hit labels. Keep the class-level retry
+    // for those hits when the strict lookup finds nothing.
+    const retryUnlabeled = strict.length === 0 && filter.subsystemId !== null;
+    const relaxedIds = hits
+      .filter((hit) => hit.relaxed === true || (retryUnlabeled && hit.relaxed === undefined))
+      .map((hit) => hit.case_id);
+    const relaxed = relaxedIds.length
+      ? await this.store.findVerifiedCasesByIds(organizationId, relaxedIds, { ...filter, subsystemId: null })
+      : [];
+
+    const byId = new Map<string, RankedCase>();
+    for (const record of relaxed) byId.set(record.case_id.toLowerCase(), { ...record, stage1_match: 'relaxed' });
+    for (const record of strict) byId.set(record.case_id.toLowerCase(), { ...record, stage1_match: 'strict' });
+
+    return hits.flatMap((hit) => {
+      const record = byId.get(hit.case_id.toLowerCase());
+      return record ? [record] : [];
+    });
   }
 
   private async runFtsWithStage1(
@@ -194,7 +211,7 @@ export class SearchService {
       query: string;
       topK: number;
     },
-  ): Promise<{ records: SearchCaseRecord[]; relaxed: boolean }> {
+  ): Promise<RankedCase[]> {
     const strict = await this.store.searchVerifiedFts(organizationId, {
       equipmentClassId: params.equipmentClassId,
       subsystemId: params.subsystemId,
@@ -202,7 +219,7 @@ export class SearchService {
       limit: params.topK,
     });
     if (strict.length > 0 || params.subsystemId === null) {
-      return { records: strict, relaxed: false };
+      return strict.map((record) => ({ ...record, stage1_match: 'strict' }));
     }
     const relaxed = await this.store.searchVerifiedFts(organizationId, {
       equipmentClassId: params.equipmentClassId,
@@ -210,6 +227,6 @@ export class SearchService {
       query: params.query,
       limit: params.topK,
     });
-    return { records: relaxed, relaxed: relaxed.length > 0 };
+    return relaxed.map((record) => ({ ...record, stage1_match: 'relaxed' }));
   }
 }
