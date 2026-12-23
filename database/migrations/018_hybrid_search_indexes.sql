@@ -2,7 +2,7 @@
 -- Sprint 3 Domain 5 (Part 3): Hybrid Two-Lane Search Indexes (composite pre-filter B-tree on
 -- historical_case; weighted tsvector search_tsv + verified-only GIN indexes on operational_case).
 -- Apply AFTER 017_case_decision_evidence.sql. Additive and idempotent.
--- Rollback: database/migrations/rollback/018_hybrid_search_indexes.down.sql
+-- Rollback: database/rollback/018_hybrid_search_indexes.down.sql
 --
 -- DESIGN NOTES:
 --   * Preserves 015_sprint3_guided_and_verification.sql's idx_hc_embedding_verified_hnsw (avoids duplicate HNSW graph).

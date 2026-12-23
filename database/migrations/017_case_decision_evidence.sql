@@ -2,7 +2,7 @@
 -- Sprint 3 Domain 5 (Part 2): media_evidence metadata hardening, consistent 10 MiB evidence
 -- ceiling across evidence tables, and append-only case_decision_evidence links.
 -- Apply AFTER 016_case_decision_history.sql. Additive and idempotent.
--- Rollback: database/migrations/rollback/017_case_decision_evidence.down.sql
+-- Rollback: database/rollback/017_case_decision_evidence.down.sql
 --
 -- DESIGN NOTES:
 --   * Run as table owner/superuser (postgres), same as 007-016.

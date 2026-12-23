@@ -2,10 +2,10 @@
 -- PostgreSQL database dump
 --
 
-\restrict 6sKhNMLh4lly271wAO23ZufuwuQIdlv0peeCIXLvfnNZg7jiexIwmum1Jn2URQx
+\restrict z4pTfJIK6ba7FRC3LREgeQIWcjczOL037rhw6SVhagUAcsajbQjKQNQYv08Kh8W
 
--- Dumped from database version 16.15 (Debian 16.15-1.pgdg12+2)
--- Dumped by pg_dump version 16.15 (Debian 16.15-1.pgdg12+2)
+-- Dumped from database version 16.16 (Debian 16.16-1.pgdg12+1)
+-- Dumped by pg_dump version 16.16 (Debian 16.16-1.pgdg12+1)
 
 SET statement_timeout = 0;
 SET lock_timeout = 0;
@@ -120,55 +120,154 @@ CREATE FUNCTION public.enforce_operational_case_lifecycle() RETURNS trigger
     SET search_path TO 'public', 'pg_temp'
     AS $$
 BEGIN
+    IF NEW.review_cycle < OLD.review_cycle THEN
+        RAISE EXCEPTION 'Cannot decrease operational_case.review_cycle from % to %',
+            OLD.review_cycle, NEW.review_cycle
+            USING ERRCODE = '23514';
+    END IF;
+
+    -- Same-status updates (metadata/field edits, approval adjustments, or soft-delete).
     IF OLD.case_status = NEW.case_status THEN
+        IF NEW.review_cycle <> OLD.review_cycle THEN
+            RAISE EXCEPTION 'Cannot change operational_case.review_cycle without resubmission (% -> %)',
+                OLD.case_status, NEW.case_status
+                USING ERRCODE = '23514';
+        END IF;
+
+        IF OLD.case_status = 'DRAFT' THEN
+            IF NEW.approval_count <> 0 THEN
+                RAISE EXCEPTION 'DRAFT operational_case % must keep approval_count = 0 (got %)',
+                    NEW.case_id, NEW.approval_count
+                    USING ERRCODE = '23514';
+            END IF;
+            NEW.retrieval_eligibility := 'excluded';
+        ELSIF OLD.case_status = 'VERIFIED' THEN
+            IF NEW.approval_count < NEW.required_approvals THEN
+                RAISE EXCEPTION 'VERIFIED operational_case % cannot have approval_count (%) < required_approvals (%)',
+                    NEW.case_id, NEW.approval_count, NEW.required_approvals
+                    USING ERRCODE = '23514';
+            END IF;
+        END IF;
+
         IF NEW.deleted_at IS NOT NULL AND OLD.deleted_at IS NULL THEN
             NEW.retrieval_eligibility := 'excluded';
-            NEW.updated_at := now();
         END IF;
+
+        NEW.updated_at := now();
         RETURN NEW;
     END IF;
 
     -- Validate legal state machine transitions.
     IF OLD.case_status = 'DRAFT' THEN
-        IF NEW.case_status NOT IN ('SUBMITTED', 'VERIFIED') THEN
+        IF NEW.case_status = 'SUBMITTED' THEN
+            IF NEW.deleted_at IS NOT NULL THEN
+                RAISE EXCEPTION 'Cannot submit soft-deleted case %', NEW.case_id
+                    USING ERRCODE = '23514';
+            END IF;
+            IF NEW.approval_count <> 0 THEN
+                RAISE EXCEPTION 'Cannot submit DRAFT case % with non-zero approval_count (%)',
+                    NEW.case_id, NEW.approval_count
+                    USING ERRCODE = '23514';
+            END IF;
+            IF NEW.review_cycle <> OLD.review_cycle THEN
+                RAISE EXCEPTION 'Submitting DRAFT case % cannot change review_cycle (% -> %)',
+                    NEW.case_id, OLD.review_cycle, NEW.review_cycle
+                    USING ERRCODE = '23514';
+            END IF;
+            NEW.verified_at := NULL;
+            NEW.retrieval_eligibility := 'excluded';
+        ELSIF NEW.case_status = 'VERIFIED' THEN
+            IF NEW.review_cycle <> OLD.review_cycle THEN
+                RAISE EXCEPTION 'Transitioning DRAFT -> VERIFIED cannot change review_cycle'
+                    USING ERRCODE = '23514';
+            END IF;
+        ELSE
             RAISE EXCEPTION 'Illegal case_status transition from DRAFT to %', NEW.case_status
                 USING ERRCODE = '23514';
         END IF;
+
     ELSIF OLD.case_status = 'SUBMITTED' THEN
         IF NEW.case_status NOT IN ('UNDER_REVIEW', 'VERIFIED', 'REJECTED') THEN
             RAISE EXCEPTION 'Illegal case_status transition from SUBMITTED to %', NEW.case_status
                 USING ERRCODE = '23514';
         END IF;
+        IF NEW.review_cycle <> OLD.review_cycle THEN
+            RAISE EXCEPTION 'Cannot change review_cycle during transition % -> %',
+                OLD.case_status, NEW.case_status
+                USING ERRCODE = '23514';
+        END IF;
+        IF NEW.case_status = 'UNDER_REVIEW' AND NEW.deleted_at IS NOT NULL THEN
+            RAISE EXCEPTION 'Cannot move soft-deleted case % to UNDER_REVIEW', NEW.case_id
+                USING ERRCODE = '23514';
+        END IF;
+
     ELSIF OLD.case_status = 'UNDER_REVIEW' THEN
         IF NEW.case_status NOT IN ('VERIFIED', 'REJECTED') THEN
             RAISE EXCEPTION 'Illegal case_status transition from UNDER_REVIEW to %', NEW.case_status
                 USING ERRCODE = '23514';
         END IF;
+        IF NEW.review_cycle <> OLD.review_cycle THEN
+            RAISE EXCEPTION 'Cannot change review_cycle during transition % -> %',
+                OLD.case_status, NEW.case_status
+                USING ERRCODE = '23514';
+        END IF;
+
     ELSIF OLD.case_status = 'REJECTED' THEN
-        IF NEW.case_status <> 'SUBMITTED' THEN
-            RAISE EXCEPTION 'Illegal case_status transition from REJECTED to %', NEW.case_status
+        IF NEW.case_status <> 'DRAFT' THEN
+            RAISE EXCEPTION 'Illegal case_status transition from REJECTED to % (resubmissions must pass through DRAFT)', NEW.case_status
                 USING ERRCODE = '23514';
         END IF;
-        IF NEW.review_cycle <> OLD.review_cycle + 1 OR NEW.approval_count <> 0 THEN
-            RAISE EXCEPTION 'Resubmitting a REJECTED case requires review_cycle = OLD.review_cycle + 1 and approval_count = 0'
+        IF NEW.deleted_at IS NOT NULL THEN
+            RAISE EXCEPTION 'Cannot reopen soft-deleted REJECTED case % to DRAFT', NEW.case_id
                 USING ERRCODE = '23514';
         END IF;
+        IF NEW.revoked_at IS NOT NULL THEN
+            RAISE EXCEPTION 'Cannot reopen REJECTED case % with non-null revoked_at to DRAFT', NEW.case_id
+                USING ERRCODE = '23514';
+        END IF;
+        IF NEW.review_cycle = OLD.review_cycle THEN
+            NEW.review_cycle := OLD.review_cycle + 1;
+        ELSIF NEW.review_cycle <> OLD.review_cycle + 1 THEN
+            RAISE EXCEPTION 'Transitioning REJECTED -> DRAFT requires review_cycle = OLD.review_cycle + 1'
+                USING ERRCODE = '23514';
+        END IF;
+        IF NEW.approval_count = OLD.approval_count THEN
+            NEW.approval_count := 0;
+        ELSIF NEW.approval_count <> 0 THEN
+            RAISE EXCEPTION 'Transitioning REJECTED -> DRAFT requires approval_count = 0'
+                USING ERRCODE = '23514';
+        END IF;
+        NEW.verified_at := NULL;
+        NEW.retrieval_eligibility := 'excluded';
+
     ELSIF OLD.case_status = 'VERIFIED' THEN
         IF NEW.case_status <> 'REVOKED' THEN
             RAISE EXCEPTION 'Illegal case_status transition from VERIFIED to %', NEW.case_status
                 USING ERRCODE = '23514';
         END IF;
+        IF NEW.review_cycle <> OLD.review_cycle THEN
+            RAISE EXCEPTION 'Cannot change review_cycle when revoking case %', NEW.case_id
+                USING ERRCODE = '23514';
+        END IF;
         NEW.retrieval_eligibility := 'excluded';
         NEW.revoked_at := COALESCE(NEW.revoked_at, now());
+
     ELSIF OLD.case_status = 'REVOKED' THEN
         IF NEW.case_status <> 'SUBMITTED' THEN
             RAISE EXCEPTION 'Illegal case_status transition from REVOKED to % (direct REVOKED -> VERIFIED is prohibited)', NEW.case_status
+                USING ERRCODE = '23514';
+        END IF;
+        IF NEW.deleted_at IS NOT NULL THEN
+            RAISE EXCEPTION 'Cannot resubmit soft-deleted REVOKED case %', NEW.case_id
                 USING ERRCODE = '23514';
         END IF;
         IF NEW.review_cycle <> OLD.review_cycle + 1 OR NEW.approval_count <> 0 OR NEW.revoked_at IS NOT NULL THEN
             RAISE EXCEPTION 'Resubmitting a REVOKED case requires review_cycle = OLD.review_cycle + 1, approval_count = 0, and revoked_at IS NULL'
                 USING ERRCODE = '23514';
         END IF;
+        NEW.verified_at := NULL;
+        NEW.retrieval_eligibility := 'excluded';
+
     ELSE
         RAISE EXCEPTION 'Unknown prior case_status %', OLD.case_status
             USING ERRCODE = '23514';
@@ -176,16 +275,21 @@ BEGIN
 
     -- Target-state invariants.
     IF NEW.case_status = 'VERIFIED' THEN
+        IF NEW.deleted_at IS NOT NULL THEN
+            RAISE EXCEPTION 'Cannot transition soft-deleted case % to VERIFIED', NEW.case_id
+                USING ERRCODE = '23514';
+        END IF;
         IF NEW.approval_count < NEW.required_approvals THEN
             RAISE EXCEPTION 'Cannot transition case % to VERIFIED: approval_count (%) < required_approvals (%)',
                 NEW.case_id, NEW.approval_count, NEW.required_approvals
                 USING ERRCODE = '23514';
         END IF;
         NEW.verified_at := COALESCE(NEW.verified_at, now());
-        IF NEW.retrieval_eligibility = 'demo_only_until_expert_review' THEN
+        IF NEW.retrieval_eligibility IN ('demo_only_until_expert_review', 'excluded') THEN
             NEW.retrieval_eligibility := 'eligible';
         END IF;
     ELSIF NEW.case_status = 'REJECTED' THEN
+        NEW.verified_at := NULL;
         NEW.retrieval_eligibility := 'excluded';
     END IF;
 
@@ -208,6 +312,22 @@ CREATE FUNCTION public.login_org_id(p_email text) RETURNS uuid
     LANGUAGE sql STABLE SECURITY DEFINER
     SET search_path TO 'public', 'pg_temp'
     AS $$ SELECT organization_id FROM app_user WHERE lower(email) = lower(p_email) LIMIT 1 $$;
+
+
+--
+-- Name: prevent_append_only_mutation(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.prevent_append_only_mutation() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'public', 'pg_temp'
+    AS $$
+BEGIN
+    RAISE EXCEPTION 'Table %.% is strictly append-only; % is prohibited',
+        TG_TABLE_SCHEMA, TG_TABLE_NAME, TG_OP
+        USING ERRCODE = '42501';
+END;
+$$;
 
 
 --
@@ -558,10 +678,10 @@ CREATE TABLE public.case_verification (
     outcome_validated boolean DEFAULT false NOT NULL,
     safety_tier_checked boolean DEFAULT false NOT NULL,
     review_duration_ms integer,
-    edited_fields_json jsonb DEFAULT '{}'::jsonb NOT NULL,
     rejection_reason text,
+    edited_fields_json jsonb DEFAULT '{}'::jsonb NOT NULL,
     CONSTRAINT case_verification_overall_decision_check CHECK ((overall_decision = ANY (ARRAY['PENDING'::text, 'APPROVED'::text, 'APPROVED WITH CHANGES'::text, 'REJECTED'::text]))),
-    CONSTRAINT case_verification_review_duration_ms_check CHECK ((review_duration_ms >= 0)),
+    CONSTRAINT case_verification_review_duration_ms_check CHECK (((review_duration_ms IS NULL) OR (review_duration_ms >= 0))),
     CONSTRAINT chk_approval_has_reviewer CHECK (((overall_decision <> ALL (ARRAY['APPROVED'::text, 'APPROVED WITH CHANGES'::text])) OR ((reviewer IS NOT NULL) AND (review_date IS NOT NULL)))),
     CONSTRAINT chk_verification_anti_rubber_stamp CHECK (((overall_decision <> ALL (ARRAY['APPROVED'::text, 'APPROVED WITH CHANGES'::text])) OR ((audio_transcript_reviewed = true) AND (outcome_validated = true) AND (safety_tier_checked = true)))),
     CONSTRAINT chk_verification_rejection_reason CHECK (((overall_decision <> 'REJECTED'::text) OR ((rejection_reason IS NOT NULL) AND (length(btrim(rejection_reason)) >= 10))))
@@ -796,7 +916,9 @@ CREATE TABLE public.guided_session_step (
     technician_notes text,
     performed_by uuid NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT chk_guided_tier3_needs_approval CHECK (((tier <> 3) OR (requires_supervisor_approval = true))),
+    CONSTRAINT chk_guided_tier3_requires_approval CHECK (((tier <> 3) OR (requires_supervisor_approval = true))),
+    CONSTRAINT guided_session_step_procedure_text_check CHECK ((length(btrim(procedure_text)) > 0)),
+    CONSTRAINT guided_session_step_recommended_check_check CHECK ((length(btrim(recommended_check)) > 0)),
     CONSTRAINT guided_session_step_step_order_check CHECK ((step_order >= 1)),
     CONSTRAINT guided_session_step_technician_result_check CHECK ((technician_result = ANY (ARRAY['NORMAL'::text, 'ABNORMAL'::text, 'UNABLE_TO_VERIFY'::text]))),
     CONSTRAINT guided_session_step_tier_check CHECK ((tier = ANY (ARRAY[1, 2, 3])))
@@ -994,7 +1116,6 @@ CREATE TABLE public.operational_case (
     status_updated_at timestamp with time zone DEFAULT now() NOT NULL,
     search_tsv tsvector GENERATED ALWAYS AS (((setweight(to_tsvector('simple'::regconfig, ((((COALESCE(case_reference, ''::text) || ' '::text) || COALESCE(case_title, ''::text)) || ' '::text) || COALESCE(component_name, ''::text))), 'A'::"char") || setweight(to_tsvector('simple'::regconfig, ((COALESCE(symptom_text, ''::text) || ' '::text) || COALESCE(symptom_structured, ''::text))), 'B'::"char")) || setweight(to_tsvector('simple'::regconfig, ((((((((COALESCE(failure_effect, ''::text) || ' '::text) || COALESCE(primary_suspected_cause, ''::text)) || ' '::text) || COALESCE(confirmed_cause, ''::text)) || ' '::text) || COALESCE(required_spares_text, ''::text)) || ' '::text) || COALESCE(corrective_action_text, ''::text))), 'C'::"char"))) STORED,
     CONSTRAINT chk_case_approval_count_bounds CHECK ((approval_count <= required_approvals)),
-    CONSTRAINT chk_case_dual_approval_tier3 CHECK (((required_approvals = 1) OR (risk_tier = 'TIER_3'::text))),
     CONSTRAINT chk_case_observed_outcome CHECK (((observed_outcome IS NULL) OR (observed_outcome = ANY (ARRAY['RESOLVED'::text, 'PARTIALLY_RESOLVED'::text, 'NOT_RESOLVED'::text])))),
     CONSTRAINT chk_case_revoked_not_eligible CHECK (((case_status <> ALL (ARRAY['REJECTED'::text, 'REVOKED'::text])) OR (retrieval_eligibility = 'excluded'::text))),
     CONSTRAINT chk_operational_case_approval_count CHECK ((approval_count >= 0)),
@@ -1002,9 +1123,9 @@ CREATE TABLE public.operational_case (
     CONSTRAINT chk_operational_case_review_cycle CHECK ((review_cycle >= 1)),
     CONSTRAINT chk_operational_case_risk_tier CHECK ((risk_tier = ANY (ARRAY['TIER_1'::text, 'TIER_2'::text, 'TIER_3'::text]))),
     CONSTRAINT chk_operational_case_status CHECK ((case_status = ANY (ARRAY['DRAFT'::text, 'SUBMITTED'::text, 'UNDER_REVIEW'::text, 'VERIFIED'::text, 'REJECTED'::text, 'REVOKED'::text]))),
+    CONSTRAINT chk_operational_case_tier_approvals CHECK ((((risk_tier = ANY (ARRAY['TIER_1'::text, 'TIER_2'::text])) AND (required_approvals = 1)) OR ((risk_tier = 'TIER_3'::text) AND (required_approvals = 2)))),
     CONSTRAINT chk_symptom_not_blank CHECK ((length(btrim(symptom_text)) > 0)),
     CONSTRAINT operational_case_confirmed_count_check CHECK ((confirmed_count >= 0)),
-    CONSTRAINT operational_case_observed_outcome_check CHECK ((observed_outcome = ANY (ARRAY['RESOLVED'::text, 'PARTIALLY_RESOLVED'::text, 'NOT_RESOLVED'::text]))),
     CONSTRAINT operational_case_rejected_count_check CHECK ((rejected_count >= 0)),
     CONSTRAINT operational_case_retrieval_eligibility_check CHECK ((retrieval_eligibility = ANY (ARRAY['demo_only_until_expert_review'::text, 'eligible'::text, 'excluded'::text]))),
     CONSTRAINT operational_case_source_reliability_check CHECK ((source_reliability = ANY (ARRAY['A'::text, 'B'::text, 'C'::text, 'D'::text]))),
@@ -1702,11 +1823,11 @@ ALTER TABLE ONLY public.extraction_draft
 
 
 --
--- Name: guided_session_step uq_guided_session_step_order; Type: CONSTRAINT; Schema: public; Owner: -
+-- Name: guided_session_step uq_guided_step_case_order; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.guided_session_step
-    ADD CONSTRAINT uq_guided_session_step_order UNIQUE (case_id, step_order);
+    ADD CONSTRAINT uq_guided_step_case_order UNIQUE (case_id, step_order);
 
 
 --
@@ -1913,7 +2034,7 @@ CREATE INDEX idx_guided_step_org_case ON public.guided_session_step USING btree 
 -- Name: idx_hc_embedding_verified_hnsw; Type: INDEX; Schema: public; Owner: -
 --
 
-CREATE INDEX idx_hc_embedding_verified_hnsw ON public.historical_case USING hnsw (embedding public.vector_cosine_ops) WHERE ((status = 'VERIFIED'::text) AND (embedding IS NOT NULL));
+CREATE INDEX idx_hc_embedding_verified_hnsw ON public.historical_case USING hnsw (embedding public.vector_cosine_ops) WITH (m='16', ef_construction='64') WHERE ((status = 'VERIFIED'::text) AND (embedding IS NOT NULL));
 
 
 --
@@ -2169,13 +2290,6 @@ CREATE INDEX ix_fmea_assessment_org_taxonomy ON public.fmea_assessment USING btr
 
 
 --
--- Name: ix_guided_session_step_org_case; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX ix_guided_session_step_org_case ON public.guided_session_step USING btree (organization_id, case_id, step_order);
-
-
---
 -- Name: ix_hc_verified_org_model_class_sub; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -2302,6 +2416,27 @@ CREATE UNIQUE INDEX uq_transcription_one_completed ON public.transcription USING
 
 
 --
+-- Name: audit_log trg_audit_log_append_only; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_audit_log_append_only BEFORE DELETE OR UPDATE ON public.audit_log FOR EACH ROW EXECUTE FUNCTION public.prevent_append_only_mutation();
+
+
+--
+-- Name: case_decision_evidence trg_case_decision_evidence_append_only; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_case_decision_evidence_append_only BEFORE DELETE OR UPDATE ON public.case_decision_evidence FOR EACH ROW EXECUTE FUNCTION public.prevent_append_only_mutation();
+
+
+--
+-- Name: case_decision_history trg_case_decision_history_append_only; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_case_decision_history_append_only BEFORE DELETE OR UPDATE ON public.case_decision_history FOR EACH ROW EXECUTE FUNCTION public.prevent_append_only_mutation();
+
+
+--
 -- Name: case_decision_history trg_case_decision_history_before_insert; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -2312,7 +2447,7 @@ CREATE TRIGGER trg_case_decision_history_before_insert BEFORE INSERT ON public.c
 -- Name: operational_case trg_operational_case_lifecycle; Type: TRIGGER; Schema: public; Owner: -
 --
 
-CREATE TRIGGER trg_operational_case_lifecycle BEFORE UPDATE OF case_status, deleted_at ON public.operational_case FOR EACH ROW EXECUTE FUNCTION public.enforce_operational_case_lifecycle();
+CREATE TRIGGER trg_operational_case_lifecycle BEFORE UPDATE OF case_status, deleted_at, approval_count, required_approvals, review_cycle, risk_tier ON public.operational_case FOR EACH ROW EXECUTE FUNCTION public.enforce_operational_case_lifecycle();
 
 
 --
@@ -2327,6 +2462,13 @@ CREATE TRIGGER trg_operational_case_sync_historical_status AFTER UPDATE OF case_
 --
 
 CREATE TRIGGER trg_prevent_asset_hierarchy_cycle BEFORE INSERT OR UPDATE OF parent_asset_id ON public.asset_node FOR EACH ROW EXECUTE FUNCTION public.prevent_asset_hierarchy_cycle();
+
+
+--
+-- Name: transcription trg_transcription_append_only; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_transcription_append_only BEFORE DELETE OR UPDATE ON public.transcription FOR EACH ROW EXECUTE FUNCTION public.prevent_append_only_mutation();
 
 
 --
@@ -2650,11 +2792,11 @@ ALTER TABLE ONLY public.fmea_assessment
 
 
 --
--- Name: guided_session_step fk_guided_session_step_org_case; Type: FK CONSTRAINT; Schema: public; Owner: -
+-- Name: guided_session_step fk_guided_step_org_case; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.guided_session_step
-    ADD CONSTRAINT fk_guided_session_step_org_case FOREIGN KEY (organization_id, case_id) REFERENCES public.operational_case(organization_id, case_id) ON DELETE RESTRICT;
+    ADD CONSTRAINT fk_guided_step_org_case FOREIGN KEY (organization_id, case_id) REFERENCES public.operational_case(organization_id, case_id) ON DELETE RESTRICT;
 
 
 --
@@ -2727,14 +2869,6 @@ ALTER TABLE ONLY public.fmea_assessment
 
 ALTER TABLE ONLY public.fmea_assessment
     ADD CONSTRAINT fmea_assessment_taxonomy_code_fkey FOREIGN KEY (taxonomy_code) REFERENCES public.failure_mode_taxonomy(taxonomy_code) ON DELETE RESTRICT;
-
-
---
--- Name: guided_session_step guided_session_step_case_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.guided_session_step
-    ADD CONSTRAINT guided_session_step_case_id_fkey FOREIGN KEY (case_id) REFERENCES public.operational_case(case_id) ON DELETE RESTRICT;
 
 
 --
@@ -3601,5 +3735,5 @@ ALTER TABLE public.troubleshooting_step ENABLE ROW LEVEL SECURITY;
 -- PostgreSQL database dump complete
 --
 
-\unrestrict 6sKhNMLh4lly271wAO23ZufuwuQIdlv0peeCIXLvfnNZg7jiexIwmum1Jn2URQx
+\unrestrict z4pTfJIK6ba7FRC3LREgeQIWcjczOL037rhw6SVhagUAcsajbQjKQNQYv08Kh8W
 

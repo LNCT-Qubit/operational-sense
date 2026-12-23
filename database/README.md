@@ -1,56 +1,73 @@
-# Group 2: Backend & Database (M05 working folder)
+# Database & Security Layer (Domain 5 — PostgreSQL 16 + `pgvector`)
 
-**Status: DRAFT v2, reconciled with M04 v1.2 and M06 v2.0. Pending Common Data Model approval. Not yet run against a live database by its author: run it, then fix any error before relying on it.**
+PostgreSQL 16 schema, migrations (`001`–`020`), unified rollbacks (`database/rollback/`), taxonomy/asset/KB v2.0 seeds, verification scripts, and backup/restore utilities for Operational Sense.
 
-## Setup (needs Docker)
+## Quick Start (Local Docker)
+
+`database/docker-compose.yml` binds PostgreSQL 16 + `pgvector` strictly to loopback (`127.0.0.1:5432:5432`).
+
 ```bash
-docker compose up -d            # PostgreSQL 16 + pgvector, database "opsense"
-chmod +x scripts/*.sh
-./scripts/migrate.sh            # creates tables (001 to 007)
-./scripts/seed.sh               # loads reference data (3 classes, 30 component rows, 21 subsystems)
+cd database
+cp .env.example .env            # set local POSTGRES_USER/PASSWORD/DB
+docker compose up -d
+cd ..
+
+./database/scripts/migrate.sh   # applies 001..020, checks duplicate prefixes, hides schema_migrations
+./database/scripts/seed.sh      # runs database/seeds/ (010, 020) then database/seed_data/ (030)
 ```
 
-## Check it works
+## Cloud / Remote Execution
+
+`migrate.sh`, `seed.sh`, `backup.sh`, and `restore.sh` accept `DATABASE_URL` directly via `psql`/`pg_dump`/`pg_restore`:
+
 ```bash
-docker exec -i opsense-db psql -U postgres -d opsense < scripts/verify_pgvector.sql
-docker exec -i opsense-db psql -U postgres -d opsense < scripts/test_schema.sql   # PASS/FAIL lines, rolled back
-docker exec -it opsense-db psql -U postgres -d opsense -c "\dt"
-docker exec -it opsense-db psql -U postgres -d opsense -c "SELECT count(*) FROM subsystem;"   # expect 21
+DATABASE_URL="postgresql://<admin>:<password>@<host>:5432/<db>?sslmode=require" \
+  ./database/scripts/migrate.sh
+DATABASE_URL="postgresql://<admin>:<password>@<host>:5432/<db>?sslmode=require" \
+  ./database/scripts/seed.sh
 ```
 
-## Reset (development only, deletes all data)
+`start.js` detects non-local `DATABASE_URL` hosts (anything other than `localhost`, `127.0.0.1`, `::1`, or `opsense-db`) and automatically **skips** Docker startup, auto-migrations, auto-seeding, and `ALTER ROLE opsense_app WITH PASSWORD`.
+
+## Verification Scripts
+
+Both scripts run inside `BEGIN; ... ROLLBACK;` (leave zero fixture data behind):
+
 ```bash
-docker compose down -v && docker compose up -d && ./scripts/migrate.sh && ./scripts/seed.sh
+docker exec -i opsense-db psql -v ON_ERROR_STOP=1 -U postgres -d opsense \
+  < database/scripts/verify_sprint3_domain5.sql
+docker exec -i opsense-db psql -v ON_ERROR_STOP=1 -U postgres -d opsense \
+  < database/scripts/verify_us07.sql
 ```
 
-## Migrations
-| File | Content |
+## Linear Migration Chain (`001`–`020`)
+
+| Migration | Content |
 |---|---|
-| 001_extensions.sql | `vector`, `pgcrypto` |
-| 002_taxonomy_tables.sql | `equipment_class` (M06-compatible), `subsystem`, `failure_mode_vocabulary`, `failure_mode_taxonomy` |
-| 003_reference_tables.sql | `source_reference`, `safety_procedure`, `measurement_reference`, `spare_part_reference` |
-| 004_hierarchy_and_assets.sql | `class_subsystem`, `organization`, `equipment_model`, `asset_node` (+ cycle trigger), `m06_equipment_component_reference` |
-| 005_cases.sql | `operational_case`, `troubleshooting_step`, `case_failure_mapping`, `case_source`, `case_spare_part`, `case_safety_procedure`, `case_verification`, `media_evidence`, `audit_log` |
-| 006_historical_case_vector.sql | `historical_case` (vector column), full-text index |
-| 007_row_level_security.sql | `opsense_app` role, grants, RLS policies (can be deferred) |
+| `001_extensions.sql` | `vector`, `pgcrypto` |
+| `002_taxonomy_tables.sql` | `equipment_class`, `subsystem`, `failure_mode_vocabulary`, `failure_mode_taxonomy` |
+| `003_reference_tables.sql` | `source_reference`, `safety_procedure`, `measurement_reference`, `spare_part_reference` |
+| `004_hierarchy_and_assets.sql` | `class_subsystem`, `organization`, `equipment_model`, `asset_node` (+ cycle trigger), `m06_equipment_component_reference` |
+| `005_cases.sql` | `operational_case`, `troubleshooting_step`, `case_failure_mapping`, `case_source`, `case_spare_part`, `case_safety_procedure`, `case_verification`, `media_evidence`, `audit_log` |
+| `006_historical_case_vector.sql` | `historical_case` (`vector(384)`), `idx_case_fts` GIN |
+| `007_row_level_security.sql` | `opsense_app` role (`NOSUPERUSER NOBYPASSRLS`), grants, `ENABLE + FORCE RLS` on 12 baseline tables |
+| `008_extraction_drafts.sql` | `extraction_draft` + RLS |
+| `009_capture_pipeline.sql` | `recording`, `transcription`, UUID `extraction_draft` links + RLS |
+| `010_users.sql` | `app_user`, `signup_org_id()`, seeds `'Demo Org'` |
+| `011_login_lookup.sql` | `login_org_id()` (`SECURITY DEFINER`) |
+| `012_m04_erd_completion.sql` | `asset_criticality_assessment`, `criticality_factor_score`, `fmea_assessment` (stored `rpn`) + RLS |
+| `013_technician_drafts_and_attachments.sql` | `technician_draft`, `draft_attachment` + RLS |
+| `014_embedding_metadata.sql` | Embedding provenance columns + `chk_embedding_has_provenance`, `chk_embedding_not_mock` |
+| `015_sprint3_guided_and_verification.sql` | Outcome/collision cols, `case_verification` anti-rubber-stamp checks, `guided_session_step` (col-level grants), `sprint4_eval_query`, single HNSW index `idx_hc_embedding_verified_hnsw` (`m=16, ef_construction=64`), `compute_evidence_strength()` |
+| `016_case_decision_history.sql` | `UNDER_REVIEW`, lifecycle/tier/approval columns, sync trigger, append-only `case_decision_history` (with 5 anti-rubber-stamp cols) |
+| `017_case_decision_evidence.sql` | `media_evidence` hardening (10 MiB, SHA-256, 27-MIME allowlist), 10 MiB CHECKs on `recording`/`draft_attachment`, `case_decision_evidence` |
+| `018_hybrid_search_indexes.sql` | `ix_hc_verified_org_model_class_sub`, stored `search_tsv`, verified-only GIN indexes (preserves `idx_hc_embedding_verified_hnsw` & `idx_case_fts`) |
+| `019_tier3_strict_and_resubmission.sql` | Strict `chk_operational_case_tier_approvals` (`TIER_1/2 => 1`, `TIER_3 => 2`) + `REJECTED -> DRAFT -> SUBMITTED` resubmission trigger with auto `review_cycle++` / `approval_count = 0` |
+| `020_domain5_security_hardening.sql` | Strict append-only `BEFORE UPDATE OR DELETE` triggers on `audit_log`, `case_decision_history`, `case_decision_evidence`, `transcription`; guarded `REVOKE SELECT ON schema_migrations FROM opsense_app`; drops duplicate legacy indexes (`ix_hc_embedding_verified_hnsw`, `ix_guided_session_step_org_case`) |
 
-Seed: `seed_data/010_seed_reference_from_m06.sql` (generated from M06's CSVs; all rows PENDING_REVIEW).
+## Rollbacks & Backups
 
-## Reconciliation with M04 and M06
-- **Do not run M06's own `0001_m06_asset_hierarchy.sql` on this database.** It refuses to run when `equipment_class` exists. Its tables are merged into 002 and 004 here. M06 needs to agree to this and update their package.
-- `asset_node` now has `organization_id` (needed for tenant security) and `equipment_model_id`; the cycle trigger also rejects a parent from another organization.
-- Two hierarchies stay separate (M04): real assets (`asset_node`) vs knowledge taxonomy (`class_subsystem`, `failure_mode_taxonomy`). Synthetic cases keep `asset_id` NULL.
-- M04's FMEA and criticality tables and the separate CASE_SYMPTOM table are not built (out of MVP scope in the proposal / open decisions).
-
-## Assumptions to confirm at the Common Data Model workshop
-1. `subsystem` is its own table with generated IDs (M04 Q01 still open; not in M04's ERD).
-2. Case status values: DRAFT, SUBMITTED, VERIFIED, REJECTED, REVOKED (workbook PENDING_VALIDATION loads as SUBMITTED).
-3. `vector(384)` is a placeholder; M08 decides the dimension.
-4. RLS in Sprint 1 scope is undecided; it is isolated in 007.
-5. Asset ID strategy (M04 Q09): M06's BIGINT identity kept.
-6. 11 of 50 seed cases use subsystem wording that is not in M06's clean list (for example "Impeller and casing"). The loader keeps the original wording in `subsystem_source_label` and leaves `subsystem_id` empty until Group 1 approves a mapping.
-
-## Still to do
-- Load Import_View cases, steps, mappings, sources and verification records (loader)
-- Failure-mode taxonomy, vocabulary, sources, safety, measurement and spare-part seeds from the Group 1 workbook
-- Constraints and relationships documentation, sample records, final ER diagram update
+- All `.down.sql` scripts live in **`database/rollback/`** (`009`, `010`, `011`, `015`–`020`).
+- Backup & restore runbook: [`docs/09-operations/backup-and-recovery.md`](../docs/09-operations/backup-and-recovery.md) using `database/scripts/backup.sh` and `database/scripts/restore.sh`.
+- **Snapshot:** `database/schema/current_schema_snapshot.sql` is generated via `pg_dump --schema-only` from a clean `001`–`020` database.
+- **Note on `007_row_level_security.sql`:** Still retains local dev password `'opsense_app_dev'` for compatibility with existing local onboarding (`start.js`, `.env.example`, missing `set_app_password.sh`). Rotate password immediately in any shared/hosted environment.

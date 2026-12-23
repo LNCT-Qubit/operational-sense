@@ -1,4 +1,5 @@
--- Rollback for 015_sprint3_guided_and_verification.sql
+-- 015_sprint3_guided_and_verification.down.sql (stored in database/rollback so migrate.sh never runs it)
+-- Rollback for 015_sprint3_guided_and_verification.sql.
 -- Removes Sprint 3 additive schema changes in reverse order.
 
 BEGIN;

@@ -7,7 +7,7 @@
 --   * pgvector HNSW index on verified historical_case embeddings
 --   * compute_evidence_strength() SQL helper
 -- Apply AFTER 014_embedding_metadata.sql. Strictly additive and idempotent.
--- Rollback: database/migrations/rollback/015_sprint3_guided_and_verification.down.sql
+-- Rollback: database/rollback/015_sprint3_guided_and_verification.down.sql
 
 BEGIN;
 
@@ -149,6 +149,7 @@ GRANT SELECT ON sprint4_eval_query TO opsense_app;
 -- ---------------------------------------------------------------------------
 CREATE INDEX IF NOT EXISTS idx_hc_embedding_verified_hnsw
     ON historical_case USING hnsw (embedding vector_cosine_ops)
+    WITH (m = 16, ef_construction = 64)
     WHERE status = 'VERIFIED' AND embedding IS NOT NULL;
 
 -- ---------------------------------------------------------------------------

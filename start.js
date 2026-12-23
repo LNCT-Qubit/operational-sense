@@ -184,7 +184,22 @@ async function ensurePostgres(db) {
   return false;
 }
 
+function isLocalDbHost(host) {
+  const normalized = String(host || '').trim().toLowerCase();
+  return (
+    normalized === 'localhost' ||
+    normalized === '127.0.0.1' ||
+    normalized === '::1' ||
+    normalized === '[::1]' ||
+    normalized === 'opsense-db'
+  );
+}
+
 function applyMigrationsIfNeeded(db) {
+  if (!isLocalDbHost(db.host)) {
+    console.warn(`[WARN] Refusing to auto-migrate, auto-seed, or ALTER ROLE on non-local DB host "${db.host}".`);
+    return;
+  }
   const useDocker = opsenseDbHostPortMatches(db.port) || (db.port === 5432 && isOpsenseDbRunning());
   if (!useDocker && spawnSync('psql', ['--version'], { stdio: 'ignore' }).status !== 0) {
     console.warn('[WARN] Docker opsense-db is not active for this target and local psql was not found; skipping auto-migrations.');
@@ -273,19 +288,32 @@ function applyMigrationsIfNeeded(db) {
 
 async function main() {
   const db = parseDbConfig();
+  const isLocalDb = isLocalDbHost(db.host);
   console.log(`[INFO] Active DATABASE_URL: postgresql://${db.user}:***@${db.host}:${db.port}/${db.dbName}`);
-  if (!(await ensurePostgres(db))) {
-    console.error(`[ERROR] PostgreSQL is NOT reachable at ${db.host}:${db.port}.`);
-    console.error('        Start Docker Desktop (for opsense-db) or start local PostgreSQL and retry.');
-    process.exit(1);
-  }
-  console.log(`[OK] PostgreSQL is reachable at ${db.host}:${db.port} (${db.dbName})`);
 
-  try {
-    applyMigrationsIfNeeded(db);
-  } catch (err) {
-    console.error(`[ERROR] Database initialization failed: ${err.message}`);
-    process.exit(1);
+  if (!isLocalDb) {
+    console.warn(`[WARN] Non-local / hosted DATABASE_URL host detected ("${db.host}").`);
+    console.warn('       Skipping Docker opsense-db startup, auto-migrations, auto-seeding, and ALTER ROLE opsense_app WITH PASSWORD.');
+    console.warn('       Manage hosted schemas explicitly via database/scripts/migrate.sh and database/scripts/seed.sh.');
+    if (!(await checkPostgresReady(db))) {
+      console.error(`[ERROR] Remote PostgreSQL is NOT reachable at ${db.host}:${db.port} (${db.dbName}).`);
+      process.exit(1);
+    }
+    console.log(`[OK] Remote PostgreSQL is reachable at ${db.host}:${db.port} (${db.dbName})`);
+  } else {
+    if (!(await ensurePostgres(db))) {
+      console.error(`[ERROR] PostgreSQL is NOT reachable at ${db.host}:${db.port}.`);
+      console.error('        Start Docker Desktop (for opsense-db) or start local PostgreSQL and retry.');
+      process.exit(1);
+    }
+    console.log(`[OK] PostgreSQL is reachable at ${db.host}:${db.port} (${db.dbName})`);
+
+    try {
+      applyMigrationsIfNeeded(db);
+    } catch (err) {
+      console.error(`[ERROR] Database initialization failed: ${err.message}`);
+      process.exit(1);
+    }
   }
 
   console.log('\nStarting Operational Sense services...');
