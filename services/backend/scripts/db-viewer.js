@@ -64,6 +64,11 @@ function getSafeDbTarget() {
   }
 }
 
+const databaseUrl = process.env.DATABASE_URL;
+if (!databaseUrl || !['localhost', '127.0.0.1', '[::1]'].includes(new URL(databaseUrl).hostname)) {
+  throw new Error('The unauthenticated DB viewer requires a local DATABASE_URL');
+}
+
 const pool = new Pool({ connectionString: process.env.DATABASE_URL });
 
 function formatEmbeddingValue(val) {

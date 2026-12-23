@@ -17,9 +17,11 @@ export interface RetrievalClient {
 export class RetrievalUnavailableError extends Error {}
 
 export class HttpRetrievalClient implements RetrievalClient {
-  constructor(
-    private readonly opts: { baseUrl: string; timeoutMs: number; internalToken: string | null },
-  ) {}
+  private readonly opts: { baseUrl: string; timeoutMs: number; internalToken: string | null };
+
+  constructor(opts: { baseUrl: string; timeoutMs: number; internalToken: string | null }) {
+    this.opts = opts;
+  }
 
   private headers(): Record<string, string> {
     return {
@@ -69,7 +71,7 @@ export class HttpRetrievalClient implements RetrievalClient {
         case_id: String(x.case_id).toLowerCase(),
         similarity_score: typeof x.similarity_score === 'number' ? x.similarity_score : undefined,
         rank: idx + 1,
-        relaxed: x.relaxed === true,
+        relaxed: typeof x.relaxed === 'boolean' ? x.relaxed : undefined,
       }));
     return { matches, relaxed: raw?.relaxed === true };
   }

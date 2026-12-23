@@ -1,8 +1,7 @@
 import { badRequest } from '../../http/errors';
-import type { SignupRole } from './user.types';
+import { SIGNUP_ROLES, type SignupRole } from './user.types';
 
-/** Frontend role value (LandingPage.tsx `UserRole`) -> backend role (middleware/auth.ts `ROLES`). */
-const ROLE_MAP: Readonly<Record<string, SignupRole>> = { technician: 'TECHNICIAN', supervisor: 'SUPERVISOR' };
+const [PUBLIC_SIGNUP_ROLE] = SIGNUP_ROLES;
 
 export const PASSWORD_MIN_LENGTH = 8;
 export const PASSWORD_MAX_BYTES = 72;   // bcrypt only reads the first 72 bytes: reject longer instead of silently truncating
@@ -43,12 +42,11 @@ export function validateSignup(body: unknown): ValidatedSignup {
     else if (!/[A-Za-z]/.test(password) || !/[0-9]/.test(password)) add('password', 'Password must contain at least one letter and one number.');
   }
 
-  let role: SignupRole | undefined;
   if (b.role === undefined || b.role === null || b.role === '') add('role', 'Role is required.');
-  else if (typeof b.role !== 'string' || !Object.prototype.hasOwnProperty.call(ROLE_MAP, b.role.trim().toLowerCase())) {
-    add('role', 'Role must be "technician" or "supervisor".');
-  } else role = ROLE_MAP[b.role.trim().toLowerCase()];
+  else if (typeof b.role !== 'string' || b.role.trim().toLowerCase() !== PUBLIC_SIGNUP_ROLE.toLowerCase()) {
+    add('role', 'Role must be "technician".');
+  }
 
   if (problems.length) throw badRequest('VALIDATION_ERROR', 'Please correct the highlighted fields.', problems);
-  return { name: rawName, email: rawEmail, password: password as string, role: role as SignupRole };
+  return { name: rawName, email: rawEmail, password: password as string, role: PUBLIC_SIGNUP_ROLE };
 }

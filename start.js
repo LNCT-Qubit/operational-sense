@@ -345,7 +345,7 @@ async function main() {
     spawn(pythonExe, ['-m', 'app.transcription.server'], { cwd: aiDir, env, stdio: 'inherit' }),
     spawn(retrievalPython, ['-m', 'retrieval.server'], { cwd: retrievalDir, env: retrievalEnv, stdio: 'inherit' }),
     backendProc,
-    spawn('node', ['scripts/db-viewer.js'], { cwd: backendDir, env, stdio: 'inherit' }),
+    ...(isLocalDb ? [spawn('node', ['scripts/db-viewer.js'], { cwd: backendDir, env, stdio: 'inherit' })] : []),
   ];
 
   const shutdown = (exitCode = 0) => {

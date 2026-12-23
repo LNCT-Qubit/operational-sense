@@ -6,7 +6,7 @@ Express + TypeScript backend for Operational Sense. This service includes public
 
 ### Implemented flow
 
-1. **Signup** — `POST /api/v1/auth/signup` accepts `name`, `email`, `password`, and `role` (`technician` or `supervisor`). The organization is selected by backend configuration (`SIGNUP_ORG_NAME`); the client cannot choose an organization or privileged role.
+1. **Signup** — `POST /api/v1/auth/signup` accepts `name`, `email`, `password`, and `role: "technician"`. Backend configuration (`SIGNUP_ORG_NAME`) selects the organization.
 2. **Password storage** — passwords are hashed with bcrypt (`bcryptjs`, configurable `BCRYPT_ROUNDS`). Plaintext passwords and password hashes are never included in API responses.
 3. **Login** — `POST /api/v1/auth/login` accepts `email` and `password`. The backend finds the account under PostgreSQL RLS, compares the bcrypt hash, and issues an HS256 JWT. Invalid email, wrong password, and inactive account all return the same generic 401 response.
 4. **Authentication** — protected API routes require `Authorization: Bearer <token>`. The JWT verifier pins HS256, verifies the signature and expiry, and obtains user, organization, and role claims from the signed token.
@@ -145,3 +145,14 @@ cd ../../apps/web && npm test # vitest
 Live Gemini check (needs a real key; not run in CI): with `GEMINI_API_KEY` and `GEMINI_MODEL` set,
 `node src/modules/extraction/extract-one.js "pump 3 vibrates at full load"` runs one real extraction, and `POST /recordings/:id/process?wait=true` runs the full chain.
 
+
+### Staging configuration
+
+- Install FFmpeg on the backend host so `ffprobe` can validate audio uploads. The backend measures the uploaded audio and accepts recordings from 3 to 30 seconds.
+- Set `NODE_ENV=production` or `staging` and configure matching internal tokens for transcription and retrieval. The unauthenticated DB viewer only accepts loopback PostgreSQL connections.
+- Set `sslmode=require` on the hosted database URL, or set `PG_SSL_CA` to the provider's PEM CA and omit URL SSL options. Use the application role. Check `/health/ready` after provisioning and keep the combined connection pools within the provider's limit.
+- `MAX_ATTACHMENT_BYTES` defaults to 10 MiB. Lower it if needed for staging. The database cap and in-memory API limit remain 10 MiB.
+
+### Shared upload storage rollout
+
+Before multiple backend instances share a database, choose a private object-storage bucket and provision separate, least-privilege credentials for the backend and transcription worker. Keep tenant and recording IDs in object keys and authorize the owning tenant before each download. Store stable object keys in PostgreSQL and retain a local read path during migration. Copy existing files, verify size and checksum before changing each stored location, and exercise upload, playback, processing, and deletion from different instances before switching writes. Use streaming or presigned uploads and range reads before raising the video size limit.

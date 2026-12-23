@@ -1,18 +1,18 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { randomUUID } = require('node:crypto');
-const { HttpRankingClient } = require('../src/modules/retrieval/retrieval.client.ts');
-const { ReviewService } = require('../src/modules/review/review.service.ts');
+const { HttpRetrievalClient, RetrievalUnavailableError } = require('../src/modules/search/retrieval.client.ts');
+const { CaseService } = require('../src/modules/cases/case.service.ts');
 const { validateSignup } = require('../src/modules/users/signup.validation.ts');
 const { withTenant } = require('../src/database/tenant.ts');
 
-const ai = new HttpRankingClient({ baseUrl: 'http://localhost', timeoutMs: 300, internalToken: randomUUID() });
-const isUnavailable = error => error.status === 503 && error.code === 'RETRIEVAL_UNAVAILABLE';
-test('unavailable, timeout, invalid JSON and bad AI status use the same safe envelope', async t => {
+const ai = new HttpRetrievalClient({ baseUrl: 'http://localhost', timeoutMs: 300, internalToken: randomUUID() });
+const isUnavailable = error => error instanceof RetrievalUnavailableError;
+test('unavailable, timeout, invalid JSON and bad AI status raise a retrieval error without leaking response details', async t => {
   for (const reply of [new Error('private connection details'), new DOMException('deadline', 'TimeoutError'),
     new Response('invalid'), new Response('private', { status: 500 })]) {
     t.mock.method(global, 'fetch', async () => { if (reply instanceof Error) throw reply; return reply; });
-    await assert.rejects(ai.embed('noise'), e => isUnavailable(e) && !e.message.includes('private'));
+    await assert.rejects(ai.embedCase({ organizationId: randomUUID(), caseId: randomUUID() }), e => isUnavailable(e) && !e.message.includes('private'));
     t.mock.restoreAll();
   }
 });
@@ -20,28 +20,54 @@ test('embedding transport enforces a real deadline on an unresponsive service', 
   const server = require('node:http').createServer(() => {});
   await new Promise((ok, fail) => server.once('error', fail).listen(0, '127.0.0.1', ok));
   t.after(() => { server.closeAllConnections(); server.close(); });
-  const client = new HttpRankingClient({ baseUrl: 'http://127.0.0.1:' + server.address().port, timeoutMs: 50, internalToken: randomUUID() });
-  await assert.rejects(client.embed('noise'), isUnavailable);
+  const client = new HttpRetrievalClient({ baseUrl: 'http://127.0.0.1:' + server.address().port, timeoutMs: 50, internalToken: randomUUID() });
+  await assert.rejects(client.embedCase({ organizationId: randomUUID(), caseId: randomUUID() }), isUnavailable);
 });
-test('invalid vector, missing provenance and wrong lane membership fail closed', async t => {
-  for (const payload of [null, {}, { vector: [], model: 'missing' }, { vector: Array(384).fill(0), model:'example', text_version:'v' }]) {
-    t.mock.method(global, 'fetch', async () => Response.json(payload));
-    await assert.rejects(ai.embed('noise'), isUnavailable);
-    t.mock.restoreAll();
-  }
-  const candidate = { case_id: randomUUID(), case_reference: 'TEST', similarity: 0.9, model_designation: null };
-  for (const strict of [[], [{case_id: randomUUID(), model_match:'SAME'}],
-    [{case_id:candidate.case_id,model_match:'invalid'}]]) {
-    t.mock.method(global, 'fetch', async () => Response.json({ strict, context: [] }));
-    await assert.rejects(ai.rank({ query:'noise' }, [candidate], []), isUnavailable);
-    t.mock.restoreAll();
-  }
+test('retrieval transport preserves strict and relaxed labels', async t => {
+  const strictId = randomUUID(), relaxedId = randomUUID();
+  t.mock.method(global, 'fetch', async () => Response.json({
+    matches: [{ case_id: strictId, relaxed: false }, { case_id: relaxedId, relaxed: true }],
+    relaxed: true,
+  }));
+  const result = await ai.searchSimilar({
+    organization_id: randomUUID(), equipment_class_id: 'EQ-PUMP', subsystem_id: 1,
+    query: 'bearing noise', top_k: 3, include_relaxed: true,
+  });
+  assert.deepEqual(result.matches.map(hit => [hit.case_id, hit.relaxed]), [[strictId, false], [relaxedId, true]]);
 });
-test('missing tenant and unauthorized decision fail before checkout', async () => {
+test('tenant context and Domain 4 reviewer roles guard case decisions', async t => {
   await assert.rejects(withTenant({}, '', () => {}), /organization UUID/);
-  const service = new ReviewService({});
-  for (const role of ['TECHNICIAN', 'RELIABILITY_ENGINEER', 'ADMIN'])
-    assert.throws(() => service.decide({role}, randomUUID(), 'verify', {}), e => e.status === 403);
+  const decideCase = t.mock.fn(async () => null);
+  const service = new CaseService({ decideCase });
+  const organizationId = randomUUID(), userId = randomUUID(), caseId = randomUUID();
+  const verifyInput = {
+    comment: null,
+    evidence: [{ kind: 'media', id: randomUUID() }],
+    checklist: { audio_transcript_reviewed: true, outcome_validated: true, safety_tier_checked: true },
+  };
+  const reasonInput = { comment: 'Evidence requires another review.', evidence: [] };
+  const decisions = [
+    ['verify', 'APPROVED', verifyInput],
+    ['reject', 'REJECTED', reasonInput],
+    ['revoke', 'REVOKED', reasonInput],
+  ];
+
+  for (const [method, decision, input] of decisions) {
+    decideCase.mock.resetCalls();
+    await assert.rejects(
+      service[method]({ organizationId, userId, role: 'TECHNICIAN' }, caseId, input),
+      { status: 403, code: 'FORBIDDEN' },
+    );
+    assert.equal(decideCase.mock.callCount(), 0);
+
+    for (const role of ['SUPERVISOR', 'RELIABILITY_ENGINEER', 'ADMIN']) {
+      await assert.rejects(
+        service[method]({ organizationId, userId, role }, caseId, input),
+        { status: 404, code: 'CASE_NOT_FOUND' },
+      );
+      assert.deepEqual(decideCase.mock.calls.at(-1).arguments, [organizationId, userId, role, caseId, decision, input]);
+    }
+  }
 });
 test('public signup cannot provision a supervisor', () => {
   const account = { name:'Review User', email:'review@example.test', password:randomUUID() };

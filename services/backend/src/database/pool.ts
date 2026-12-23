@@ -5,9 +5,17 @@ import type { PoolLike } from './tenant';
 export function createPool(databaseUrl: string): PoolLike & { end(): Promise<void>; query(text: string, values?: unknown[]): Promise<{ rows: any[] }> } {
   // eslint-disable-next-line @typescript-eslint/no-var-requires
   const { Pool } = require('pg');
+  const ca = process.env.PG_SSL_CA?.replace(/\\n/g, '\n');
+  const url = new URL(databaseUrl);
+  if (ca && ['sslmode', 'sslcert', 'sslkey', 'sslrootcert'].some((key) => url.searchParams.has(key))) {
+    throw new Error('Use PG_SSL_CA without SSL parameters in DATABASE_URL');
+  }
+  const max = Number(process.env.PG_POOL_MAX || 4);
+  if (!Number.isSafeInteger(max) || max < 1) throw new Error('PG_POOL_MAX must be a positive integer');
   return new Pool({
     connectionString: databaseUrl,
-    max: Number(process.env.PG_POOL_MAX || 10),
+    ...(ca ? { ssl: { ca, rejectUnauthorized: true } } : {}),
+    max,
     idleTimeoutMillis: 30_000,
     connectionTimeoutMillis: 10_000,
   });

@@ -7,14 +7,14 @@ Use Node 22, npm, Python 3.12, Bash, OpenSSL and Docker or rootless Podman with 
 ~~~bash
 npm --prefix services/backend ci
 python3.12 -m venv services/AI_Retrieval/.venv
-services/AI_Retrieval/.venv/bin/python -m pip install 'python-dotenv>=1,<2'
+services/AI_Retrieval/.venv/bin/python -m pip install 'python-dotenv>=1,<2' 'psycopg[binary]>=3.1,<4'
 export SPRINT3_PYTHON="$PWD/services/AI_Retrieval/.venv/bin/python"
 npm --prefix services/backend run build
 npm --prefix services/backend test
 npm --prefix services/backend run test:postgres
 ~~~
 
-The fast integration suite uses a deterministic, clearly labelled analytical embedding only inside its disposable fixture. The Python ranking and lane policies run normally.
+The fast integration suite uses a deterministic analytical embedding in its disposable database. The Python retrieval HTTP server runs its usual ranking and lane policies, and a separate local server handles transcription.
 
 For document and query inference using real multilingual E5 weights, install the retrieval requirements and run the same suite in real-model mode. The CPU wheel installation limits the test environment's dependency size. The first inference needs access to Hugging Face or a populated model cache.
 

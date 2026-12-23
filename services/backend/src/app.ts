@@ -3,7 +3,7 @@
  * (`serviceName` is kept from the original scaffold for compatibility.)
  *
  * Request order matters:  correlation id -> authenticate -> role check -> body parser -> handler -> error middleware.
- * Authentication runs BEFORE express.raw() so an unauthenticated caller cannot make the server buffer a 15 MB body.
+ * Authentication runs BEFORE express.raw() so an unauthenticated caller cannot make the server buffer an upload body.
  */
 import express from 'express';
 import { authenticate, requireRole } from './middleware/auth';
@@ -30,10 +30,11 @@ export const serviceName = 'operational-sense-backend';
 
 export interface AppDeps {
   config: Pick<AppConfig, 'jwtSecret' | 'maxUploadBytes' | 'allowedMimeTypes'>;
+  corsAllowedOrigins?: readonly string[];
   service: CaptureService;
   logger: Logger;
   /** Public signup. Optional: when absent, the /auth routes are simply not mounted (keeps existing tests/wiring valid). */
-  signup?: { service: SignupService; loginService?: LoginService; corsAllowedOrigins: readonly string[] };
+  signup?: { service: SignupService; loginService?: LoginService };
   drafts?: { service: TechnicianDraftService; maxAttachmentBytes?: number };
   cases?: { service: CaseService };
   search?: { service: SearchService };
@@ -54,10 +55,11 @@ export function createApp(deps: AppDeps) {
     catch { res.status(503).json({ status: 'unavailable' }); }   // no detail: do not leak connection info
   });
 
+  app.use(API_PREFIX, corsAllowList(deps.corsAllowedOrigins ?? []) as any);
+
   // Public account routes. Mounted BEFORE the authenticated router below: nobody has a token yet when signing up.
   if (deps.signup) {
     const authRouter = express.Router();
-    authRouter.use(corsAllowList(deps.signup.corsAllowedOrigins) as any);
     authRouter.use(express.json({ limit: '10kb' }));            // small cap: signup/login forms are tiny
     const authHandlers = createAuthHandlers(deps.signup.service, deps.signup.loginService);
     authRouter.post('/signup', authHandlers.signup as any);

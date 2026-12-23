@@ -71,10 +71,11 @@ async function main(): Promise<void> {
 
   const app = createApp({
     config,
+    corsAllowedOrigins: config.signup.corsAllowedOrigins,
     service,
     logger,
-    signup: { service: signupService, loginService, corsAllowedOrigins: config.signup.corsAllowedOrigins },
-    drafts: { service: draftService },
+    signup: { service: signupService, loginService },
+    drafts: { service: draftService, maxAttachmentBytes: config.maxAttachmentBytes },
     cases: { service: caseService },
     search: { service: searchService },
     assets: { service: assetService },

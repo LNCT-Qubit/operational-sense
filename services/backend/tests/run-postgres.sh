@@ -16,7 +16,7 @@ main() {
     if "$engine" exec "$db_container" pg_isready -q -h 127.0.0.1 -d sprint3_test; then break; fi
     sleep 1
   done
-  CONTAINER="$db_container" DB_USER=postgres DB_NAME=sprint3_test bash "$repo/database/scripts/migrate.sh"
+  env -u DATABASE_URL CONTAINER="$db_container" DB_USER=postgres DB_NAME=sprint3_test bash "$repo/database/scripts/migrate.sh"
   "$engine" exec -i -e APP_TEST_PASSWORD="$app_password" "$db_container" psql -X -v ON_ERROR_STOP=1 -U postgres -d sprint3_test <<'SQL'
 \getenv app_password APP_TEST_PASSWORD
 ALTER ROLE opsense_app PASSWORD :'app_password';
@@ -24,6 +24,7 @@ SQL
   port=$("$engine" port "$db_container" 5432/tcp)
   export SPRINT3_DB="postgresql://opsense_app:$app_password@$port/sprint3_test"
   export SPRINT3_FIXTURE_DB="postgresql://postgres:$POSTGRES_PASSWORD@$port/sprint3_test"
+  OPSENSE_TEST_DB_URL="$SPRINT3_DB" OPSENSE_TEST_ADMIN_DB_URL="$SPRINT3_FIXTURE_DB" npm run test:lifecycle:pg
   node --import tsx --test tests/postgres.test.cjs
 }
 

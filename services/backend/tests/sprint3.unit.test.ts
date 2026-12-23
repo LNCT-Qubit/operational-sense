@@ -482,7 +482,8 @@ test('CaseService blocks Tier 3 step without explicit supervisor approval or sel
 // ---------------------------------------------------------------------------
 // 4. Express RBAC checks: TECHNICIAN gets 403 on supervisor/dashboard & draft decision
 // ---------------------------------------------------------------------------
-test('RBAC blocks TECHNICIAN with 403 on GET /api/v1/supervisor/dashboard and POST /api/v1/drafts/:id/decision', async () => {
+test('CORS preflight bypasses auth and protected API routes enforce role permissions', async () => {
+  const allowedOrigin = 'https://frontend.example.test';
   const fakeCaseStore = {
     async getSupervisorDashboard() {
       return {
@@ -558,6 +559,7 @@ test('RBAC blocks TECHNICIAN with 403 on GET /api/v1/supervisor/dashboard and PO
       maxUploadBytes: 1024 * 1024,
       allowedMimeTypes: new Set(['audio/wav']),
     },
+    corsAllowedOrigins: [allowedOrigin],
     service: {} as any,
     logger: noopLogger,
     cases: { service: new CaseService(fakeCaseStore, null) },
@@ -575,10 +577,23 @@ test('RBAC blocks TECHNICIAN with 403 on GET /api/v1/supervisor/dashboard and PO
   const supToken = signJwtHs256({ sub: SUP_ID, org: ORG_ID, role: 'SUPERVISOR', exp: now + 3600 }, JWT_SECRET);
 
   try {
+    const preflight = await fetch(`${baseUrl}/api/v1/supervisor/dashboard`, {
+      method: 'OPTIONS',
+      headers: {
+        Origin: allowedOrigin,
+        'Access-Control-Request-Method': 'GET',
+        'Access-Control-Request-Headers': 'authorization',
+      },
+    });
+    assert.equal(preflight.status, 204);
+    assert.equal(preflight.headers.get('access-control-allow-origin'), allowedOrigin);
+    assert.match(preflight.headers.get('access-control-allow-headers') ?? '', /\bauthorization\b/i);
+
     const dashTech = await fetch(`${baseUrl}/api/v1/supervisor/dashboard`, {
-      headers: { Authorization: `Bearer ${techToken}` },
+      headers: { Authorization: `Bearer ${techToken}`, Origin: allowedOrigin },
     });
     assert.equal(dashTech.status, 403);
+    assert.equal(dashTech.headers.get('access-control-allow-origin'), allowedOrigin);
 
     const decideTech = await fetch(`${baseUrl}/api/v1/drafts/${DRAFT_ID}/decision`, {
       method: 'POST',
@@ -591,9 +606,10 @@ test('RBAC blocks TECHNICIAN with 403 on GET /api/v1/supervisor/dashboard and PO
     assert.equal(decideTech.status, 403);
 
     const dashSup = await fetch(`${baseUrl}/api/v1/supervisor/dashboard`, {
-      headers: { Authorization: `Bearer ${supToken}` },
+      headers: { Authorization: `Bearer ${supToken}`, Origin: 'https://other.example.test' },
     });
     assert.equal(dashSup.status, 200);
+    assert.equal(dashSup.headers.get('access-control-allow-origin'), null);
     const dashJson = (await dashSup.json()) as any;
     assert.equal(dashJson.kpis.pending_review, 1);
 
