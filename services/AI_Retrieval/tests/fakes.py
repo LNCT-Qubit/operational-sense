@@ -135,23 +135,58 @@ class InMemoryRepository:
         return {cid: (h.get("embedding_model"), h.get("embedding_text_sha256"), h.get("embedding_text_version"))
                 for cid, h in self.historical.items() if h["embedding"] is not None}
 
+    def fetch_provenance_rows(self):
+        rows = []
+        for c in sorted(self.cases, key=lambda x: x["case_reference"]):
+            if self.organization_id is not None and c.get("organization_id") != self.organization_id:
+                continue
+            h = self.historical.get(c["case_id"], {})
+            vec = h.get("embedding")
+            row = dict(c)
+            row.update({
+                "historical_status": h.get("status"),
+                "has_embedding": vec is not None,
+                "actual_vector_dims": len(vec) if vec is not None else None,
+                "embedding_model": h.get("embedding_model"),
+                "embedding_dimension": h.get("embedding_dimension"),
+                "embedding_text_sha256": h.get("embedding_text_sha256"),
+                "embedding_text_version": h.get("embedding_text_version"),
+                "embedded_at": h.get("embedded_at"),
+            })
+            rows.append(row)
+        return rows
+
     def upsert_embedding(self, case, vector_literal, meta=None):
         self._maybe_fail("upsert_embedding")
         self.upsert_calls += 1
         vec = [float(x) for x in vector_literal.strip("[]").split(",")]
         meta = meta or {}
-        self.historical[case["case_id"]] = {"status": case["case_status"], "embedding": vec,
-            "embedding_model": meta.get("model"), "embedding_text_sha256": meta.get("text_sha256"),
-            "embedding_text_version": meta.get("text_version")}
+        dim = meta.get("dimension") if "dimension" in meta else len(vec)
+        self.historical[case["case_id"]] = {
+            "status": case["case_status"],
+            "embedding": vec,
+            "embedding_model": meta.get("model"),
+            "embedding_dimension": dim,
+            "embedding_text_sha256": meta.get("text_sha256"),
+            "embedding_text_version": meta.get("text_version"),
+        }
 
     def withdraw_ineligible(self, include_demo):
         n = 0
         by_id = {c["case_id"]: c for c in self.cases}
         for cid, h in self.historical.items():
             c = by_id[cid]
-            if h["embedding"] is not None and not eligibility.evidence_level(
-                    c["case_status"], c["retrieval_eligibility"], include_demo=include_demo):
-                h["embedding"], h["status"] = None, c["case_status"]; n += 1
+            if h["embedding"] is not None and (
+                c.get("deleted_at") is not None
+                or not eligibility.evidence_level(c["case_status"], c["retrieval_eligibility"], include_demo=include_demo)
+            ):
+                h["embedding"] = None
+                h["embedding_model"] = None
+                h["embedding_dimension"] = None
+                h["embedding_text_sha256"] = None
+                h["embedding_text_version"] = None
+                h["status"] = c["case_status"]
+                n += 1
         return n
 
     def record_run(self, actor, action, details):
@@ -160,7 +195,8 @@ class InMemoryRepository:
 
     def search(self, query_literal, *, include_demo, limit, equipment_class_id=None,
                subsystem_id=None, equipment_model_id=None, taxonomy_code=None,
-               failure_mode_id=None, is_synthetic=None, embedding_model=None):
+               failure_mode_id=None, is_synthetic=None, embedding_model=None,
+               embedding_dimension=None):
         self._maybe_fail("search")
         self.last_search_args = dict(include_demo=include_demo, limit=limit)
         q = [float(x) for x in query_literal.strip("[]").split(",")]
@@ -174,8 +210,15 @@ class InMemoryRepository:
                 continue
             if h["embedding"] is None or h["status"] != c["case_status"]:
                 continue
-            if embedding_model is not None and h.get("embedding_model") not in (None, embedding_model):
-                continue    # vector from another model: never mixed into this ranking
+            if embedding_model is not None and h.get("embedding_model") != embedding_model:
+                continue    # missing or different model: never mixed into this ranking
+            if len(h["embedding"]) != len(q):
+                continue    # incompatible vector length
+            if embedding_dimension is not None and (
+                h.get("embedding_dimension") != embedding_dimension
+                or len(h["embedding"]) != embedding_dimension
+            ):
+                continue    # missing or incompatible dimension metadata/vector
             if not eligibility.evidence_level(c["case_status"], c["retrieval_eligibility"], include_demo=include_demo):
                 continue
             if equipment_class_id and c["equipment_class_id"] != equipment_class_id:

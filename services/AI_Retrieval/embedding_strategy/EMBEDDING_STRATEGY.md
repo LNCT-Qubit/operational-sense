@@ -1,11 +1,11 @@
 # Embedding strategy (M08, integrated)
 
-**Status: PROVISIONAL.** No real embedding model was loaded or executed in any build of this package (**real inference: NOT EXECUTED**). The similarity SQL and the repository SQL *were* executed against a live PostgreSQL 16.15 + pgvector 0.8.0 scratch database in the Group 3 Final build, using clearly labelled TEST-ONLY vectors inside a rolled-back transaction (`poc/execution_evidence/`). Similarity numbers from those runs mean nothing about model quality.
+**Status: MODEL APPROVED (Sprint 4, Task 8.2 / ADR-AI-001); REAL INFERENCE PENDING DB + MODEL INSTALL.** The lead has approved `intfloat/multilingual-e5-small` (384-d) for Sprint 4. No real embedding model has been loaded or executed in this repository yet (**real inference: NOT EXECUTED**). The similarity SQL and the repository SQL *were* executed against a live PostgreSQL 16.15 + pgvector 0.8.0 scratch database in the Group 3 Final build, using clearly labelled TEST-ONLY vectors inside a rolled-back transaction (`poc/execution_evidence/`). Similarity numbers from those runs mean nothing about model quality.
 
-## 1. Model and configuration (unchanged from M08; not silently replaced)
+## 1. Model and configuration (ADR-AI-001 approved in Sprint 4 Task 8.2)
 | Item | Value | Status |
 |---|---|---|
-| Model | `intfloat/multilingual-e5-small` via `sentence-transformers` | provisional, not approved by the team, Hinglish quality **unmeasured** |
+| Model | `intfloat/multilingual-e5-small` via `sentence-transformers` | approved by lead (Sprint 4 Task 8.2), Hinglish quality **unmeasured** (WS-11) |
 | Dimension | 384 = `historical_case.embedding vector(384)` (migration 006) | consistent across SQL, `embedding_config.py`, `.env.example`, `embedding_config.yaml` (test-checked) |
 | Prefixes | documents `passage: `, queries `query: ` (E5 requirement) | added by `EmbeddingService`, not by the text builder |
 | Normalisation | L2, so cosine distance and dot product rank identically | tested |
@@ -62,4 +62,4 @@ Trusted results = `VERIFIED` + `eligible`. Demo mode (`--include-demo`) must be 
 | Migrations 001-008, seeds, curation SQL, RLS scripts, pgvector cosine SQL | **Executed live** (PostgreSQL 16.15, pgvector 0.8.0 built from source) |
 | `PostgresRepository` Python driver path (psycopg) | Implemented but **not executed** (psycopg not installable offline) |
 | Real model inference, Hinglish quality, Recall@3 / MRR on real retrieval | **NOT EXECUTED**, no numbers exist |
-| Model choice | Provisional |
+| Model choice | Approved by lead (Sprint 4 Task 8.2 / ADR-AI-001) |

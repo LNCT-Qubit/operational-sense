@@ -83,6 +83,28 @@ class PostgresRepository:
         except _DB_ERRORS as exc:
             raise _wrap(exc) from None
 
+    def fetch_provenance_rows(self) -> list[dict]:
+        """Inspect operational_case joined with historical_case metadata (no vectors transferred)."""
+        sql = (
+            "SELECT c.case_id, c.case_reference, c.organization_id, c.equipment_class_id, "
+            "c.subsystem_id, c.equipment_model_id, c.case_status, c.retrieval_eligibility, "
+            "c.is_synthetic, c.deleted_at, "
+            + ", ".join("c." + col for col in CASE_TEXT_COLUMNS)
+            + ", h.status AS historical_status, "
+            "(h.embedding IS NOT NULL) AS has_embedding, "
+            "CASE WHEN h.embedding IS NOT NULL THEN vector_dims(h.embedding) END AS actual_vector_dims, "
+            "h.embedding_model, h.embedding_dimension, h.embedding_text_sha256, "
+            "h.embedding_text_version, h.embedded_at "
+            "FROM operational_case c LEFT JOIN historical_case h ON h.case_id = c.case_id "
+            "ORDER BY c.case_reference"
+        )
+        try:
+            cur = self.conn.execute(sql)
+            names = [d.name for d in cur.description]
+            return [dict(zip(names, r)) for r in cur.fetchall()]
+        except _DB_ERRORS as exc:
+            raise _wrap(exc) from None
+
     def upsert_embedding(self, case: Mapping[str, Any], vector_literal: str, meta: Optional[Mapping[str, Any]] = None) -> None:
         """Insert or update the ONE historical_case row for this case (primary key = case_id)."""
         sql = (
@@ -108,13 +130,14 @@ class PostgresRepository:
             raise _wrap(exc) from None
 
     def withdraw_ineligible(self, include_demo: bool) -> int:
-        """Clear vectors of cases that are no longer eligible (and mirror their new status)."""
+        """Clear vectors of cases that are soft-deleted or no longer eligible (and mirror their new status)."""
         cond = eligibility.sql_condition("c", include_demo)
         sql = (
             "UPDATE historical_case h SET status = c.case_status, embedding = NULL, embedding_model = NULL, "
-            "embedding_dimension = NULL, embedding_text_sha256 = NULL, embedding_text_version = NULL "
+            "embedding_dimension = NULL, embedding_text_sha256 = NULL, embedding_text_version = NULL, "
+            "embedded_at = NULL "
             "FROM operational_case c WHERE c.case_id = h.case_id AND h.embedding IS NOT NULL "
-            f"AND NOT {cond}"
+            f"AND (c.deleted_at IS NOT NULL OR NOT {cond})"
         )
         try:
             return self.conn.execute(sql).rowcount
@@ -137,7 +160,8 @@ class PostgresRepository:
                equipment_class_id: Optional[str] = None, subsystem_id: Optional[int] = None,
                equipment_model_id: Optional[str] = None, taxonomy_code: Optional[str] = None,
                failure_mode_id: Optional[str] = None, is_synthetic: Optional[bool] = None,
-               embedding_model: Optional[str] = None) -> list[dict]:
+               embedding_model: Optional[str] = None,
+               embedding_dimension: Optional[int] = None) -> list[dict]:
         cond = eligibility.sql_condition("c", include_demo)
         where = [
             "h.embedding IS NOT NULL",
@@ -148,6 +172,9 @@ class PostgresRepository:
         params: dict[str, Any] = {"q": query_literal, "limit": int(limit)}
         if embedding_model is not None:   # never rank vectors produced by a different model together
             where.append("h.embedding_model = %(emb_model)s"); params["emb_model"] = embedding_model
+        if embedding_dimension is not None:
+            where.append("h.embedding_dimension = %(emb_dim)s AND vector_dims(h.embedding) = %(emb_dim)s")
+            params["emb_dim"] = int(embedding_dimension)
         if equipment_class_id is not None:
             where.append("c.equipment_class_id = %(cls)s"); params["cls"] = equipment_class_id
         if subsystem_id is not None:
@@ -165,7 +192,7 @@ class PostgresRepository:
                 sub.append("m.failure_mode_id = %(fm)s"); params["fm"] = failure_mode_id
             where.append("EXISTS (SELECT 1 FROM case_failure_mapping m WHERE " + " AND ".join(sub) + ")")
         sql = (
-            "SELECT c.case_id, c.case_reference, c.case_status, c.retrieval_eligibility, "
+            "SELECT c.case_id, c.case_reference, c.organization_id, c.case_status, c.retrieval_eligibility, "
             "c.equipment_class_id, c.subsystem_id, c.subsystem_source_label, c.equipment_model_id, "
             "em.model_designation, "
             "c.component_name, c.symptom_category, c.symptom_text, c.symptom_structured, "
@@ -265,7 +292,7 @@ class PostgresRepository:
             where.append("c.equipment_model_id = %(mdl)s"); params["mdl"] = equipment_model_id
 
         sql = (
-            "SELECT c.case_id, c.case_reference, c.case_status, c.retrieval_eligibility, "
+            "SELECT c.case_id, c.case_reference, c.organization_id, c.case_status, c.retrieval_eligibility, "
             "c.equipment_class_id, c.subsystem_id, c.subsystem_source_label, c.equipment_model_id, "
             "em.model_designation, "
             "c.component_name, c.symptom_category, c.symptom_text, c.symptom_structured, "

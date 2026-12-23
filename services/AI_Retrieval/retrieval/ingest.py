@@ -63,6 +63,17 @@ def run_ingestion(repo: Any, service: EmbeddingService, *, include_demo: bool = 
 
     prepared: list[tuple[dict, str]] = []
     for case in cases:
+        # Defense-in-depth: never embed soft-deleted, cross-tenant, or ineligible cases.
+        if case.get("deleted_at") is not None:
+            log.warning("Skipping %s: case is soft-deleted", case.get("case_reference"))
+            continue
+        repo_org = getattr(repo, "organization_id", None)
+        if repo_org is not None and case.get("organization_id") is not None and str(case.get("organization_id")) != str(repo_org):
+            log.warning("Skipping %s: cross-tenant case", case.get("case_reference"))
+            continue
+        if eligibility.evidence_level(case.get("case_status"), case.get("retrieval_eligibility"), include_demo=include_demo) is None:
+            log.warning("Skipping %s: case is not eligible", case.get("case_reference"))
+            continue
         text = build_case_text(case)
         if text is None:
             summary.skipped_no_text.append(case.get("case_reference"))

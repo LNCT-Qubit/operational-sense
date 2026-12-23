@@ -1,4 +1,4 @@
-# Embedding configuration (PROVISIONAL: model not yet approved by the team).
+# Embedding configuration (ADR-AI-001: approved by lead in Sprint 4 Task 8.2).
 # The running code reads the OPSENSE_EMBEDDING_* variables from .env (see retrieval/embedding_config.py);
 # this file documents the same values and is cross-checked against the code and SQL by tests/test_security_config.py.
 text_builder_version: symptom-side-v2
@@ -9,7 +9,7 @@ model:
   query_prefix: "query: "
   document_prefix: "passage: "
   normalization: l2         # cosine distance == dot-product ranking
-  status: provisional       # not benchmarked on Hinglish; model facts to be re-checked against the model card
+  status: approved          # Sprint 4 Task 8.2 (ADR-AI-001); Hinglish retrieval quality to be measured in WS-11
 similarity:
   operator: "<=>"           # pgvector cosine distance
   score: "1 - cosine_distance"

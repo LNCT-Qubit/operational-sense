@@ -311,6 +311,7 @@ class _Handler(BaseHTTPRequestHandler):
                     subsystem_id=subsystem_id,
                     equipment_model_id=equipment_model_id,
                     embedding_model=service.model_name,
+                    embedding_dimension=service.dimension,
                 )
 
             strict_eligible = [
@@ -353,6 +354,7 @@ class _Handler(BaseHTTPRequestHandler):
                         subsystem_id=None,
                         equipment_model_id=equipment_model_id,
                         embedding_model=service.model_name,
+                        embedding_dimension=service.dimension,
                     )
                 relaxed_eligible = [
                     r
