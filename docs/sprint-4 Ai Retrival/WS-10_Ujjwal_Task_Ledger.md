@@ -5,7 +5,7 @@
 | **Document ID** | `WS-10_Ujjwal_Task_Ledger` |
 | **Owner** | Ujjwal Pandey (Domain 3 — AI & Intelligent Retrieval / Evaluation Owner) |
 | **Authoritative Sources** | *Sprint 4 Master Implementation Plan v3.1*, *Operational Sense – Sprint 4 Task Allocation*, *Sprint 4: AI Team (Domain 3) Task Breakdown* (`6.5` planned person-days) |
-| **Branch / Merge Baseline** | `Sprint-4-Ai-Retrival` (`be48bf94bc91c7b1c67825271f6f3080dffb647b`, plus uncommitted `EV-04`/`EV-06`/`WS-10.5`/`OD-11` hardening) |
+| **Branch / Merge Baseline** | `Sprint-4-Ai-Retrival` (`648edaf7321c7b1c67825271f6f3080dffb647b`, plus uncommitted ledger/audit precision update) |
 | **Allowed Ledger Statuses** | `COMPLETE` · `READY TO EXECUTE` · `WAITING FOR APPROVAL` · `WAITING FOR TEAM DEPENDENCY` · `BLOCKED` |
 
 ---
@@ -14,7 +14,7 @@
 
 | Unit | Deliverable / Sub-Scope | Official Acceptance Criteria | Status | Remaining Action / Blocker & Owner |
 |---|---|---|---|---|
-| **WS-01 (Offline)** | Ujjwal baseline reproduction (`E2`/`E1` static + offline suites + `030` counts) | `REG-01`, `DR-15`, `DR-18`, `DR-19`, `DR-21` | **`COMPLETE`** | [`WS-01_Ujjwal_Baseline_Reproduction.md`](./WS-01_Ujjwal_Baseline_Reproduction.md) verified (`32` offline `AI_Retrieval` modules pass; `ai-engine 20 passed`) |
+| **WS-01 (Offline)** | Ujjwal baseline reproduction (`E2`/`E1` static + offline suites + `030` counts) | `REG-01`, `DR-15`, `DR-18`, `DR-19`, `DR-21` | **`COMPLETE`** | [`WS-01_Ujjwal_Baseline_Reproduction.md`](./WS-01_Ujjwal_Baseline_Reproduction.md) verified (`32` runnable offline `AI_Retrieval` `test_*.py` modules out of `39` total — `7` legacy/DB-layout/WSL-bash excluded: `319 passed, 1 skipped`; `ai-engine 20 passed`) |
 | **WS-01 (Live DB)** | Live PostgreSQL + real `intfloat/multilingual-e5-small` baseline check (`E3`/`E4`) | `REG-01`, `EMB-01` | **`BLOCKED`** | No local Docker/`psql`/`.env` or `psycopg`/`pgvector`/`sentence-transformers`; shared `WS-03` DB pending (Domain 5 / Udit) |
 | **WS-10.1** | Evaluation protocol document (`v1.2.0-draft`) + repo conflict audit (`CON-01`–`CON-07`) | `EV-01` | **`WAITING FOR APPROVAL`** | Draft complete; requires `D4` advice & team ratification of `OD-05`, `OD-06`, `OD-07`, `OD-17` |
 | **WS-10.2** | Query set plan (`v1.0.0-draft`, `EQ-01`–`EQ-40`, `8/32` split, `7` `NULL` slots) | `EV-02` | **`WAITING FOR APPROVAL`** | Plan + audit check complete; requires `OD-07` & `OD-17` sign-off |
@@ -30,3 +30,15 @@
 | **WS-14 (Offline Demo Queries)** | `6` synthetic demo queries (`DEMO-Q01`–`DEMO-Q06`) mapped to §19.1 Steps `4`–`8`, `0` `Test` leakage | `SYN-01`, `DEMO-01`, §19.1 | **`COMPLETE`** | [`ws14_demo_queries.json`](../../services/AI_Retrieval/retrieval/evaluation/ws14_demo_queries.json) + handover doc + leakage tests verified |
 | **WS-14 (Live E2E Rehearsal)** | Live clean-checkout demo rehearsal with integrated backend/frontend/DB | `DEMO-01`, `E2E-01` | **`WAITING FOR TEAM DEPENDENCY`** | Requires `WS-03` (D5), `WS-04` (D2), `WS-05` (D1), `WS-12`/`WS-14` (D6 Vishwajeet) |
 | **Decision Governance (`OD-11` / Sign-Off Pack)** | Product Owner synthetic-data disclosure draft (`OD-11`) & `OD-05`..`OD-17` request | `OD-11`, `SYN-01`, §20 | **`READY TO EXECUTE`** | [`WS-10_Decision_Requests_and_OD11_Draft.md`](./WS-10_Decision_Requests_and_OD11_Draft.md) prepared for Product Owner review and team send-out |
+
+---
+
+## 2. Dependency-Tracked Post-Approval Execution Checklist
+
+| Task | Current State | Exact Upstream Dependencies & Owners | Exact Execution Command / Trigger Once Unblocked | Completion Gate |
+|---|---|---|---|---|
+| **WS-01 (Live DB Parity)** | `BLOCKED` | Shared `WS-03` PostgreSQL (`D5` **Vanshraj R. / Shivansh M.**) + shared `WS-08` real E5 check (**Udit Raghuwanshi**) | Confirm shared `opsense` DB parity against `030_seed_kb_v2_adapted.sql` + `intfloat/multilingual-e5-small` (`E3`/`E4`) | Live DB & E5 parity logged (`REG-01`, `EMB-01`) |
+| **WS-10.4a (Official Human Review)** | `WAITING FOR APPROVAL` (`0 / 32`) | Written `OD-06` (`confirmed_cause=NULL` rubric + `K`/`tie-break`), `OD-07` (`40` sanitized queries), `OD-17` (`57`-case `Demo Org` corpus), `D4` advice (**Namita / Adrika**), and shared `WS-03`/`WS-08` confirmation (**D5 + Udit**) | 1. Blind review `EQ-01`–`EQ-32` in [`WS-10.4a_Blind_Review_Sheet.md`](./WS-10.4a_Blind_Review_Sheet.md)<br>2. `python -m retrieval.ws10_4a_labeling import-review`<br>3. `python -m retrieval.ws10_4a_labeling validate --require-complete` | `validate --require-complete` exits `0` (`32 / 32` `human_reviewed=true`) |
+| **WS-10.5 (Adjudication)** | `WAITING FOR TEAM DEPENDENCY` | Completed `WS-10.4a` (**Ujjwal**), **`WS-10.4b` (Ashi Jain)**, and nominated distinct **third reviewer** (Team Leads, §15.6) | 1. `python -m retrieval.ws10_5_adjudication merge --second <ws10_4b.json> --out <merged.json> --report-out <report.md> --decisions-template-out <tmpl.json>`<br>2. Third reviewer fills `<decisions.json>`<br>3. `python -m retrieval.ws10_5_adjudication adjudicate --merged <merged.json> --decisions <decisions.json> --out <adjudicated.json>`<br>4. `python -m retrieval.ws10_5_adjudication validate --bundle <adjudicated.json> --require-complete` | `ready_for_g3_freeze: true` with kappa / seed changes logged |
+| **WS-10.7 (Gate G3 Freeze)** | `BLOCKED` (`10` blockers) | `OD-05`, `OD-06`, `OD-07`, `OD-17` approvals, `WS-03`/`WS-08` shared parity, `WS-11.1` FTS SQL (**Ashi**), approved `WS-10.1`–`10.3`, completed `WS-10.5`, and `OD-16` commit hash (Team Lead) | 1. `python -m retrieval.ws10_7_freeze check-readiness`<br>2. `python -m retrieval.ws10_7_freeze freeze --adjudicated-labels <adjudicated.json> --approve-od OD-05 --approve-od OD-06 --approve-od OD-07 --approve-od OD-17 --shared-ws03-verified --baseline-sql-locked --out <g3_freeze_manifest.json>` | `g3_ready: true` (`exit 0`) & SHA-256 manifest frozen before `Test` scoring |
+| **WS-14 (Live Rehearsal)** | `WAITING FOR TEAM DEPENDENCY` | `WS-03` (**D5**), `WS-04` (**D2**), `WS-05` (**D1**), `WS-08` (**D3**), `WS-12`/`WS-14` (**D6 Vishwajeet Singh**) | Provide verified [`ws14_demo_queries.json`](../../services/AI_Retrieval/retrieval/evaluation/ws14_demo_queries.json) for clean-checkout `DEMO-01` rehearsals (`§19.1` Steps `4`–`8`) | Clean-checkout `E5` demo run (`DEMO-01`) + `DEMO/SYNTHETIC` / `not expert-validated` notices verified |
