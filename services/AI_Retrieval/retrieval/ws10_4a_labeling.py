@@ -16,7 +16,9 @@ from __future__ import annotations
 
 import argparse
 import copy
+import csv
 import hashlib
+import io
 import json
 import re
 import sys
@@ -41,6 +43,30 @@ DEFAULT_CORPUS_SNAPSHOT_PATH = EVAL_DIR / "ws10_4a_blind_corpus_snapshot.json"
 DEFAULT_QUERY_BANK_PATH = EVAL_DIR / "ws10_4a_query_bank.json"
 DEFAULT_LABELS_PATH = EVAL_DIR / "ws10_4a_ujjwal_labels.json"
 DEFAULT_BLIND_SHEET_PATH = SPRINT4_DOCS_DIR / "WS-10.4a_Blind_Review_Sheet.md"
+DEFAULT_BLIND_CSV_PATH = EVAL_DIR / "ws10_4a_blind_review_template.csv"
+
+DEFAULT_SNAPSHOT_CAPTURE_UTC = "2026-12-23T00:00:00+00:00"
+EXCLUDED_LIFECYCLE_STATUSES = frozenset({
+    "DRAFT",
+    "SUBMITTED",
+    "UNDER_REVIEW",
+    "REJECTED",
+    "REVOKED",
+})
+DOMAIN4_WS06_GUIDANCE: dict[str, Any] = {
+    "source_owners": ["Namita Sharma (Domain 4)", "Adrika Soni (Domain 4)"],
+    "approval_scope": (
+        "Domain 4 approved WS-06 lifecycle and retrieval-eligibility recommendations only; "
+        "full WS-10.1 protocol, Domain 3 relevance rubric, OD-06/OD-07/OD-17 sign-off, and G3 freeze "
+        "remain with Evaluation Owner / Team Leads."
+    ),
+    "required_case_status": "VERIFIED",
+    "required_retrieval_eligibility": "eligible",
+    "excluded_lifecycle_statuses": sorted(EXCLUDED_LIFECYCLE_STATUSES),
+    "rejected_resubmission_flow": "REJECTED -> DRAFT -> SUBMITTED",
+    "lifecycle_traceability_required": True,
+    "fixed_snapshot_required": True,
+}
 
 PROTOCOL_VERSION = "v1.2.0-draft"
 QUERY_BANK_VERSION = "WS-10.3_v1.0.0-draft"
@@ -232,6 +258,7 @@ def extract_blind_corpus_from_seed_sql(
     )
 
     eligible_cases: list[dict[str, Any]] = []
+    case_provenance_index: dict[str, dict[str, Any]] = {}
     excluded_quarantined_demo_org: list[str] = []
     excluded_other_tenant_plant_b: list[str] = []
     all_case_statuses: dict[str, dict[str, str]] = {}
@@ -296,6 +323,17 @@ def extract_blind_corpus_from_seed_sql(
             "is_synthetic": str(rec.get("is_synthetic")).upper() == "TRUE",
             "source_reliability": rec.get("source_reliability"),
         })
+        case_provenance_index[cref] = {
+            "case_status": case_status,
+            "retrieval_eligibility": ret_elig,
+            "case_origin": rec.get("case_origin"),
+            "evidence_type": rec.get("evidence_type"),
+            "source_reliability": rec.get("source_reliability"),
+            "failure_mode_id": fm_id,
+            "taxonomy_code": tax_code,
+            "observed_outcome": rec.get("observed_outcome"),
+            "evidence_trace_ref": f"{sql_path.name}:{cref}:{fm_id}:{tax_code}",
+        }
 
     eligible_cases.sort(key=lambda r: r["case_reference"])
     snapshot_core = {
@@ -312,8 +350,19 @@ def extract_blind_corpus_from_seed_sql(
         "artifact_type": "ws10_4a_blind_corpus_snapshot",
         "corpus_snapshot_version": CORPUS_SNAPSHOT_VERSION,
         "corpus_snapshot_sha256": snapshot_sha,
+        "snapshot_captured_utc": DEFAULT_SNAPSHOT_CAPTURE_UTC,
         "approval_status": "PROVISIONAL_PENDING_OD17_AND_SHARED_WS03_DB",
         "data_status": "synthetic_seed_verified_in_isolated_opsense_ws08_not_expert_validated",
+        "domain4_ws06_guidance": dict(DOMAIN4_WS06_GUIDANCE),
+        "eligibility_criteria": {
+            "tenant_id": DEMO_ORG_UUID,
+            "tenant_name": "Demo Org",
+            "case_status": "VERIFIED",
+            "retrieval_eligibility": "eligible",
+            "deleted_at": None,
+            "excluded_lifecycle_statuses": sorted(EXCLUDED_LIFECYCLE_STATUSES),
+            "rejected_resubmission_flow": "REJECTED -> DRAFT -> SUBMITTED",
+        },
         "source_seed_sql": str(sql_path.relative_to(REPO_ROOT)).replace("\\", "/"),
         "source_seed_sql_sha256": sha256_file(sql_path),
         "ws08_provenance_report": (
@@ -359,7 +408,89 @@ def extract_blind_corpus_from_seed_sql(
         "excluded_quarantined_demo_org": sorted(excluded_quarantined_demo_org),
         "excluded_other_tenant_plant_b": sorted(excluded_other_tenant_plant_b),
         "all_seed_case_statuses": all_case_statuses,
+        "case_provenance_index": {k: case_provenance_index[k] for k in sorted(case_provenance_index)},
         "eligible_cases": eligible_cases,
+    }
+
+
+def validate_corpus_snapshot(
+    corpus_snapshot: Mapping[str, Any],
+    *,
+    require_domain4_metadata: bool = False,
+) -> dict[str, Any]:
+    """Verify fixed blind corpus snapshot obeys Domain 4 WS-06 lifecycle and eligibility rules."""
+    contamination = _scan_forbidden_contamination(corpus_snapshot, "corpus_snapshot")
+    if contamination:
+        raise LabelingValidationError(
+            "Corpus snapshot contains forbidden leakage keys: " + ", ".join(contamination[:10])
+        )
+
+    if require_domain4_metadata:
+        if not corpus_snapshot.get("snapshot_captured_utc"):
+            raise LabelingValidationError("Corpus snapshot is missing fixed 'snapshot_captured_utc' timestamp.")
+        if not isinstance(corpus_snapshot.get("domain4_ws06_guidance"), Mapping):
+            raise LabelingValidationError("Corpus snapshot is missing 'domain4_ws06_guidance' provenance block.")
+        if not isinstance(corpus_snapshot.get("eligibility_criteria"), Mapping):
+            raise LabelingValidationError("Corpus snapshot is missing 'eligibility_criteria' documentation block.")
+
+    eval_org_id = corpus_snapshot.get("evaluation_tenant_id")
+    eligible_cases = corpus_snapshot.get("eligible_cases")
+    if not isinstance(eligible_cases, list) or not eligible_cases:
+        raise LabelingValidationError("Corpus snapshot 'eligible_cases' must be a non-empty list.")
+
+    seen_refs: set[str] = set()
+    for idx, c in enumerate(eligible_cases):
+        if not isinstance(c, Mapping):
+            raise LabelingValidationError(f"eligible_cases[{idx}] must be a mapping.")
+        cref = str(c.get("case_reference") or "").strip()
+        if not cref or cref in seen_refs:
+            raise LabelingValidationError(f"Duplicate or empty eligible case_reference at index {idx}: {cref!r}.")
+        seen_refs.add(cref)
+
+        status = str(c.get("case_status") or "").strip().upper()
+        elig = str(c.get("retrieval_eligibility") or "").strip().lower()
+        if status in EXCLUDED_LIFECYCLE_STATUSES or status != "VERIFIED":
+            raise LabelingValidationError(
+                f"{cref}: ineligible lifecycle status {c.get('case_status')!r}; "
+                "Domain 4 WS-06 permits VERIFIED cases only and excludes REJECTED/REVOKED/DRAFT/SUBMITTED."
+            )
+        if elig != "eligible":
+            raise LabelingValidationError(
+                f"{cref}: retrieval_eligibility={c.get('retrieval_eligibility')!r} violates 'eligible' requirement."
+            )
+        if eval_org_id and c.get("organization_id") != eval_org_id:
+            raise LabelingValidationError(
+                f"{cref}: cross-tenant case organization_id={c.get('organization_id')!r} != {eval_org_id!r}."
+            )
+        if c.get("is_synthetic") is False:
+            raise LabelingValidationError(
+                f"{cref}: Sprint 4 synthetic disclosure invariant requires synthetic flag on seed cases."
+            )
+
+    excluded = set(corpus_snapshot.get("excluded_quarantined_demo_org") or []) | set(
+        corpus_snapshot.get("excluded_other_tenant_plant_b") or []
+    )
+    overlap = sorted(seen_refs & excluded)
+    if overlap:
+        raise LabelingValidationError(f"Excluded cases appear inside eligible_cases: {overlap}.")
+
+    all_statuses = corpus_snapshot.get("all_seed_case_statuses") or {}
+    for cref, info in all_statuses.items():
+        if not isinstance(info, Mapping):
+            continue
+        st = str(info.get("case_status") or "").strip().upper()
+        flagged_ok = str(info.get("eligible_for_demo_org_eval") or "").strip().lower() == "true"
+        if st in EXCLUDED_LIFECYCLE_STATUSES and flagged_ok:
+            raise LabelingValidationError(
+                f"{cref}: excluded lifecycle status {st!r} cannot be flagged eligible_for_demo_org_eval=true."
+            )
+
+    return {
+        "valid_snapshot": True,
+        "eligible_count": len(seen_refs),
+        "excluded_count": len(excluded),
+        "snapshot_captured_utc": corpus_snapshot.get("snapshot_captured_utc"),
+        "corpus_snapshot_sha256": corpus_snapshot.get("corpus_snapshot_sha256"),
     }
 
 
@@ -567,6 +698,8 @@ def validate_labeling_dataset(
     Raises ``LabelingValidationError`` on any violation.
     """
     errors: list[str] = []
+
+    validate_corpus_snapshot(corpus_snapshot)
 
     contamination = _scan_forbidden_contamination(dataset, "dataset")
     if contamination:
@@ -1095,6 +1228,153 @@ def parse_blind_review_sheet(
     return judgments
 
 
+BLIND_CSV_FIELDS = (
+    "query_id",
+    "split",
+    "equipment_class_id",
+    "subsystem_name",
+    "query_text",
+    "candidate_case_references",
+    "decision",
+    "relevant_case_references",
+    "partially_relevant_case_references",
+    "rationale",
+    "reviewer_id",
+    "reviewed_at_utc",
+    "human_reviewed",
+)
+
+
+def render_blind_review_csv(
+    query_bank: Mapping[str, Any],
+    corpus_snapshot: Mapping[str, Any],
+) -> str:
+    """Export a blinded CSV labeling sheet (EQ-01..EQ-32) with zero expected IDs or scores."""
+    validate_corpus_snapshot(corpus_snapshot)
+    cases_by_class: dict[str, list[str]] = {}
+    for case in corpus_snapshot["eligible_cases"]:
+        cases_by_class.setdefault(case["equipment_class_id"], []).append(case["case_reference"])
+    for refs in cases_by_class.values():
+        refs.sort()
+
+    buf = io.StringIO()
+    writer = csv.DictWriter(buf, fieldnames=BLIND_CSV_FIELDS, lineterminator="\n")
+    writer.writeheader()
+    for q in query_bank["queries"]:
+        if q["track"] != "ranking":
+            continue
+        cls_refs = ";".join(cases_by_class.get(q["equipment_class_id"], []))
+        writer.writerow({
+            "query_id": q["query_id"],
+            "split": q["split"],
+            "equipment_class_id": q["equipment_class_id"],
+            "subsystem_name": q["subsystem_name"] or "NULL",
+            "query_text": q["query_text"],
+            "candidate_case_references": cls_refs,
+            "decision": "PENDING",
+            "relevant_case_references": "",
+            "partially_relevant_case_references": "",
+            "rationale": "",
+            "reviewer_id": EXPECTED_LABELER_ID,
+            "reviewed_at_utc": "",
+            "human_reviewed": "false",
+        })
+    return buf.getvalue()
+
+
+def parse_blind_review_csv(
+    csv_text: str,
+    *,
+    expected_reviewer_id: str = EXPECTED_LABELER_ID,
+) -> dict[str, dict[str, Any]]:
+    """Parse manual WS-10.4a review judgments from the blind labeling CSV template."""
+    reader = csv.DictReader(io.StringIO(csv_text.lstrip("\ufeff")))
+    if not reader.fieldnames:
+        raise LabelingValidationError("Blind review CSV is empty or missing headers.")
+    header_norm = [h.strip().lower() for h in reader.fieldnames]
+    bad_cols = [h for h in header_norm if h in FORBIDDEN_CONTAMINATION_KEYS]
+    if bad_cols:
+        raise LabelingValidationError(f"Blind review CSV contains forbidden contamination columns: {bad_cols}.")
+    missing_cols = [col for col in BLIND_CSV_FIELDS if col not in reader.fieldnames]
+    if missing_cols:
+        raise LabelingValidationError(f"Blind review CSV missing required columns: {', '.join(missing_cols)}.")
+
+    expected_ranking_ids = [f"EQ-{i:02d}" for i in range(1, 33)]
+    expected_set = set(expected_ranking_ids)
+    judgments: dict[str, dict[str, Any]] = {}
+
+    for row_num, row in enumerate(reader, start=2):
+        qid = str(row.get("query_id") or "").strip()
+        if qid not in expected_set:
+            raise LabelingValidationError(f"CSV row {row_num}: unexpected or non-ranking query_id {qid!r}.")
+        if qid in judgments:
+            raise LabelingValidationError(f"CSV row {row_num}: duplicate query_id '{qid}'.")
+
+        reviewer = str(row.get("reviewer_id") or "").strip()
+        if reviewer != expected_reviewer_id:
+            raise LabelingValidationError(
+                f"{qid}: CSV reviewer_id must be {expected_reviewer_id!r}, got {reviewer!r}."
+            )
+        decision = str(row.get("decision") or "").strip()
+        if decision not in VALID_REVIEW_DECISIONS:
+            raise LabelingValidationError(
+                f"{qid}: invalid CSV decision {decision!r}; must be one of {sorted(VALID_REVIEW_DECISIONS)}."
+            )
+        rel_cases = _parse_case_ref_list(
+            str(row.get("relevant_case_references") or ""),
+            qid=qid,
+            field_label="relevant_case_references",
+        )
+        part_cases = _parse_case_ref_list(
+            str(row.get("partially_relevant_case_references") or ""),
+            qid=qid,
+            field_label="partially_relevant_case_references",
+        )
+        reason = str(row.get("rationale") or "").strip()
+        human_reviewed = _parse_bool_literal(
+            str(row.get("human_reviewed") or ""),
+            qid=qid,
+            field_label="human_reviewed",
+        )
+
+        if decision == "PENDING":
+            if rel_cases or part_cases or human_reviewed:
+                raise LabelingValidationError(
+                    f"{qid}: CSV decision is 'PENDING' but case lists or human_reviewed were modified."
+                )
+        else:
+            if not human_reviewed:
+                raise LabelingValidationError(
+                    f"{qid}: CSV decision {decision!r} requires human_reviewed='true'."
+                )
+            if not reason:
+                raise LabelingValidationError(
+                    f"{qid}: CSV decision {decision!r} requires a non-empty rationale."
+                )
+            if decision == "RELEVANT" and not rel_cases:
+                raise LabelingValidationError(
+                    f"{qid}: CSV decision 'RELEVANT' requires at least one relevant_case_references entry."
+                )
+            if decision in ("EMPTY_RELEVANT", "UNRESOLVED") and rel_cases:
+                raise LabelingValidationError(
+                    f"{qid}: CSV decision {decision!r} requires empty relevant_case_references."
+                )
+
+        judgments[qid] = {
+            "query_id": qid,
+            "decision": decision,
+            "relevant_case_references": rel_cases,
+            "partially_relevant_case_references": part_cases,
+            "reason": reason,
+            "human_reviewed": human_reviewed,
+        }
+
+    missing_qids = [qid for qid in expected_ranking_ids if qid not in judgments]
+    if missing_qids:
+        raise LabelingValidationError(f"Blind review CSV is missing queries: {', '.join(missing_qids)}.")
+    return judgments
+
+
 def apply_review_judgments_to_dataset(
     existing_dataset: Mapping[str, Any],
     review_judgments: Mapping[str, Mapping[str, Any]],
@@ -1238,12 +1518,14 @@ def build_workspace(
     query_bank_out: Path = DEFAULT_QUERY_BANK_PATH,
     labels_out: Path = DEFAULT_LABELS_PATH,
     blind_sheet_out: Path = DEFAULT_BLIND_SHEET_PATH,
+    blind_csv_out: Path = DEFAULT_BLIND_CSV_PATH,
     overwrite_labels: bool = False,
 ) -> dict[str, Any]:
-    """Generate blind corpus snapshot, query bank JSON, blind review sheet, and provisional label file."""
+    """Generate blind corpus snapshot, query bank JSON, blind review sheet, CSV template, and provisional labels."""
     corpus_snapshot = extract_blind_corpus_from_seed_sql(
         seed_sql_path, ws08_provenance_path=ws08_provenance_path
     )
+    validate_corpus_snapshot(corpus_snapshot, require_domain4_metadata=True)
     query_bank = extract_query_bank_from_ws10_3(ws10_3_path)
 
     _write_json(corpus_out, corpus_snapshot)
@@ -1262,6 +1544,11 @@ def build_workspace(
         render_blind_review_sheet_markdown(query_bank, corpus_snapshot),
         encoding="utf-8",
     )
+    blind_csv_out.parent.mkdir(parents=True, exist_ok=True)
+    blind_csv_out.write_text(
+        render_blind_review_csv(query_bank, corpus_snapshot),
+        encoding="utf-8-sig",
+    )
 
     validation = validate_labeling_dataset(
         labels_dataset,
@@ -1278,6 +1565,8 @@ def build_workspace(
         "labels_sha256": sha256_file(labels_out),
         "blind_sheet_path": str(blind_sheet_out),
         "blind_sheet_sha256": sha256_file(blind_sheet_out),
+        "blind_csv_path": str(blind_csv_out),
+        "blind_csv_sha256": sha256_file(blind_csv_out),
         "validation": validation,
     }
 
@@ -1286,8 +1575,13 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
 
-    p_build = sub.add_parser("build-workspace", help="Generate blind corpus snapshot, query bank, blind review sheet, and provisional labels")
+    p_build = sub.add_parser("build-workspace", help="Generate blind corpus snapshot, query bank, blind review sheet/CSV, and provisional labels")
     p_build.add_argument("--overwrite-labels", action="store_true", help="Overwrite existing ws10_4a_ujjwal_labels.json")
+
+    p_csv = sub.add_parser("export-blind-csv", help="Export blinded EQ-01..EQ-32 CSV template without touching labels")
+    p_csv.add_argument("--query-bank", type=Path, default=DEFAULT_QUERY_BANK_PATH)
+    p_csv.add_argument("--corpus", type=Path, default=DEFAULT_CORPUS_SNAPSHOT_PATH)
+    p_csv.add_argument("--out", type=Path, default=DEFAULT_BLIND_CSV_PATH)
 
     p_val = sub.add_parser("validate", help="Validate ws10_4a_ujjwal_labels.json against blind corpus & query bank")
     p_val.add_argument("--labels", type=Path, default=DEFAULT_LABELS_PATH)
@@ -1295,8 +1589,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     p_val.add_argument("--corpus", type=Path, default=DEFAULT_CORPUS_SNAPSHOT_PATH)
     p_val.add_argument("--require-complete", action="store_true", help="Require all 32 ranking queries to be LABELED with human_reviewed=True")
 
-    p_imp = sub.add_parser("import-review", help="Safely transfer Ujjwal's manually recorded judgments from the blind review sheet into ws10_4a_ujjwal_labels.json")
+    p_imp = sub.add_parser("import-review", help="Safely transfer Ujjwal's manually recorded judgments from the blind review sheet or CSV into ws10_4a_ujjwal_labels.json")
     p_imp.add_argument("--review-sheet", type=Path, default=DEFAULT_BLIND_SHEET_PATH)
+    p_imp.add_argument("--csv", type=Path, default=None, help="Optional blinded CSV file instead of Markdown review sheet")
     p_imp.add_argument("--labels", type=Path, default=DEFAULT_LABELS_PATH)
     p_imp.add_argument("--query-bank", type=Path, default=DEFAULT_QUERY_BANK_PATH)
     p_imp.add_argument("--corpus", type=Path, default=DEFAULT_CORPUS_SNAPSHOT_PATH)
@@ -1309,17 +1604,29 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         print(json.dumps(summary, indent=2))
         return 0
 
+    if args.command == "export-blind-csv":
+        qbank = json.loads(Path(args.query_bank).read_text(encoding="utf-8"))
+        corpus = json.loads(Path(args.corpus).read_text(encoding="utf-8"))
+        out_p = Path(args.out)
+        out_p.parent.mkdir(parents=True, exist_ok=True)
+        out_p.write_text(render_blind_review_csv(qbank, corpus), encoding="utf-8-sig")
+        print(json.dumps({"exported": True, "out": str(out_p), "sha256": sha256_file(out_p)}, indent=2))
+        return 0
+
     if args.command == "import-review":
         try:
             qbank = json.loads(Path(args.query_bank).read_text(encoding="utf-8"))
             corpus = json.loads(Path(args.corpus).read_text(encoding="utf-8"))
             labels = json.loads(Path(args.labels).read_text(encoding="utf-8"))
-            review_md = Path(args.review_sheet).read_text(encoding="utf-8")
-            judgments = parse_blind_review_sheet(
-                review_md,
-                expected_query_bank_sha256=qbank["query_bank_sha256"],
-                expected_corpus_snapshot_sha256=corpus["corpus_snapshot_sha256"],
-            )
+            if args.csv is not None:
+                judgments = parse_blind_review_csv(Path(args.csv).read_text(encoding="utf-8"))
+            else:
+                review_md = Path(args.review_sheet).read_text(encoding="utf-8")
+                judgments = parse_blind_review_sheet(
+                    review_md,
+                    expected_query_bank_sha256=qbank["query_bank_sha256"],
+                    expected_corpus_snapshot_sha256=corpus["corpus_snapshot_sha256"],
+                )
             updated, summary = apply_review_judgments_to_dataset(
                 labels,
                 judgments,

@@ -2,10 +2,15 @@
 from __future__ import annotations
 
 import copy
+import csv
+import io
 import json
+import tempfile
 import unittest
+from pathlib import Path
 
 from retrieval.ws10_4a_labeling import (
+    DEFAULT_BLIND_CSV_PATH,
     DEFAULT_BLIND_SHEET_PATH,
     DEFAULT_CORPUS_SNAPSHOT_PATH,
     DEFAULT_LABELS_PATH,
@@ -16,9 +21,12 @@ from retrieval.ws10_4a_labeling import (
     extract_blind_corpus_from_seed_sql,
     extract_query_bank_from_ws10_3,
     main as ws10_4a_cli_main,
+    parse_blind_review_csv,
     parse_blind_review_sheet,
+    render_blind_review_csv,
     render_blind_review_sheet_markdown,
     to_scoring_relevant_map,
+    validate_corpus_snapshot,
     validate_labeling_dataset,
 )
 
@@ -476,6 +484,61 @@ class WS104aReviewSheetTransferTests(unittest.TestCase):
     def test_cli_import_review_dry_run_on_unreviewed_sheet_succeeds_with_zero_transfers(self):
         rc = ws10_4a_cli_main(["import-review", "--dry-run"])
         self.assertEqual(rc, 0)
+
+    def test_domain4_ws06_corpus_snapshot_validation_and_lifecycle_exclusions(self):
+        summary = validate_corpus_snapshot(self.corpus, require_domain4_metadata=True)
+        self.assertTrue(summary["valid_snapshot"])
+        self.assertEqual(summary["eligible_count"], 57)
+        self.assertEqual(len(self.corpus["case_provenance_index"]), 57)
+        self.assertEqual(set(self.corpus["eligibility_criteria"]["excluded_lifecycle_statuses"]), {"DRAFT", "SUBMITTED", "UNDER_REVIEW", "REJECTED", "REVOKED"})
+
+        for bad_status in ("REJECTED", "REVOKED", "SUBMITTED", "DRAFT"):
+            bad = copy.deepcopy(self.corpus)
+            bad["eligible_cases"][0]["case_status"] = bad_status
+            with self.assertRaises(LabelingValidationError):
+                validate_corpus_snapshot(bad, require_domain4_metadata=True)
+
+    def test_blind_csv_export_parse_and_cli_import_workflow(self):
+        csv_text = render_blind_review_csv(self.qbank, self.corpus)
+        parsed_default = parse_blind_review_csv(csv_text)
+        self.assertEqual(len(parsed_default), 32)
+        self.assertTrue(all(v["decision"] == "PENDING" for v in parsed_default.values()))
+
+        rows = list(csv.DictReader(io.StringIO(csv_text)))
+        rows[0]["decision"] = "RELEVANT"
+        rows[0]["relevant_case_references"] = "CASE-PUMP-001"
+        rows[0]["rationale"] = "Confirmed cause/failure mode match."
+        rows[0]["human_reviewed"] = "true"
+        rows[1]["decision"] = "EMPTY_RELEVANT"
+        rows[1]["rationale"] = "No matching cause/mode in blind pool."
+        rows[1]["human_reviewed"] = "true"
+        rows[2]["decision"] = "UNRESOLVED"
+        rows[2]["rationale"] = "Equally plausible differential mechanisms."
+        rows[2]["human_reviewed"] = "true"
+
+        with tempfile.TemporaryDirectory() as tmp:
+            td = Path(tmp)
+            csv_p = td / "review.csv"
+            lbl_p = td / "labels.json"
+            lbl_p.write_text(DEFAULT_LABELS_PATH.read_text(encoding="utf-8"), encoding="utf-8")
+            with csv_p.open("w", encoding="utf-8-sig", newline="") as handle:
+                writer = csv.DictWriter(handle, fieldnames=list(rows[0].keys()))
+                writer.writeheader()
+                writer.writerows(rows)
+
+            self.assertEqual(
+                ws10_4a_cli_main(["import-review", "--csv", str(csv_p), "--labels", str(lbl_p)]),
+                0,
+            )
+            saved = json.loads(lbl_p.read_text(encoding="utf-8"))
+            by_q = {q["query_id"]: q for q in saved["queries"]}
+            self.assertEqual(by_q["EQ-01"]["relevant_case_references"], ["CASE-PUMP-001"])
+            self.assertEqual(by_q["EQ-02"]["empty_relevance_confirmed"], True)
+            self.assertEqual(by_q["EQ-03"]["labeling_status"], "UNRESOLVED_AMBIGUOUS")
+            self.assertEqual(
+                ws10_4a_cli_main(["export-blind-csv", "--out", str(td / "reexported.csv")]),
+                0,
+            )
 
 
 if __name__ == "__main__":

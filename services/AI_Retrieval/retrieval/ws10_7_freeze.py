@@ -27,9 +27,11 @@ from .ws10_4a_labeling import (
     DEFAULT_LABELS_PATH,
     DEFAULT_QUERY_BANK_PATH,
     DEFAULT_WS10_1_DOC,
+    LabelingValidationError,
     REPO_ROOT,
     canonical_sha256,
     sha256_file,
+    validate_corpus_snapshot,
 )
 from .ws10_5_adjudication import AdjudicationError, validate_adjudicated_bundle
 from .ws10_query_bank_audit import audit_query_bank
@@ -158,6 +160,10 @@ def check_g3_readiness(
         cs_data = json.loads(Path(corpus_snapshot_path).read_text(encoding="utf-8"))
         if _is_draft_status(cs_data.get("approval_status")):
             blockers.append(f"Corpus snapshot approval_status is {cs_data.get('approval_status')!r}.")
+        try:
+            validate_corpus_snapshot(cs_data, require_domain4_metadata=True)
+        except LabelingValidationError as exc:
+            blockers.append(f"Corpus snapshot failed Domain 4 WS-06 lifecycle/provenance check: {exc}")
 
     if qb_data and cs_data:
         qb_audit = audit_query_bank(qb_data, cs_data)

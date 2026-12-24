@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import copy
+import csv
 import json
 import tempfile
 import unittest
@@ -16,6 +17,7 @@ from retrieval.ws10_5_adjudication import (
     AdjudicationError,
     apply_third_reviewer_adjudications,
     compute_cohens_kappa,
+    load_second_labeler_csv,
     main as ws10_5_cli_main,
     merge_independent_label_sets,
     render_adjudication_report_markdown,
@@ -247,6 +249,62 @@ class WS105AdjudicationTests(unittest.TestCase):
                 seeded_expected_by_query={"EQ-01": ["CASE-PUMP-001"]},
             )
             self.assertEqual(with_seed_diff["seeded_labels_changed_count"], 32)
+
+    def test_load_second_labeler_csv_rejects_empty_repo_csv_and_bridges_valid_csv(self):
+        repo_csv = Path(__file__).resolve().parents[3] / "docs" / "sprint-4 Ai Retrival" / "WS-10.4b_Independent_Labels.csv"
+        if repo_csv.exists():
+            with self.assertRaises(AdjudicationError):
+                load_second_labeler_csv(repo_csv, query_bank=self.qbank, corpus_snapshot=self.corpus)
+
+        by_cls = {}
+        for c in self.corpus["eligible_cases"]:
+            by_cls.setdefault(c["equipment_class_id"], []).append(c["case_reference"])
+
+        with tempfile.TemporaryDirectory() as tmp:
+            td = Path(tmp)
+            p1 = td / "s1.json"
+            c2 = td / "ws10_4b.csv"
+            merged_p = td / "merged.json"
+            base_labels = json.loads(DEFAULT_LABELS_PATH.read_text(encoding="utf-8"))
+            s1 = _make_reviewed_set(base_labels, self.corpus, labeler="Ujjwal Pandey", override_eq01=[])
+            s1["queries"][0]["empty_relevance_confirmed"] = True
+            p1.write_text(json.dumps(s1), encoding="utf-8")
+
+            with c2.open("w", encoding="utf-8", newline="") as handle:
+                writer = csv.DictWriter(
+                    handle,
+                    fieldnames=["query_id", "case_id", "relevance_label", "rationale", "labeler_id", "labeled_at_utc"],
+                )
+                writer.writeheader()
+                for q in self.qbank["queries"]:
+                    if q["track"] != "ranking":
+                        continue
+                    qid = q["query_id"]
+                    if qid == "EQ-01":
+                        writer.writerow({
+                            "query_id": qid,
+                            "case_id": "",
+                            "relevance_label": "0",
+                            "rationale": "Confirmed empty relevance match",
+                            "labeler_id": "Ashi Jain",
+                            "labeled_at_utc": "2026-12-24T00:00:00+00:00",
+                        })
+                    else:
+                        writer.writerow({
+                            "query_id": qid,
+                            "case_id": by_cls[q["equipment_class_id"]][0],
+                            "relevance_label": "1",
+                            "rationale": "Exact root cause + failure mode match",
+                            "labeler_id": "Ashi Jain",
+                            "labeled_at_utc": "2026-12-24T00:00:00+00:00",
+                        })
+
+            self.assertEqual(
+                ws10_5_cli_main(["merge", "--first", str(p1), "--second-csv", str(c2), "--out", str(merged_p)]),
+                0,
+            )
+            merged_ds = json.loads(merged_p.read_text(encoding="utf-8"))
+            self.assertTrue(merged_ds["ready_for_g3_freeze"])
 
 
 if __name__ == "__main__":
