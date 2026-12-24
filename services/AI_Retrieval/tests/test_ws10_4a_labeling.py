@@ -540,6 +540,109 @@ class WS104aReviewSheetTransferTests(unittest.TestCase):
                 0,
             )
 
+    def test_ai_assisted_draft_and_audit_csvs_preserve_human_pending_isolation(self):
+        eval_dir = DEFAULT_LABELS_PATH.parent
+        draft_csv = eval_dir / "ws10_4a_ai_assisted_labels_draft.csv"
+        audit_csv = eval_dir / "ws10_4a_ai_assisted_audit.csv"
+        if not draft_csv.is_file() or not audit_csv.is_file():
+            self.skipTest("Optional AI-assisted draft/audit CSVs not present.")
+
+        eligible = {c["case_reference"]: c for c in self.corpus["eligible_cases"]}
+        excluded = set(self.corpus["excluded_quarantined_demo_org"]) | set(
+            self.corpus["excluded_other_tenant_plant_b"]
+        )
+        ranking_q = {q["query_id"]: q for q in self.qbank["queries"] if q["track"] == "ranking"}
+
+        with draft_csv.open("r", encoding="utf-8") as handle:
+            d_rows = list(csv.DictReader(handle))
+        with audit_csv.open("r", encoding="utf-8") as handle:
+            a_rows = list(csv.DictReader(handle))
+
+        self.assertEqual(len(d_rows), 32)
+        self.assertEqual(len(a_rows), 32)
+        self.assertEqual({r["query_id"] for r in d_rows}, set(ranking_q))
+        self.assertEqual({r["query_id"] for r in a_rows}, set(ranking_q))
+
+        for dr, ar in zip(d_rows, a_rows):
+            self.assertEqual(dr["decision"], "PENDING")
+            self.assertEqual(dr["human_reviewed"], "false")
+            self.assertEqual(ar["official_human_decision"], "PENDING")
+            self.assertEqual(ar["human_reviewed"], "false")
+            qcls = ranking_q[dr["query_id"]]["equipment_class_id"]
+            for cid in (
+                [x for x in dr["ai_proposed_relevant_cases"].split(";") if x]
+                + [x for x in dr["ai_proposed_partially_relevant_cases"].split(";") if x]
+            ):
+                self.assertNotIn(cid, excluded)
+                self.assertIn(cid, eligible)
+                self.assertEqual(eligible[cid]["equipment_class_id"], qcls)
+
+        # Confirm official human-label file stays strictly unreviewed
+        self.assertTrue(all(q.get("human_reviewed") is False for q in self.labels["queries"]))
+
+    def test_blind_execution_pack_has_zero_ai_bias_and_sealed_comparison_is_isolated(self):
+        docs_dir = DEFAULT_BLIND_SHEET_PATH.parent
+        pack_path = docs_dir / "WS-10.4a_Human_Review_Execution_Pack.md"
+        sealed_audit_path = docs_dir / "WS-10.4a_AI_Assisted_Draft_Quality_Audit.md"
+        if not pack_path.is_file() or not sealed_audit_path.is_file():
+            self.skipTest("Optional blind execution pack / sealed AI audit doc not present.")
+
+        pack_text = pack_path.read_text(encoding="utf-8")
+        # 1. Parses natively via parse_blind_review_sheet for all 32 PENDING ranking queries
+        parsed = parse_blind_review_sheet(
+            pack_text,
+            expected_query_bank_sha256=self.qbank["query_bank_sha256"],
+            expected_corpus_snapshot_sha256=self.corpus["corpus_snapshot_sha256"],
+        )
+        self.assertEqual(len(parsed), 32)
+        self.assertTrue(all(v["decision"] == "PENDING" and v["human_reviewed"] is False for v in parsed.values()))
+
+        # 2. Zero AI decision/confidence/verdict/batching/shortlisting leakage in the blind pack
+        forbidden_ai_markers = (
+            "UPHOLD_WITH_CAUTION",
+            "UPHOLD_UNRESOLVED",
+            "UPHOLD",
+            "AI Provisional",
+            "Proposed R(q)",
+            "PROPOSED RELEVANT",
+            "NEAR-MISS / EXCLUDED",
+            "Audit Verdict",
+            "Audit Reasoning",
+            "False-Positive Risk",
+            "Batch 1",
+            "Batch 2",
+            "Batch 3",
+            "OD-06 Proxy Warning",
+        )
+        for marker in forbidden_ai_markers:
+            self.assertNotIn(marker, pack_text, f"Blind pack must not expose {marker!r}")
+
+        # 3. Every eligible case (all 57 across classes) & required blind evidence fields are present
+        for c in self.corpus["eligible_cases"]:
+            self.assertIn(c["case_reference"], pack_text)
+        for required_field in (
+            "Exact Sanitized Query Text",
+            "Operating Conditions & Severity",
+            "Contradictory / Alternative Causes & Differential Evidence",
+            "Completion Status:",
+        ):
+            self.assertIn(required_field, pack_text)
+
+        # 4. Separate sealed comparison doc holds all 6 comparison columns + post-lock seal rule + EQ-18/22/28 UNRESOLVED
+        sealed_text = sealed_audit_path.read_text(encoding="utf-8")
+        self.assertIn("SEALED ARTIFACT — DO NOT OPEN BEFORE HUMAN FIRST-PASS REVIEW IS RECORDED & LOCKED", sealed_text)
+        for col in (
+            "Original Provisional AI Decision",
+            "Confidence",
+            "Independent Audit Verdict",
+            "Candidate Matches",
+            "False-Positive Cautions",
+            "AI Draft Rationale",
+        ):
+            self.assertIn(col, sealed_text)
+        for qid in ("EQ-18", "EQ-22", "EQ-28"):
+            self.assertIn(f"| **`{qid}`** | `UNRESOLVED` |", sealed_text)
+
 
 if __name__ == "__main__":
     unittest.main()
