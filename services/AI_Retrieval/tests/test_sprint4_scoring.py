@@ -20,6 +20,7 @@ from retrieval.sprint4_scoring import (
     compute_relative_lift,
     evaluate_paired_comparison,
     exact_two_sided_sign_test,
+    normalize_scored_candidates,
     score_arm,
     score_hit_at_k,
     score_mrr_at_3,
@@ -28,6 +29,7 @@ from retrieval.sprint4_scoring import (
     score_query,
     score_recall_at_k,
     serialize_results_deterministic,
+    verify_aggregates_independently,
 )
 
 
@@ -138,12 +140,23 @@ class HandCalculatedMetricTests(unittest.TestCase):
         self.assertAlmostEqual(score_mrr_at_10(short, ["C1", "C2"]), 0.5)
 
     def test_configurable_mrr_window_for_pending_od06(self):
+        # Default primary_mrr_k MUST be 3 (MRR@3 per Sprint 4 specification; MRR@10 never replaces MRR@3).
+        default_cfg = ScoringConfig()
+        self.assertEqual(default_cfg.primary_mrr_k, 3)
+        self.assertEqual(default_cfg.diagnostic_mrr_k, 10)
+
         ranked = ["X1", "X2", "X3", "C1"]
-        cfg_k3 = ScoringConfig(primary_mrr_k=3, od06_approved=False)
-        row_k3 = score_query("Q1", ranked, ["C1"], config=cfg_k3)
-        self.assertEqual(row_k3["primary_mrr_k"], 3)
-        self.assertEqual(row_k3["primary_mrr"], 0.0)
-        self.assertAlmostEqual(row_k3["mrr_at_10"], 0.25)
+        row_default = score_query("Q1", ranked, ["C1"])
+        self.assertEqual(row_default["primary_mrr_k"], 3)
+        self.assertEqual(row_default["primary_mrr"], 0.0)
+        self.assertEqual(row_default["mrr_at_3"], 0.0)
+        self.assertAlmostEqual(row_default["mrr_at_10"], 0.25)
+
+        cfg_k10 = ScoringConfig(primary_mrr_k=10, od06_approved=False)
+        row_k10 = score_query("Q1", ranked, ["C1"], config=cfg_k10)
+        self.assertEqual(row_k10["primary_mrr_k"], 10)
+        self.assertAlmostEqual(row_k10["primary_mrr"], 0.25)
+        self.assertEqual(row_k10["mrr_at_3"], 0.0)
         self.assertAlmostEqual(score_mrr_at_k(ranked, ["C1"], k=5), 0.25)
 
 
@@ -175,6 +188,47 @@ class InputValidationTests(unittest.TestCase):
             score_hit_at_k(["CASE-UNKNOWN"], ["CASE-1"], known_case_ids=known)
         with self.assertRaises(ScoringValidationError):
             score_recall_at_k(["CASE-1"], ["CASE-NOT-IN-CORPUS"], known_case_ids=known)
+
+    def test_scored_candidates_tie_breaking_and_invalid_scores_rejected(self):
+        # Exact tie + near tie within tie_tolerance=1e-12 break by case_reference ASC.
+        cands = [
+            {"case_id": "uuid-2", "case_reference": "CASE-PUMP-010", "similarity": 0.85},
+            {"case_id": "uuid-1", "case_reference": "CASE-PUMP-002", "similarity": 0.85 + 5e-13},
+            {"case_id": "uuid-3", "case_reference": "CASE-PUMP-005", "similarity": 0.90},
+        ]
+        self.assertEqual(
+            normalize_scored_candidates(cands, tie_break_key="case_reference"),
+            ["CASE-PUMP-005", "CASE-PUMP-002", "CASE-PUMP-010"],
+        )
+        # Alternate OD-06 tie-breaker case_id ASC orders uuid-1 before uuid-2 even if case_reference swaps.
+        cands_alt = [
+            {"case_id": "0000-b", "case_reference": "CASE-PUMP-001", "similarity": 0.85},
+            {"case_id": "0000-a", "case_reference": "CASE-PUMP-009", "similarity": 0.85},
+        ]
+        self.assertEqual(
+            normalize_scored_candidates(cands_alt, tie_break_key="case_id"),
+            ["CASE-PUMP-009", "CASE-PUMP-001"],
+        )
+        # Top-K slicing after deterministic tie-break
+        self.assertEqual(normalize_scored_candidates(cands, top_k=2), ["CASE-PUMP-005", "CASE-PUMP-002"])
+
+        # Invalid scores (NaN, inf, -inf, bool, str, None) must fail cleanly
+        for bad_score in (float("nan"), float("inf"), float("-inf"), True, "0.85", None):
+            with self.assertRaises(ScoringValidationError):
+                normalize_scored_candidates([
+                    {"case_id": "uuid-1", "case_reference": "CASE-PUMP-001", "similarity": bad_score}
+                ])
+
+        # Invalid paired metric scores (NaN, inf, bool) must raise, never turn into losses
+        for bad_metric in (float("nan"), float("inf"), True):
+            with self.assertRaises(ScoringValidationError):
+                compare_paired_per_query(
+                    [{"query_id": "Q1", "mrr_at_10": bad_metric}],
+                    [{"query_id": "Q1", "mrr_at_10": 0.5}],
+                    metric="mrr_at_10",
+                )
+            with self.assertRaises(ScoringValidationError):
+                compute_relative_lift(bad_metric, 0.5)
 
 
 class EV03ParityTests(unittest.TestCase):
@@ -235,6 +289,19 @@ class EV03ParityTests(unittest.TestCase):
         # Batch query-set mismatch
         with self.assertRaises(ParityMismatchError):
             assert_batch_parity([base], [{**base, "query_id": "EQ-02"}])
+
+        # EV-03 DR-05/DR-18 fallback_used=True or non-hybrid mode in hybrid arm must abort
+        with self.assertRaises(ParityMismatchError):
+            assert_candidate_parity({**base, "mode": "hybrid", "fallback_used": True}, base)
+        with self.assertRaises(ParityMismatchError):
+            assert_candidate_parity({**base, "mode": "keyword"}, base)
+        with self.assertRaises(ParityMismatchError):
+            assert_candidate_parity({**base, "mode": "hybrid", "fallback_used": False}, {**base, "mode": "hybrid"})
+        ok = assert_candidate_parity(
+            {**base, "mode": "hybrid", "fallback_used": False},
+            {**base, "mode": "fts", "fallback_used": False},
+        )
+        self.assertTrue(ok["parity_verified"])
 
 
 class PairedStatisticsAndZeroBaselineTests(unittest.TestCase):
@@ -348,6 +415,57 @@ class PairedStatisticsAndZeroBaselineTests(unittest.TestCase):
         self.assertAlmostEqual(res1["hybrid"]["aggregates"]["recall_at_3"], 0.25)
         self.assertAlmostEqual(res1["hybrid"]["aggregates"]["mrr_at_10"], 0.625)
         self.assertAlmostEqual(res1["hybrid"]["aggregates"]["mrr_at_3"], 0.5)
+        self.assertTrue(verify_aggregates_independently(res1)["ev04_recomputation_verified"])
+
+        tampered = {**res1, "hybrid": {**res1["hybrid"], "aggregates": {**res1["hybrid"]["aggregates"], "hit_at_3": 0.99}}}
+        with self.assertRaises(ScoringValidationError):
+            verify_aggregates_independently(tampered)
+
+        tampered_boot = {
+            **res1,
+            "paired_statistics": {
+                **res1["paired_statistics"],
+                "hit_at_3": {
+                    **res1["paired_statistics"]["hit_at_3"],
+                    "bootstrap_ci": {
+                        **res1["paired_statistics"]["hit_at_3"]["bootstrap_ci"],
+                        "observed_mean_diff": 0.99,
+                    },
+                },
+            },
+        }
+        with self.assertRaises(ScoringValidationError):
+            verify_aggregates_independently(tampered_boot)
+
+        tampered_hit_target = {
+            **res1,
+            "provisional_targets": {
+                **res1["provisional_targets"],
+                "hit_at_3_ge_80pct": not res1["provisional_targets"]["hit_at_3_ge_80pct"],
+            },
+        }
+        with self.assertRaises(ScoringValidationError):
+            verify_aggregates_independently(tampered_hit_target)
+
+        tampered_lift_target = {
+            **res1,
+            "provisional_targets": {
+                **res1["provisional_targets"],
+                "relative_lift_gt_35pct": {
+                    **res1["provisional_targets"]["relative_lift_gt_35pct"],
+                    "hit_at_3": "BOGUS",
+                },
+            },
+        }
+        with self.assertRaises(ScoringValidationError):
+            verify_aggregates_independently(tampered_lift_target)
+
+        empty_only = evaluate_paired_comparison(
+            [{"query_id": "EQ-01", "ranked_ids": ["C1"], "relevant_ids": []}],
+            [{"query_id": "EQ-01", "ranked_ids": ["C1"], "relevant_ids": []}],
+            known_case_ids=frozenset(["C1"]),
+        )
+        self.assertTrue(verify_aggregates_independently(empty_only)["ev04_recomputation_verified"])
 
 
 if __name__ == "__main__":

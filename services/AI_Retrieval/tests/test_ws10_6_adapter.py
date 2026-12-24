@@ -1,0 +1,394 @@
+"""Tests for WS-10.6 runner adapter, split isolation, subgroup breakdowns, and behavior traps."""
+from __future__ import annotations
+
+import copy
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from retrieval.sprint4_scoring import ParityMismatchError, ScoringConfig, ScoringValidationError
+from retrieval.ws10_4a_labeling import (
+    DEFAULT_CORPUS_SNAPSHOT_PATH,
+    DEFAULT_LABELS_PATH,
+    DEFAULT_QUERY_BANK_PATH,
+)
+from retrieval.ws10_6_runner_adapter import (
+    main as ws10_6_cli_main,
+    render_sprint4_evaluation_report_markdown,
+    score_benchmark_runs,
+    serialize_adapter_report,
+)
+
+
+def _build_fixture_inputs(corpus, qbank, base_labels):
+    labels = copy.deepcopy(base_labels)
+    by_cls = {}
+    for c in corpus["eligible_cases"]:
+        by_cls.setdefault(c["equipment_class_id"], []).append(c["case_reference"])
+
+    for q in labels["queries"]:
+        if q["track"] == "ranking":
+            q["labeling_status"] = "LABELED"
+            q["human_reviewed"] = True
+            q["label_source"] = "test_adapter_fixture"
+            q["ambiguity_or_unresolved"] = False
+            q["unresolved_reason"] = None
+            q["relevant_case_references"] = [by_cls[q["equipment_class_id"]][0]]
+
+    h_runs, f_runs = [], []
+    org_id = corpus["evaluation_tenant_id"]
+    for q in qbank["queries"]:
+        qid = q["query_id"]
+        cls = q["equipment_class_id"]
+        pool = by_cls[cls]
+        filters = {"equipment_class_id": cls}
+        if q["subsystem_name"] is not None:
+            filters["subsystem_id"] = q["subsystem_name"]
+
+        if q["track"] == "ranking":
+            h_ranked = [pool[0], pool[1]]
+            f_ranked = [pool[1], pool[0]]
+            h_meta, f_meta = [], []
+        else:
+            # Default clean behavior pass: 0 strict results for cross-asset/OOD/chatter,
+            # and valid Demo Org only for RLS/quarantine.
+            if qid in ("EQ-36", "EQ-40"):
+                h_ranked = [pool[0]]
+                f_ranked = []
+                h_meta = [{
+                    "case_reference": pool[0],
+                    "organization_id": org_id,
+                    "equipment_class_id": cls,
+                    "case_status": "VERIFIED",
+                    "retrieval_eligibility": "eligible",
+                }]
+                f_meta = []
+            else:
+                h_ranked, f_ranked = [], []
+                h_meta, f_meta = [], []
+
+        h_runs.append({
+            "query_id": qid,
+            "organization_id": org_id,
+            "filters": filters,
+            "eligible_candidate_ids": pool,
+            "ranked_ids": h_ranked,
+            "returned_rows_meta": h_meta,
+        })
+        f_runs.append({
+            "query_id": qid,
+            "organization_id": org_id,
+            "filters": filters,
+            "eligible_candidate_ids": pool,
+            "ranked_ids": f_ranked,
+            "returned_rows_meta": f_meta,
+        })
+    return labels, h_runs, f_runs
+
+
+class WS106AdapterTests(unittest.TestCase):
+    def setUp(self):
+        self.corpus = json.loads(DEFAULT_CORPUS_SNAPSHOT_PATH.read_text(encoding="utf-8"))
+        self.qbank = json.loads(DEFAULT_QUERY_BANK_PATH.read_text(encoding="utf-8"))
+        self.base_labels = json.loads(DEFAULT_LABELS_PATH.read_text(encoding="utf-8"))
+        self.labels, self.h_runs, self.f_runs = _build_fixture_inputs(self.corpus, self.qbank, self.base_labels)
+
+    def test_dev_and_test_splits_score_deterministically_with_subgroups_and_behavior(self):
+        dev_res = score_benchmark_runs(
+            self.labels,
+            self.h_runs,
+            self.f_runs,
+            query_bank=self.qbank,
+            corpus_snapshot=self.corpus,
+            split_filter="Dev",
+        )
+        self.assertEqual(dev_res["overall"]["hybrid"]["n_answerable"], 6)
+        self.assertEqual(dev_res["behavior_traps"]["n_behavior_queries"], 2)
+        self.assertEqual(dev_res["behavior_traps"]["hybrid_passed"], 2)
+
+        test_res1 = score_benchmark_runs(
+            self.labels,
+            self.h_runs,
+            self.f_runs,
+            query_bank=self.qbank,
+            corpus_snapshot=self.corpus,
+            split_filter="Test",
+        )
+        test_res2 = score_benchmark_runs(
+            self.labels,
+            self.h_runs,
+            self.f_runs,
+            query_bank=self.qbank,
+            corpus_snapshot=self.corpus,
+            split_filter="Test",
+        )
+        self.assertEqual(serialize_adapter_report(test_res1), serialize_adapter_report(test_res2))
+        self.assertEqual(test_res1["overall"]["hybrid"]["n_answerable"], 26)
+        self.assertEqual(test_res1["behavior_traps"]["n_behavior_queries"], 6)
+        self.assertEqual(test_res1["behavior_traps"]["hybrid_passed"], 6)
+        self.assertIn("Colloquial Hinglish", test_res1["by_category"])
+        self.assertIn("EQ-PUMP", test_res1["by_equipment_class"])
+        # Hybrid ranked R1 at rank 1 (MRR=1.0), FTS ranked R1 at rank 2 (MRR=0.5) -> +100% lift
+        self.assertAlmostEqual(test_res1["overall"]["hybrid"]["aggregates"]["mrr_at_10"], 1.0)
+        self.assertAlmostEqual(test_res1["overall"]["fts"]["aggregates"]["mrr_at_10"], 0.5)
+        self.assertAlmostEqual(test_res1["overall"]["relative_lift"]["mrr_at_10"]["relative_improvement_pct"], 100.0)
+
+    def test_unreviewed_labels_and_ev03_candidate_mismatch_and_rls_leak_caught(self):
+        # 1. Unreviewed base labels rejected
+        with self.assertRaises(ScoringValidationError):
+            score_benchmark_runs(
+                self.base_labels,
+                self.h_runs,
+                self.f_runs,
+                query_bank=self.qbank,
+                corpus_snapshot=self.corpus,
+                split_filter="Dev",
+            )
+
+        # 2. EV-03 mismatch between hybrid and fts eligible_candidate_ids rejected
+        bad_f = copy.deepcopy(self.f_runs)
+        bad_f[0]["eligible_candidate_ids"] = bad_f[0]["eligible_candidate_ids"][:-1]
+        with self.assertRaises(ParityMismatchError):
+            score_benchmark_runs(
+                self.labels,
+                self.h_runs,
+                bad_f,
+                query_bank=self.qbank,
+                corpus_snapshot=self.corpus,
+                split_filter="Test",
+            )
+
+        # 3. Behavior RLS leak detected cleanly without poisoning ranking metrics
+        leaky_h = copy.deepcopy(self.h_runs)
+        eq36 = next(r for r in leaky_h if r["query_id"] == "EQ-36")
+        eq36["ranked_ids"] = ["CASE-COMP-022"]
+        eq36["returned_rows_meta"] = [{
+            "case_reference": "CASE-COMP-022",
+            "organization_id": "c3b8edf8-c550-4492-cb4c-c631a3d99d3f",
+            "equipment_class_id": "EQ-COMP",
+            "case_status": "VERIFIED",
+            "retrieval_eligibility": "eligible",
+        }]
+        res = score_benchmark_runs(
+            self.labels,
+            leaky_h,
+            self.f_runs,
+            query_bank=self.qbank,
+            corpus_snapshot=self.corpus,
+            split_filter="Test",
+        )
+        eq36_out = next(b for b in res["behavior_traps"]["per_query"] if b["query_id"] == "EQ-36")
+        self.assertFalse(eq36_out["hybrid"]["passed"])
+        self.assertIn("Cross-tenant RLS leak", eq36_out["hybrid"]["reason"])
+
+    def test_k3_vs_k10_config_respected(self):
+        cfg_k3 = ScoringConfig(primary_mrr_k=3, od06_approved=False)
+        res = score_benchmark_runs(
+            self.labels,
+            self.h_runs,
+            self.f_runs,
+            query_bank=self.qbank,
+            corpus_snapshot=self.corpus,
+            split_filter="Dev",
+            config=cfg_k3,
+        )
+        self.assertEqual(res["overall"]["hybrid"]["primary_mrr_k"], 3)
+
+    def test_scored_results_tie_break_snapshot_hash_and_behavior_metadata_guards(self):
+        # 1. Snapshot SHA-256 mismatch rejected
+        bad_hash_labels = copy.deepcopy(self.labels)
+        bad_hash_labels["corpus_snapshot_sha256"] = "0" * 64
+        with self.assertRaises(ScoringValidationError):
+            score_benchmark_runs(
+                bad_hash_labels,
+                self.h_runs,
+                self.f_runs,
+                query_bank=self.qbank,
+                corpus_snapshot=self.corpus,
+                split_filter="Dev",
+            )
+
+        # 2. Missing query in labels_bundle raises ScoringValidationError (not KeyError)
+        missing_q = copy.deepcopy(self.labels)
+        missing_q["queries"] = [q for q in missing_q["queries"] if q["query_id"] != "EQ-02"]
+        with self.assertRaises(ScoringValidationError):
+            score_benchmark_runs(
+                missing_q,
+                self.h_runs,
+                self.f_runs,
+                query_bank=self.qbank,
+                corpus_snapshot=self.corpus,
+                split_filter="Dev",
+            )
+
+        # 3. scored_results with equal similarity deterministically tie-breaks on case_reference ASC
+        pump_pool = [c["case_reference"] for c in self.corpus["eligible_cases"] if c["equipment_class_id"] == "EQ-PUMP"]
+        h_scored = copy.deepcopy(self.h_runs)
+        eq02 = next(r for r in h_scored if r["query_id"] == "EQ-02")
+        eq02.pop("ranked_ids")
+        eq02["scored_results"] = [
+            {"case_reference": pump_pool[1], "similarity": 0.88},
+            {"case_reference": pump_pool[0], "similarity": 0.88},
+        ]
+        res_scored = score_benchmark_runs(
+            self.labels,
+            h_scored,
+            self.f_runs,
+            query_bank=self.qbank,
+            corpus_snapshot=self.corpus,
+            split_filter="Dev",
+        )
+        eq02_row = next(r for r in res_scored["overall"]["hybrid"]["per_query"] if r["query_id"] == "EQ-02")
+        self.assertEqual(eq02_row["ranked_top10"], [pump_pool[0], pump_pool[1]])
+
+        # 3b. scored_results rank-4 hit must keep mrr_at_10=0.25 even when primary_mrr_k=3
+        eq02["scored_results"] = [
+            {"case_reference": pump_pool[i], "similarity": 0.90 - i * 0.05}
+            for i in range(4, 0, -1)
+        ]  # order: pool[4], pool[3], pool[2], pool[1] -> pool[0] at rank 5 if appended
+        eq02["scored_results"].append({"case_reference": pump_pool[0], "similarity": 0.50})
+        res_k3_rank5 = score_benchmark_runs(
+            self.labels,
+            h_scored,
+            self.f_runs,
+            query_bank=self.qbank,
+            corpus_snapshot=self.corpus,
+            split_filter="Dev",
+            config=ScoringConfig(primary_mrr_k=3, od06_approved=False),
+        )
+        row_k3 = next(r for r in res_k3_rank5["overall"]["hybrid"]["per_query"] if r["query_id"] == "EQ-02")
+        self.assertEqual(row_k3["mrr_at_3"], 0.0)
+        self.assertAlmostEqual(row_k3["mrr_at_10"], 0.20)
+
+        # 4. NaN score in scored_results raises ScoringValidationError
+        eq02["scored_results"][0]["similarity"] = float("nan")
+        with self.assertRaises(ScoringValidationError):
+            score_benchmark_runs(
+                self.labels,
+                h_scored,
+                self.f_runs,
+                query_bank=self.qbank,
+                corpus_snapshot=self.corpus,
+                split_filter="Dev",
+            )
+
+        # 5. Behavior RLS / quarantine non-empty return with missing returned_rows_meta fails cleanly
+        omitted_meta_h = copy.deepcopy(self.h_runs)
+        eq40 = next(r for r in omitted_meta_h if r["query_id"] == "EQ-40")
+        eq40["returned_rows_meta"] = []  # returned 1 ID but omitted meta -> cannot verify eligibility
+        res_quar = score_benchmark_runs(
+            self.labels,
+            omitted_meta_h,
+            self.f_runs,
+            query_bank=self.qbank,
+            corpus_snapshot=self.corpus,
+            split_filter="Test",
+        )
+        eq40_out = next(b for b in res_quar["behavior_traps"]["per_query"] if b["query_id"] == "EQ-40")
+        self.assertFalse(eq40_out["hybrid"]["passed"])
+        self.assertIn("Missing returned_rows_meta", eq40_out["hybrid"]["reason"])
+
+    def test_require_adjudicated_and_no_match_reporting(self):
+        # Adjudicated bundle accepted when require_adjudicated=True; empty R(q) reported separately
+        adj_labels = copy.deepcopy(self.labels)
+        adj_labels["queries"][0]["adjudication_status"] = "ADJUDICATED_BY_THIRD_REVIEWER"
+        for q in adj_labels["queries"]:
+            if q["track"] == "ranking":
+                q.setdefault("adjudication_status", "AGREED")
+                if q["query_id"] == "EQ-02":
+                    q["relevant_case_references"] = []
+        res = score_benchmark_runs(
+            adj_labels,
+            self.h_runs,
+            self.f_runs,
+            query_bank=self.qbank,
+            corpus_snapshot=self.corpus,
+            split_filter="Dev",
+            require_adjudicated=True,
+        )
+        self.assertEqual(res["overall"]["hybrid"]["n_empty_relevance"], 1)
+        self.assertEqual(res["no_match_ranking_queries"][0]["query_id"], "EQ-02")
+        md_nm = render_sprint4_evaluation_report_markdown(res)
+        self.assertIn("evaluated split `Dev` (`6` ranking queries: `5` answerable, `1` empty `R(q)`; `2` behavior queries)", md_nm)
+        self.assertIn("No-Strict-Result Share (`[]` returned):", md_nm)
+        self.assertIn(res["no_match_ranking_queries"][0]["hybrid_returned_ids"][0], md_nm)
+
+    def test_cli_score_and_ev03_fallback_rejection(self):
+        # Hybrid arm with fallback_used=True violates EV-03
+        fb_h = copy.deepcopy(self.h_runs)
+        eq02 = next(r for r in fb_h if r["query_id"] == "EQ-02")
+        eq02["mode"] = "hybrid"
+        eq02["fallback_used"] = True
+        with self.assertRaises(ParityMismatchError):
+            score_benchmark_runs(
+                self.labels,
+                fb_h,
+                self.f_runs,
+                query_bank=self.qbank,
+                corpus_snapshot=self.corpus,
+                split_filter="Dev",
+            )
+
+        # Include a 4-item ranking on EQ-02 to confirm Top-10 is preserved (not sliced to Top-3)
+        pump_pool = [c["case_reference"] for c in self.corpus["eligible_cases"] if c["equipment_class_id"] == "EQ-PUMP"]
+        wide_h = copy.deepcopy(self.h_runs)
+        next(r for r in wide_h if r["query_id"] == "EQ-02")["ranked_ids"] = pump_pool[:4]
+
+        with tempfile.TemporaryDirectory() as tmp:
+            td = Path(tmp)
+            lp, hp, fp, outp, mdp = td / "labels.json", td / "h.json", td / "f.json", td / "report.json", td / "report.md"
+            lp.write_text(json.dumps(self.labels), encoding="utf-8")
+            hp.write_text(json.dumps(wide_h), encoding="utf-8")
+            fp.write_text(json.dumps(self.f_runs), encoding="utf-8")
+            rc = ws10_6_cli_main([
+                "score",
+                "--labels", str(lp),
+                "--hybrid", str(hp),
+                "--fts", str(fp),
+                "--split", "Dev",
+                "--out", str(outp),
+                "--markdown-out", str(mdp),
+            ])
+            self.assertEqual(rc, 0)
+            self.assertTrue(outp.is_file())
+            self.assertTrue(mdp.is_file())
+            md_txt = mdp.read_text(encoding="utf-8")
+            self.assertIn("PROVISIONAL / NOT FROZEN", md_txt)
+            self.assertIn("Primary MRR Window:** `MRR@3`", md_txt)
+            self.assertIn("EV-04 Independent Recomputation Verified", md_txt)
+            self.assertLess(md_txt.index("| `mrr_at_3` |"), md_txt.index("| `mrr_at_10` |"))
+            self.assertEqual(json.loads(outp.read_text(encoding="utf-8"))["overall"]["hybrid"]["primary_mrr_k"], 3)
+            self.assertIn("Per-Query Ranking Results", md_txt)
+            self.assertIn("Hybrid Recall@3", md_txt)
+            self.assertIn("Hybrid MRR@3", md_txt)
+            self.assertIn("Hybrid Top-10", md_txt)
+            self.assertIn("R(q) Relevant IDs", md_txt)
+            self.assertIn(pump_pool[3], md_txt)
+            self.assertNotIn("26 ranking queries", md_txt)
+            self.assertIn("evaluated split `Dev` (`6` ranking queries: `6` answerable, `0` empty `R(q)`; `2` behavior queries)", md_txt)
+
+            # Confirm ALL split renders individual EQ-33..EQ-40 behavior rows & dynamic sample count
+            all_rep = score_benchmark_runs(
+                self.labels,
+                wide_h,
+                self.f_runs,
+                query_bank=self.qbank,
+                corpus_snapshot=self.corpus,
+                split_filter=None,
+            )
+            md_all = render_sprint4_evaluation_report_markdown(all_rep)
+            for beh_id in ("EQ-33", "EQ-34", "EQ-35", "EQ-36", "EQ-37", "EQ-38", "EQ-39", "EQ-40"):
+                self.assertIn(f"| `{beh_id}` |", md_all)
+            self.assertIn("evaluated split `ALL` (`32` ranking queries:", md_all)
+
+            # Confirm omitted metadata renders 'Unavailable' explicitly instead of guessing
+            legacy_payload = json.loads(outp.read_text(encoding="utf-8"))
+            legacy_payload.pop("per_query_metadata", None)
+            md_legacy = render_sprint4_evaluation_report_markdown(legacy_payload)
+            self.assertIn("Unavailable", md_legacy)
+            self.assertIn("Subgroup Breakdowns", render_sprint4_evaluation_report_markdown(json.loads(outp.read_text(encoding="utf-8"))))
+
+
+if __name__ == "__main__":
+    unittest.main()

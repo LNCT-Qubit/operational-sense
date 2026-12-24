@@ -1,15 +1,15 @@
 """Sprint 4 WS-10.6 retrieval scoring, EV-03 candidate parity, and paired statistics.
 
-Pure, deterministic scoring module aligned to ``docs/sprint-4/WS-10.1_Evaluation_Protocol.md``
-(v1.2.0-draft) and ``docs/sprint-4/WS-10.2_Query_Set_Plan.md``.
+Pure, deterministic scoring module aligned to ``docs/sprint-4 Ai Retrival/WS-10.1_Evaluation_Protocol.md``
+(v1.2.0-draft) and ``docs/sprint-4 Ai Retrival/WS-10.2_Query_Set_Plan.md``.
 
 Pending OD-06 governance notice:
-  * Master Plan v3.1 section 15.4 proposes ``K = 10`` (``MRR@10``), binary relevance ``R(q)``,
-    and paired bootstrap/sign-test statistics.
-  * AI Team Task Breakdown (10.1 / 11.2) and ``retrieval/evaluate.py`` use ``K = 3`` (``MRR@3``).
-  * Until ``OD-06`` is formally signed off at Gate ``G3``, ``MRR@10`` and ``MRR@3`` are isolated
-    behind distinct functions and configurable via ``ScoringConfig`` without silently
-    replacing ``retrieval/metrics.py`` or ``retrieval/evaluate.py``.
+  * AI Team Task Breakdown (10.1 / 11.2), ``retrieval/metrics.py``, and ``retrieval/evaluate.py``
+    specify ``K = 3`` (``MRR@3``). ``MRR@3`` is therefore the default primary MRR metric here.
+  * Master Plan v3.1 section 15.4 proposes ``K = 10`` (``MRR@10``). Until ``OD-06`` is formally
+    signed off at Gate ``G3``, ``mrr_at_10`` is computed ONLY as a supplementary diagnostic
+    alongside ``mrr_at_3`` — never as a replacement for ``MRR@3`` — without altering
+    ``retrieval/metrics.py`` or ``retrieval/evaluate.py``.
 """
 from __future__ import annotations
 
@@ -40,8 +40,8 @@ class ScoringConfig:
 
     hit_k: int = 3
     recall_k: int = 3
-    primary_mrr_k: int = 10       # Master Plan v3.1 s15.4 proposal (pending OD-06)
-    diagnostic_mrr_k: int = 3     # Repo/Task Breakdown CON-01 compatibility window
+    primary_mrr_k: int = 3        # Sprint 4 Task Breakdown & repo spec: MRR@3 is primary
+    diagnostic_mrr_k: int = 10    # Supplementary Master Plan v3.1 s15.4 K=10 window (non-replacing)
     bootstrap_resamples: int = 10_000
     bootstrap_seed: int = 42
     bootstrap_alpha: float = 0.05
@@ -66,6 +66,8 @@ class ArmEvaluationContext:
     filters: Mapping[str, Any] = field(default_factory=dict)
     eligible_candidate_ids: Collection[str] = ()
     retrieved_ids: Optional[Sequence[str]] = None
+    mode: Optional[str] = None
+    fallback_used: Optional[bool] = None
 
 
 def _validate_positive_k(k: int, name: str = "k") -> int:
@@ -114,6 +116,88 @@ def validate_ranked_ids(
         seen.add(cid)
         cleaned.append(cid)
     return cleaned
+
+
+def _validate_finite_score(raw_score: Any, *, cid: str, score_key: str) -> float:
+    if raw_score is None or isinstance(raw_score, (bool, str, bytes, bytearray)):
+        raise ScoringValidationError(
+            f"Candidate '{cid}' has invalid '{score_key}' score type {type(raw_score).__name__}."
+        )
+    try:
+        val = float(raw_score)
+    except (TypeError, ValueError, ArithmeticError):
+        raise ScoringValidationError(
+            f"Candidate '{cid}' has non-numeric '{score_key}' score: {raw_score!r}."
+        ) from None
+    if not math.isfinite(val):
+        raise ScoringValidationError(
+            f"Candidate '{cid}' has non-finite '{score_key}' score: {raw_score!r}."
+        )
+    return val
+
+
+def normalize_scored_candidates(
+    candidates: Sequence[Mapping[str, Any]],
+    *,
+    score_key: str = "similarity",
+    tie_break_key: str = "case_reference",
+    tie_tolerance: float = 1e-12,
+    known_case_ids: Optional[AbstractSet[str]] = None,
+    top_k: Optional[int] = None,
+) -> list[str]:
+    """Deterministically rank scored candidate mappings with explicit tie-breaking.
+
+    Rejects booleans, strings, non-finite (NaN/inf) scores, duplicate IDs, and unknown IDs.
+    When two candidates have scores within ``tie_tolerance``, breaks ties deterministically by
+    ``tie_break_key`` ascending (supporting ``case_reference`` or ``case_id`` pending OD-06).
+    """
+    if candidates is None or isinstance(candidates, (str, bytes, bytearray, Mapping, AbstractSet)):
+        raise ScoringValidationError(
+            f"candidates must be a sequence of mappings, got {type(candidates).__name__}."
+        )
+    if tie_break_key not in ("case_reference", "case_id"):
+        raise ScoringValidationError(
+            f"Unsupported tie_break_key {tie_break_key!r}; expected 'case_reference' or 'case_id'."
+        )
+    if top_k is not None:
+        _validate_positive_k(top_k, "top_k")
+
+    seen_refs: set[str] = set()
+    parsed: list[tuple[float, str, str]] = []
+    for idx, row in enumerate(candidates):
+        if not isinstance(row, Mapping):
+            raise ScoringValidationError(
+                f"candidates[{idx}] must be a mapping, got {type(row).__name__}."
+            )
+        ref_raw = row.get("case_reference") if "case_reference" in row else row.get("case_id")
+        cid = _validate_id(ref_raw, field_name="candidates.case_reference", index=idx)
+        if cid in seen_refs:
+            raise ScoringValidationError(f"Duplicate candidate case ID '{cid}' at index {idx}.")
+        if known_case_ids is not None and cid not in known_case_ids:
+            raise ScoringValidationError(
+                f"Unknown candidate case ID '{cid}' is not in the known/eligible case set."
+            )
+        tie_raw = row.get(tie_break_key)
+        tie_val = _validate_id(tie_raw, field_name=f"candidates.{tie_break_key}", index=idx)
+        score = _validate_finite_score(row.get(score_key), cid=cid, score_key=score_key)
+        seen_refs.add(cid)
+        parsed.append((score, tie_val, cid))
+
+    # Quantize scores relative to tie_tolerance after initial descending sort so clustered
+    # float scores break ties deterministically by tie_val ascending rather than hash/DB jitter.
+    parsed.sort(key=lambda entry: (-entry[0], entry[1]))
+    ordered_ids: list[str] = []
+    i = 0
+    while i < len(parsed):
+        anchor_score = parsed[i][0]
+        j = i + 1
+        while j < len(parsed) and abs(anchor_score - parsed[j][0]) <= tie_tolerance:
+            j += 1
+        cluster = sorted(parsed[i:j], key=lambda entry: entry[1])
+        ordered_ids.extend(entry[2] for entry in cluster)
+        i = j
+
+    return ordered_ids[:top_k] if top_k is not None else ordered_ids
 
 
 def validate_relevant_ids(
@@ -323,6 +407,8 @@ def _coerce_parity_context(ctx: ArmEvaluationContext | Mapping[str, Any], defaul
         filters=ctx.get("filters") or {},
         eligible_candidate_ids=ctx["eligible_candidate_ids"],
         retrieved_ids=ctx.get("retrieved_ids"),
+        mode=ctx.get("mode"),
+        fallback_used=ctx.get("fallback_used"),
     )
 
 
@@ -381,6 +467,15 @@ def assert_candidate_parity(
     if f.retrieved_ids is not None:
         validate_ranked_ids(f.retrieved_ids, known_case_ids=f_pool)
 
+    if h.fallback_used is True:
+        problems.append(
+            f"hybrid fallback_used=True for {h_qid} violates EV-03 (DR-05/DR-18 silent keyword fallback forbidden)"
+        )
+    if h.mode is not None and str(h.mode).strip().lower() != "hybrid":
+        problems.append(f"hybrid mode must be 'hybrid' for {h_qid}, got {h.mode!r}")
+    if f.mode is not None and str(f.mode).strip().lower() not in ("fts", "keyword"):
+        problems.append(f"fts mode must be 'fts' or 'keyword' for {h_qid}, got {f.mode!r}")
+
     if problems:
         raise ParityMismatchError("EV-03 parity violation: " + "; ".join(problems))
 
@@ -433,8 +528,14 @@ def compute_relative_lift(
             "status": "not_computable",
             "meets_target": None,
         }
+    if isinstance(hybrid_score, bool) or isinstance(fts_score, bool):
+        raise ScoringValidationError("Metric scores cannot be boolean values.")
     if not math.isfinite(hybrid_score) or not math.isfinite(fts_score):
         raise ScoringValidationError("Metric scores must be finite.")
+    if hybrid_score < 0.0 or fts_score < 0.0:
+        raise ScoringValidationError(
+            f"Metric scores cannot be negative: hybrid={hybrid_score!r}, fts={fts_score!r}."
+        )
     delta = hybrid_score - fts_score
     if fts_score == 0.0:
         return {
@@ -445,8 +546,6 @@ def compute_relative_lift(
             "status": "not_computable_zero_baseline",
             "meets_target": None,
         }
-    if fts_score < 0.0:
-        raise ScoringValidationError(f"Baseline score cannot be negative: {fts_score!r}.")
     pct = (delta / fts_score) * 100.0
     meets = (pct > target_pct) if target_pct is not None else None
     return {
@@ -488,7 +587,17 @@ def compare_paired_per_query(
         if h_val is None:
             skipped_empty += 1
             continue
-        diff = float(h_val) - float(f_val)
+        if isinstance(h_val, bool) or isinstance(f_val, bool):
+            raise ScoringValidationError(
+                f"Boolean metric value not allowed for '{qid}' on '{metric}': {h_val!r}, {f_val!r}."
+            )
+        h_f = float(h_val)
+        f_f = float(f_val)
+        if not math.isfinite(h_f) or not math.isfinite(f_f):
+            raise ScoringValidationError(
+                f"Non-finite metric score for '{qid}' on '{metric}': hybrid={h_val!r}, fts={f_val!r}."
+            )
+        diff = h_f - f_f
         if abs(diff) <= tie_tolerance:
             outcome = "tie"
             diff = 0.0
@@ -502,8 +611,8 @@ def compare_paired_per_query(
         deltas.append(diff)
         pair_details.append({
             "query_id": qid,
-            "hybrid": float(h_val),
-            "fts": float(f_val),
+            "hybrid": h_f,
+            "fts": f_f,
             "diff": diff,
             "outcome": outcome,
         })
@@ -682,6 +791,136 @@ def evaluate_paired_comparison(
         },
         "paired_statistics": paired_stats,
     }
+
+
+def verify_aggregates_independently(
+    paired_report: Mapping[str, Any],
+    *,
+    abs_tolerance: float = 1e-12,
+) -> dict[str, Any]:
+    """Independently recompute arm macro-means, lift, targets, W/L/T, sign-test, and mean diffs (EV-04)."""
+    for arm_key in ("hybrid", "fts"):
+        arm = paired_report.get(arm_key)
+        if not isinstance(arm, Mapping):
+            raise ScoringValidationError(f"EV-04 recomputation failed: missing '{arm_key}' section.")
+        rows = arm.get("per_query")
+        aggs = arm.get("aggregates")
+        if not isinstance(rows, list) or not isinstance(aggs, Mapping):
+            raise ScoringValidationError(f"EV-04 recomputation failed: invalid '{arm_key}' structure.")
+        ans = [r for r in rows if r.get("is_answerable")]
+        if len(ans) != arm.get("n_answerable"):
+            raise ScoringValidationError(
+                f"EV-04 recomputation failed: {arm_key}.n_answerable={arm.get('n_answerable')} != {len(ans)}."
+            )
+        for m_key in ("hit_at_3", "recall_at_3", "mrr_at_10", "mrr_at_3", "primary_mrr"):
+            expected = (sum(float(r[m_key]) for r in ans) / len(ans)) if ans else None
+            reported = aggs.get(m_key)
+            if expected is None or reported is None:
+                if expected is not reported:
+                    raise ScoringValidationError(
+                        f"EV-04 recomputation failed: {arm_key}.{m_key} expected {expected!r}, got {reported!r}."
+                    )
+            elif abs(float(reported) - expected) > abs_tolerance:
+                raise ScoringValidationError(
+                    f"EV-04 recomputation failed: {arm_key}.{m_key} expected {expected!r}, got {reported!r}."
+                )
+
+    h_rows = {r["query_id"]: r for r in paired_report["hybrid"]["per_query"]}
+    f_rows = {r["query_id"]: r for r in paired_report["fts"]["per_query"]}
+    paired_stats = paired_report.get("paired_statistics") or {}
+    lift_map = paired_report.get("relative_lift") or {}
+    targets_map = paired_report.get("provisional_targets")
+
+    if isinstance(targets_map, Mapping):
+        h_hit3 = paired_report["hybrid"]["aggregates"].get("hit_at_3")
+        expected_hit3_target = (float(h_hit3) >= PROVISIONAL_HIT_AT_3_TARGET) if h_hit3 is not None else None
+        if targets_map.get("hit_at_3_ge_80pct") != expected_hit3_target:
+            raise ScoringValidationError(
+                f"EV-04 recomputation failed: provisional_targets.hit_at_3_ge_80pct expected "
+                f"{expected_hit3_target!r}, got {targets_map.get('hit_at_3_ge_80pct')!r}."
+            )
+        rep_lift_targets = targets_map.get("relative_lift_gt_35pct")
+        if not isinstance(rep_lift_targets, Mapping):
+            raise ScoringValidationError(
+                "EV-04 recomputation failed: provisional_targets.relative_lift_gt_35pct must be a mapping."
+            )
+    else:
+        rep_lift_targets = None
+
+    ans_qids = [qid for qid in sorted(h_rows) if h_rows[qid]["is_answerable"]]
+
+    for m_key in ("hit_at_3", "recall_at_3", "mrr_at_10", "mrr_at_3"):
+        exp_lift = compute_relative_lift(
+            paired_report["hybrid"]["aggregates"].get(m_key),
+            paired_report["fts"]["aggregates"].get(m_key),
+        )
+        rep_lift = lift_map.get(m_key) or {}
+        if exp_lift.get("status") != rep_lift.get("status"):
+            raise ScoringValidationError(
+                f"EV-04 recomputation failed: lift status mismatch for {m_key}."
+            )
+        if exp_lift.get("absolute_diff") is not None:
+            rep_abs = rep_lift.get("absolute_diff")
+            if rep_abs is None or abs(float(rep_abs) - float(exp_lift["absolute_diff"])) > abs_tolerance:
+                raise ScoringValidationError(
+                    f"EV-04 recomputation failed: absolute_diff mismatch for {m_key}."
+                )
+        if exp_lift.get("relative_improvement_pct") is not None:
+            if abs(float(rep_lift["relative_improvement_pct"]) - float(exp_lift["relative_improvement_pct"])) > abs_tolerance:
+                raise ScoringValidationError(
+                    f"EV-04 recomputation failed: relative_improvement_pct mismatch for {m_key}."
+                )
+        if rep_lift.get("meets_target") != exp_lift.get("meets_target"):
+            raise ScoringValidationError(
+                f"EV-04 recomputation failed: relative_lift[{m_key}].meets_target expected "
+                f"{exp_lift.get('meets_target')!r}, got {rep_lift.get('meets_target')!r}."
+            )
+        if rep_lift_targets is not None and rep_lift_targets.get(m_key) != exp_lift.get("meets_target"):
+            raise ScoringValidationError(
+                f"EV-04 recomputation failed: provisional_targets.relative_lift_gt_35pct[{m_key}] expected "
+                f"{exp_lift.get('meets_target')!r}, got {rep_lift_targets.get(m_key)!r}."
+            )
+
+        wins = sum(1 for qid in ans_qids if (float(h_rows[qid][m_key]) - float(f_rows[qid][m_key])) > abs_tolerance)
+        losses = sum(1 for qid in ans_qids if (float(f_rows[qid][m_key]) - float(h_rows[qid][m_key])) > abs_tolerance)
+        ties = sum(1 for qid in ans_qids if abs(float(h_rows[qid][m_key]) - float(f_rows[qid][m_key])) <= abs_tolerance)
+        rep_stat = paired_stats.get(m_key) or {}
+        if (rep_stat.get("wins"), rep_stat.get("losses"), rep_stat.get("ties")) != (wins, losses, ties):
+            raise ScoringValidationError(
+                f"EV-04 recomputation failed: W/L/T mismatch for {m_key}."
+            )
+        exp_sign = exact_two_sided_sign_test(wins, losses)
+        rep_p = (rep_stat.get("sign_test") or {}).get("p_value")
+        if rep_p is None or abs(float(rep_p) - float(exp_sign["p_value"])) > abs_tolerance:
+            raise ScoringValidationError(
+                f"EV-04 recomputation failed: sign_test p_value mismatch for {m_key}."
+            )
+
+        bt = rep_stat.get("bootstrap_ci")
+        if isinstance(bt, Mapping):
+            if bt.get("n_pairs") != len(ans_qids):
+                raise ScoringValidationError(
+                    f"EV-04 recomputation failed: bootstrap_ci.n_pairs expected {len(ans_qids)}, got {bt.get('n_pairs')!r}."
+                )
+            exp_obs_diff = (
+                sum(float(h_rows[qid][m_key]) - float(f_rows[qid][m_key]) for qid in ans_qids) / len(ans_qids)
+                if ans_qids
+                else None
+            )
+            rep_obs_diff = bt.get("observed_mean_diff")
+            if exp_obs_diff is None or rep_obs_diff is None:
+                if exp_obs_diff is not rep_obs_diff:
+                    raise ScoringValidationError(
+                        f"EV-04 recomputation failed: bootstrap_ci.observed_mean_diff for {m_key} expected "
+                        f"{exp_obs_diff!r}, got {rep_obs_diff!r}."
+                    )
+            elif abs(float(rep_obs_diff) - exp_obs_diff) > abs_tolerance:
+                raise ScoringValidationError(
+                    f"EV-04 recomputation failed: bootstrap_ci.observed_mean_diff for {m_key} expected "
+                    f"{exp_obs_diff!r}, got {rep_obs_diff!r}."
+                )
+
+    return {"ev04_recomputation_verified": True, "checked_metrics": 4}
 
 
 def serialize_results_deterministic(results: Mapping[str, Any]) -> str:
