@@ -1107,3 +1107,23 @@ a.draft-item:hover { background: var(--canvas-bg); }
   .q-action { justify-content: flex-start; }
   .toast { bottom: 80px; }
 }
+
+/* Sprint 4 canonical supervisor review */
+.muted-copy { margin: 9px 0; color: var(--muted); font-size: 12px; line-height: 1.55; }
+.queue-row { grid-template-columns: minmax(120px, 1.1fr) minmax(120px, 1fr) minmax(130px, 1.1fr) minmax(180px, 2fr) minmax(110px, .9fr) 112px; }
+.queue-row .q-id { display: grid; gap: 3px; min-width: 0; }
+.queue-row .q-id strong { color: var(--ink); font-size: 12px; }
+.queue-row .q-id small, .queue-row .q-equipment small, .queue-row .q-by small { display: block; margin-top: 3px; color: var(--muted); font-size: 10px; }
+.queue-row .q-issue { white-space: normal; }
+.queue-row .q-action { justify-content: flex-end; }
+.history-step p { margin: 4px 0; color: var(--muted); font-size: 12px; }
+.history-step small { display: block; color: var(--muted); font-size: 11px; }
+.queue-filter-bar { grid-template-columns: minmax(220px, 1.4fr) minmax(190px, .8fr); }
+.draft-item a { color: var(--accent); font-size: 11px; text-decoration: underline; }
+.draft-item input[type="checkbox"] { flex: 0 0 auto; width: 16px; height: 16px; accent-color: var(--accent); }
+@media (max-width: 1120px) {
+  .queue-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 767px) {
+  .queue-filter-bar, .queue-row { grid-template-columns: 1fr; }
+}
