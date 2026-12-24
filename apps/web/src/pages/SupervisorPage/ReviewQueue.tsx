@@ -1,178 +1,362 @@
-import { useState } from 'react'
+
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router'
+import { DraftApiError } from '../../api/drafts'
+import {
+  getReviewQueue,
+  getVerifiedCases,
+  type ReviewQueueItem,
+  type ReviewStatus,
+  type VerifiedCaseItem,
+} from '../../api/review'
 import EmptyState from '../../component/supervisorComponent/EmptyState'
 import { Icon } from '../../component/supervisorComponent/Icons'
 import PageIntro from '../../component/supervisorComponent/PageIntro'
 import Panel from '../../component/supervisorComponent/Panel'
-import StatusTag from '../../component/supervisorComponent/StatusTag'
-import { useCases } from '../../content/CasesContext'
-import {
-  EQUIPMENT_TAXONOMY,
-  getSubsystemsForClass,
-  normalizeSubsystem,
-  resolveEquipmentClass,
-} from '../../data/equipmentTaxonomy'
-import type { Status } from '../../types'
 
-type StatusFilter = 'All' | Status
+const statusLabel: Record<ReviewStatus, string> = {
+  DRAFT: 'Draft',
+  SUBMITTED: 'Submitted',
+  UNDER_REVIEW: 'Awaiting second review',
+  VERIFIED: 'Verified',
+  REJECTED: 'Rejected',
+  REVOKED: 'Revoked',
+}
+
+function getApiErrorMessage(error: unknown, fallback: string) {
+  if (error instanceof DraftApiError) {
+    switch (error.status) {
+      case 401:
+        return 'Your session has expired. Sign in again to continue.'
+      case 403:
+        return 'Your account is not authorized to access this resource.'
+      case 404:
+        return 'The requested resource is no longer available.'
+      default:
+        return error.message || fallback
+    }
+  }
+
+  return error instanceof Error ? error.message : fallback
+}
 
 export default function ReviewQueue() {
-  const { cases } = useCases()
+  const [items, setItems] = useState<ReviewQueueItem[]>([])
+  const [total, setTotal] = useState(0)
+
+  const [verifiedItems, setVerifiedItems] = useState<VerifiedCaseItem[]>([])
+  const [verifiedError, setVerifiedError] = useState('')
+
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+
   const [search, setSearch] = useState('')
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>('All')
-  const [equipmentClassId, setEquipmentClassId] = useState('')
-  const [subsystemFilter, setSubsystemFilter] = useState('')
+  const [statusFilter, setStatusFilter] = useState<
+    'ALL' | 'SUBMITTED' | 'UNDER_REVIEW'
+  >('ALL')
 
-  const canonicalSubsystems = getSubsystemsForClass(equipmentClassId)
+  const loadQueue = useCallback(async (signal?: AbortSignal) => {
+    setLoading(true)
+    setError('')
+    setVerifiedError('')
 
-  const hasActiveFilter = Boolean(search.trim() || statusFilter !== 'All' || equipmentClassId || subsystemFilter)
+    try {
+      const [queueResult, verifiedResult] = await Promise.allSettled([
+        getReviewQueue({ limit: 100, offset: 0 }, signal),
+        getVerifiedCases(signal),
+      ])
 
-  const shown = cases.filter((c) => {
-    if (statusFilter !== 'All' && c.status !== statusFilter) return false
-    if (equipmentClassId) {
-      const cls = resolveEquipmentClass(c.equipment)
-      if (!cls || cls.id !== equipmentClassId) return false
+      if (signal?.aborted) return
+
+      // Handle review queue independently.
+      if (queueResult.status === 'fulfilled') {
+        setItems(queueResult.value.items)
+        setTotal(queueResult.value.total)
+      } else {
+        setItems([])
+        setTotal(0)
+
+        setError(
+          getApiErrorMessage(
+            queueResult.reason,
+            'Could not load the supervisor review queue.'
+          )
+        )
+      }
+
+      // Handle verified cases independently.
+      if (verifiedResult.status === 'fulfilled') {
+        setVerifiedItems(verifiedResult.value.items)
+        setVerifiedError('')
+      } else {
+        setVerifiedItems([])
+
+        setVerifiedError(
+          getApiErrorMessage(
+            verifiedResult.reason,
+            'Could not load verified cases.'
+          )
+        )
+      }
+    } catch (err) {
+      if (err instanceof Error && err.name === 'AbortError') return
+
+      setError(
+        getApiErrorMessage(
+          err,
+          'Could not load the supervisor review queue.'
+        )
+      )
+    } finally {
+      if (!signal?.aborted) {
+        setLoading(false)
+      }
     }
-    if (subsystemFilter) {
-      const norm = normalizeSubsystem(equipmentClassId || c.equipment, c.subsystem)
-      if (!norm || norm.name.toLowerCase() !== subsystemFilter.toLowerCase()) return false
-    }
-    const q = search.trim().toLowerCase()
-    if (!q) return true
-    return [c.id, c.equipment, c.subsystem ?? '', c.issue, c.byName ?? '', c.by].join(' ').toLowerCase().includes(q)
-  })
+  }, [])
+
+  useEffect(() => {
+    const controller = new AbortController()
+
+    void loadQueue(controller.signal)
+
+    return () => controller.abort()
+  }, [loadQueue])
+
+  const shown = useMemo(() => {
+    const query = search.trim().toLowerCase()
+
+    return items.filter((item) => {
+      if (
+        statusFilter !== 'ALL' &&
+        item.case_status !== statusFilter
+      ) {
+        return false
+      }
+
+      if (!query) return true
+
+      const searchableText = [
+        item.case_id,
+        item.case_reference,
+        item.case_title ?? '',
+        item.symptom_text,
+        item.equipment_class_id,
+        item.subsystem_id ?? '',
+      ]
+        .join(' ')
+        .toLowerCase()
+
+      return searchableText.includes(query)
+    })
+  }, [items, search, statusFilter])
 
   return (
     <>
-      <PageIntro title="Supervisor review queue" description="Filter technician submissions by equipment class, subsystem, and status." />
+      <PageIntro
+        title="Supervisor review queue"
+        description="Review submitted operational cases, inspect their supporting evidence, and record decisions through the canonical lifecycle API."
+      />
+
       <div className="queue-stack">
         <Panel
-          eyebrow="FILTERS"
-          title="Queue Filters"
-          className="queue-filter-panel"
+          eyebrow="CANONICAL REVIEW API"
+          title={`Cases requiring review (${total})`}
           badge={
-            hasActiveFilter ? (
-              <button
-                type="button"
-                className="button-light"
-                style={{ minHeight: '32px', padding: '4px 11px' }}
-                onClick={() => {
-                  setSearch('')
-                  setStatusFilter('All')
-                  setEquipmentClassId('')
-                  setSubsystemFilter('')
-                }}
-              >
-                Clear filters
-              </button>
-            ) : undefined
+            <button
+              type="button"
+              className="button-light"
+              onClick={() => void loadQueue()}
+              disabled={loading}
+            >
+              <Icon name="refresh" />
+              Refresh
+            </button>
           }
         >
-          <div className="queue-filter-bar" role="region" aria-label="Queue filters">
+          <div
+            className="queue-filter-bar"
+            role="region"
+            aria-label="Review queue filters"
+          >
             <label className="field">
-              <span>Search</span>
+              <span>Search cases</span>
+
               <div className="input-icon">
                 <Icon name="search" />
-                <input placeholder="Search ID, symptom, technician, or equipment…" value={search} onChange={(e) => setSearch(e.target.value)} />
+
+                <input
+                  value={search}
+                  onChange={(event) => setSearch(event.target.value)}
+                  placeholder="Case ID, symptom, equipment…"
+                />
               </div>
             </label>
 
-            <div className="field">
-              <span>Status</span>
-              <div className="filter-tabs">
-                {(['All', 'Pending', 'Approved', 'Rejected'] as StatusFilter[]).map((st) => (
-                  <button
-                    key={st}
-                    type="button"
-                    className={statusFilter === st ? 'active' : ''}
-                    onClick={() => setStatusFilter(st)}
-                  >
-                    {st}
-                  </button>
-                ))}
-              </div>
-            </div>
-
             <label className="field">
-              <span>Equipment class</span>
-              <select
-                value={equipmentClassId}
-                onChange={(e) => {
-                  setEquipmentClassId(e.target.value)
-                  setSubsystemFilter('')
-                }}
-              >
-                <option value="">All classes</option>
-                {EQUIPMENT_TAXONOMY.map((cls) => (
-                  <option key={cls.id} value={cls.id}>{cls.name} ({cls.id})</option>
-                ))}
-              </select>
-            </label>
+              <span>Lifecycle status</span>
 
-            <label className="field">
-              <span>Canonical subsystem</span>
               <select
-                value={subsystemFilter}
-                disabled={!equipmentClassId}
-                onChange={(e) => setSubsystemFilter(e.target.value)}
+                value={statusFilter}
+                onChange={(event) =>
+                  setStatusFilter(
+                    event.target.value as typeof statusFilter
+                  )
+                }
               >
-                <option value="">{equipmentClassId ? 'All subsystems' : 'Select class first'}</option>
-                {canonicalSubsystems.map((sub) => (
-                  <option key={sub.code} value={sub.name}>{sub.code} · {sub.name}</option>
-                ))}
+                <option value="ALL">All requiring review</option>
+                <option value="SUBMITTED">Submitted</option>
+                <option value="UNDER_REVIEW">
+                  Awaiting second review
+                </option>
               </select>
             </label>
           </div>
+
+          {error && (
+            <div className="safety-banner critical" role="alert">
+              <Icon name="alert" />
+              <span>{error}</span>
+            </div>
+          )}
+
+          {loading ? (
+            <p role="status" className="muted-copy">
+              Loading submitted cases…
+            </p>
+          ) : shown.length > 0 ? (
+            <div className="queue-list">
+              {shown.map((item) => (
+                <div className="queue-row" key={item.case_id}>
+                  <div className="q-id">
+                    <strong>{item.case_reference}</strong>
+                    <small>{item.case_id.slice(0, 8)}</small>
+                  </div>
+
+                  <span className="status-tag pending">
+                    {statusLabel[item.case_status] ?? item.case_status}
+                  </span>
+
+                  <span className="q-equipment">
+                    {item.equipment_class_id}
+                    {item.subsystem_id
+                      ? ` · Subsystem ${item.subsystem_id}`
+                      : ''}
+                    <small>
+                      {item.risk_tier.replace('_', ' ')}
+                    </small>
+                  </span>
+
+                  <span className="q-issue">
+                    {item.case_title || item.symptom_text}
+                  </span>
+
+                  <span className="q-by">
+                    {item.approval_count}/{item.required_approvals} approvals
+                    <small>Cycle {item.review_cycle}</small>
+                  </span>
+
+                  <div className="q-action">
+                    <Link
+                      to={`/supervisor/decide/${item.case_id}`}
+                      className="button-primary"
+                    >
+                      Review case
+                    </Link>
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <EmptyState
+              title={
+                error
+                  ? 'Queue unavailable'
+                  : items.length
+                    ? 'No matching cases'
+                    : 'Review queue is clear'
+              }
+              text={
+                error
+                  ? 'Resolve the access or connection issue and retry.'
+                  : items.length
+                    ? 'Adjust the search or lifecycle filter.'
+                    : 'Submitted cases will appear here when they require supervisor review.'
+              }
+            />
+          )}
+
+          <p className="muted-copy">
+            Showing {shown.length} of {total} submitted or under-review cases.
+            Decisions are saved by the backend, not local UI state.
+          </p>
         </Panel>
 
         <Panel
-          eyebrow="SUBMISSIONS"
-          title={`Review queue (${shown.length})`}
-          subtitle="Open a submission to review audio, transcript, and checklist gates."
+          eyebrow="VERIFIED KNOWLEDGE"
+          title={`Verified cases available for lifecycle review (${verifiedItems.length})`}
+          subtitle="Open a verified case to inspect its history and revoke it when the backend authorizes that action."
         >
-          {shown.length ? (
-            <>
-              <div className="queue-head">
-                <span>Case ID</span><span>Equipment</span><span>Issue</span><span>Submitted By</span><span>Action</span>
-              </div>
-              <div className="queue-list">
-                {shown.map((c) => (
-                  <div key={c.id} className="queue-row">
-                    <b className="q-id">{c.id.slice(0, 8)}</b>
-                    <StatusTag status={c.status} className="q-status" />
-                    <span className="q-equipment">
-                      {c.equipment}
-                      {c.subsystem ? ` · ${c.subsystem}` : ''}
-                    </span>
-                    <span className="q-issue">{c.issue}</span>
-                    <span className="q-by" data-label="Submitted by" title={c.by}>
-                      {c.byName ? (
-                        <>
-                          <strong style={{ color: 'var(--ink)' }}>{c.byName}</strong>
-                          <small style={{ display: 'block', color: 'var(--muted)', fontSize: '11px' }}>{c.by.slice(0, 8)}</small>
-                        </>
-                      ) : (
-                        c.by || '—'
-                      )}
-                    </span>
-                    <div className={c.status === 'Pending' ? 'q-action' : 'q-action status-only'}>
-                      {c.status === 'Pending' ? (
-                        <Link to={`/supervisor/decide/${c.id}`} className="button-primary">Inspect</Link>
-                      ) : (
-                        <Link to={`/supervisor/decide/${c.id}`} style={{ textDecoration: 'none' }}>
-                          <StatusTag status={c.status} />
-                        </Link>
-                      )}
-                    </div>
+          {verifiedError && (
+            <div className="safety-banner critical" role="alert">
+              <Icon name="alert" />
+              <span>{verifiedError}</span>
+            </div>
+          )}
+
+          {loading ? (
+            <p role="status" className="muted-copy">
+              Loading verified cases…
+            </p>
+          ) : verifiedItems.length > 0 ? (
+            <div className="queue-list">
+              {verifiedItems.map((item) => (
+                <div className="queue-row" key={item.case_id}>
+                  <div className="q-id">
+                    <strong>{item.case_reference}</strong>
+                    <small>{item.case_id.slice(0, 8)}</small>
                   </div>
-                ))}
-              </div>
-            </>
+
+                  <span className="status-tag approved">
+                    Verified
+                  </span>
+
+                  <span className="q-equipment">
+                    {item.equipment_class_id}
+                    {item.subsystem_id
+                      ? ` · Subsystem ${item.subsystem_id}`
+                      : ''}
+                    <small>
+                      {item.risk_tier.replace('_', ' ')}
+                    </small>
+                  </span>
+
+                  <span className="q-issue">
+                    {item.case_title || item.symptom_text}
+                  </span>
+
+                  <span className="q-by">
+                    {item.approval_count}/{item.required_approvals} approvals
+                    <small>Cycle {item.review_cycle}</small>
+                  </span>
+
+                  <div className="q-action">
+                    <Link
+                      to={`/supervisor/decide/${item.case_id}`}
+                      className="button-light"
+                    >
+                      Inspect / revoke
+                    </Link>
+                  </div>
+                </div>
+              ))}
+            </div>
           ) : (
-            <EmptyState
-              title={cases.length ? 'No matching cases' : 'No cases yet'}
-              text={cases.length ? 'Clear or adjust the filters to inspect other submissions.' : 'New cases submitted by technicians will appear here.'}
-            />
+            !verifiedError && (
+              <EmptyState
+                title="No verified cases returned"
+                text="Verified cases will appear here when available for lifecycle review."
+              />
+            )
           )}
         </Panel>
       </div>
