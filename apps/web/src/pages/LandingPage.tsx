@@ -24,6 +24,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
   const [email, setEmail] = useState<string>('');
   const [password, setPassword] = useState<string>('');
   const [showPassword, setShowPassword] = useState<boolean>(false);
+  const [selectedRole, setSelectedRole] = useState<UserRole>('supervisor');
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [formMessage, setFormMessage] = useState<{ kind: 'error' | 'success'; text: string } | null>(null);
 
@@ -33,7 +34,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
     setFormMessage(null);
     setIsLoading(true);
     try {
-      await signupRequest({ name: name.trim(), email: email.trim(), password, role: 'technician' });
+      await signupRequest({ name: name.trim(), email: email.trim(), password, role: selectedRole });
       // Account created. Login/session handling is a separate task, so send the user to the sign-in form.
       setPassword('');
       setName('');
@@ -265,6 +266,67 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             </p>
           </div>
 
+          {/* Role picker is for SIGN UP only. At login the role comes from the database, never from this screen. */}
+          {authMode === 'signup' && (
+            <>
+          {/* ========================================================= */}
+          {/* ROLE SELECTOR (Supervisor vs Technician)                  */}
+          {/* ========================================================= */}
+          <div className="mt-5">
+            <label className="block text-xs font-bold text-[#35415D] uppercase tracking-wider mb-2">
+              Select Your Role
+            </label>
+            <div
+              className="grid grid-cols-2 gap-2 p-1.5 rounded-xl border"
+              style={{ backgroundColor: 'rgba(53, 65, 93, 0.12)', borderColor: 'rgba(53, 65, 93, 0.22)' }}
+            >
+              {/* Supervisor Tab */}
+              <button
+                type="button"
+                onClick={() => setSelectedRole('supervisor')}
+                className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-lg text-xs sm:text-sm font-bold transition-all duration-150 cursor-pointer ${
+                  selectedRole === 'supervisor'
+                    ? 'text-white shadow-sm'
+                    : 'text-[#566179] hover:text-[#1F2638]'
+                }`}
+                style={
+                  selectedRole === 'supervisor'
+                    ? { backgroundColor: '#674D66' }
+                    : {}
+                }
+              >
+                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" />
+                </svg>
+                Supervisor
+              </button>
+
+              {/* Technician Tab */}
+              <button
+                type="button"
+                onClick={() => setSelectedRole('technician')}
+                className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-lg text-xs sm:text-sm font-bold transition-all duration-150 cursor-pointer ${
+                  selectedRole === 'technician'
+                    ? 'text-white shadow-sm'
+                    : 'text-[#566179] hover:text-[#1F2638]'
+                }`}
+                style={
+                  selectedRole === 'technician'
+                    ? { backgroundColor: '#674D66' }
+                    : {}
+                }
+              >
+                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <rect x="9" y="2.5" width="6" height="11" rx="3" strokeWidth="2" />
+                  <path d="M5.5 10a6.5 6.5 0 0 0 13 0M12 17v4m-3 0h6" strokeWidth="2" strokeLinecap="round" />
+                </svg>
+                Technician
+              </button>
+            </div>
+          </div>
+            </>
+          )}
+
           {/* FORM */}
           <form onSubmit={handleAuthSubmit} className="mt-4 space-y-3.5">
             {/* Full Name Field (Sign Up mode only) */}
@@ -355,7 +417,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 <>
                   <span>
                     {authMode === 'signup'
-                      ? 'Sign Up as Technician'
+                      ? `Sign Up as ${selectedRole === 'supervisor' ? 'Supervisor' : 'Technician'}`
                       : 'Sign In'}
                   </span>
                   <span>&rarr;</span>

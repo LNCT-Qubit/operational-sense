@@ -1,91 +1,117 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Link, useParams } from 'react-router'
-import { DraftApiError, fetchRecordingAudioUrl } from '../../api/drafts'
+import { useEffect, useRef, useState } from 'react'
+import { Link, useNavigate, useParams } from 'react-router'
 import {
-  getReviewDetail,
-  submitReviewDecision,
-  toDecisionEvidence,
-  type ReviewAction,
-  type ReviewDetail,
-  type ReviewEvidence,
-} from '../../api/review'
+  fetchRecordingAudioUrl,
+  type ObservedOutcome,
+  type RefinedDraftFields,
+  type VerificationChecklist,
+} from '../../api/drafts'
+import { listTroubleshootSteps, type GuidedSessionStep } from '../../api/search'
 import EmptyState from '../../component/supervisorComponent/EmptyState'
 import { Icon } from '../../component/supervisorComponent/Icons'
 import PageIntro from '../../component/supervisorComponent/PageIntro'
 import Panel from '../../component/supervisorComponent/Panel'
 import { useCases } from '../../content/CasesContext'
+import {
+  EQUIPMENT_TAXONOMY,
+  getSubsystemsForClass,
+  resolveEquipmentClass,
+} from '../../data/equipmentTaxonomy'
+import {
+  canRejectWithComment,
+  CHECKLIST_GATES,
+  isChecklistComplete,
+} from '../../features/sprint3Guards'
+import type { Case, Decision } from '../../types'
 
-const actionLabel: Record<string, string> = {
-  SUBMITTED: 'Submitted', VERIFIED: 'Verified', REJECTED: 'Rejected', REVOKED: 'Revoked',
-  REOPENED: 'Reopened', RESUBMITTED: 'Resubmitted', UNDER_REVIEW: 'Awaiting second approval',
+interface EditableReviewState {
+  equipment: string
+  subsystem: string
+  symptom: string
+  operating_condition: string
+  observation: string
+  probable_cause: string
+  action_taken: string
+  observed_outcome: '' | ObservedOutcome
 }
 
-function evidenceDecisionKind(item: ReviewEvidence) {
-  return toDecisionEvidence(item)
+function buildInitialState(current?: Case): EditableReviewState {
+  return {
+    equipment: current?.equipment ?? '',
+    subsystem: current?.subsystem ?? '',
+    symptom: current?.issue ?? '',
+    operating_condition: current?.operatingCondition ?? '',
+    observation: current?.observation ?? '',
+    probable_cause: current?.probableCause ?? '',
+    action_taken: current?.actionTaken ?? '',
+    observed_outcome: '',
+  }
 }
 
-export default function ApproveReject() {
-  const { id } = useParams()
-  const { cases } = useCases()
-  const [detail, setDetail] = useState<ReviewDetail | null>(null)
-  const [loading, setLoading] = useState(true)
-  const [loadError, setLoadError] = useState('')
-  const [actionError, setActionError] = useState('')
-  const [notice, setNotice] = useState('')
-  const [selectedEvidence, setSelectedEvidence] = useState<string[]>([])
+function renderHighlightedTranscript(text: string) {
+  const parts = text.split(/(\(unclear, please check\))/gi)
+  return parts.map((part, idx) =>
+    /^\(unclear, please check\)$/i.test(part) ? (
+      <mark
+        key={idx}
+        style={{
+          padding: '1px 5px',
+          borderRadius: '4px',
+          background: 'var(--amber-soft)',
+          color: 'var(--amber)',
+          fontWeight: 700,
+        }}
+      >
+        {part}
+      </mark>
+    ) : (
+      <span key={idx}>{part}</span>
+    ),
+  )
+}
+
+function ReviewForm({ current }: { current?: Case }) {
+  const navigate = useNavigate()
+  const { cases, decide, createDecided, flash } = useCases()
+  const [initial] = useState<EditableReviewState>(() => buildInitialState(current))
+  const [form, setForm] = useState<EditableReviewState>(() => buildInitialState(current))
+  const [by, setBy] = useState(current?.by ?? '')
   const [comment, setComment] = useState('')
-  const [checklist, setChecklist] = useState({ audio_transcript_reviewed: false, outcome_validated: false, safety_tier_checked: false })
+  const [checklist, setChecklist] = useState<VerificationChecklist>({
+    audio_transcript_reviewed: false,
+    outcome_validated: false,
+    safety_tier_checked: false,
+  })
+  const reviewOpenedAtRef = useRef<number>(0)
+  const [formError, setFormError] = useState('')
+  const [conflictBanner, setConflictBanner] = useState('')
+  const [nextPendingId, setNextPendingId] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
-  const [openedAt] = useState(() => Date.now())
+  const [profileOpen, setProfileOpen] = useState(false)
+
   const [audioUrl, setAudioUrl] = useState<string | null>(null)
-  const legacyCapture = cases.find((item) => item.caseId === detail?.case_id)
-
-  const loadDetail = useCallback(async (signal?: AbortSignal) => {
-    if (!id) {
-      setLoading(false)
-      setLoadError('Select a case from the supervisor review queue.')
-      return
-    }
-    setLoading(true)
-    setLoadError('')
-    try {
-      const result = await getReviewDetail(id, signal)
-      setDetail(result)
-      setSelectedEvidence([])
-      setComment('')
-      setChecklist({ audio_transcript_reviewed: false, outcome_validated: false, safety_tier_checked: false })
-    } catch (error) {
-      if (error instanceof Error && error.name === 'AbortError') return
-      const apiError = error instanceof DraftApiError ? error : null
-      setLoadError(apiError?.status === 401
-        ? 'Your session has expired. Sign in again.'
-        : apiError?.status === 403
-          ? 'Your account is not authorized to inspect this review.'
-          : apiError?.status === 404
-            ? 'This case is no longer available in your organization. Return to the queue and refresh.'
-            : error instanceof Error ? error.message : 'Could not load case details.')
-      setDetail(null)
-    } finally {
-      if (!signal?.aborted) setLoading(false)
-    }
-  }, [id])
+  const [guidedSteps, setGuidedSteps] = useState<GuidedSessionStep[]>([])
 
   useEffect(() => {
-    const controller = new AbortController()
-    void loadDetail(controller.signal)
-    return () => controller.abort()
-  }, [loadDetail])
-
+    if (!profileOpen) return
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setProfileOpen(false)
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [profileOpen])
 
   useEffect(() => {
-    if (!legacyCapture?.recordingId) {
-      setAudioUrl(null)
-      return
-    }
+    reviewOpenedAtRef.current = Date.now()
+  }, [])
+
+  useEffect(() => {
+    if (!current?.recordingId) return
     const controller = new AbortController()
     let activeUrl: string | null = null
     let cancelled = false
-    void fetchRecordingAudioUrl(legacyCapture.recordingId, controller.signal)
+
+    void fetchRecordingAudioUrl(current.recordingId, controller.signal)
       .then((url) => {
         if (cancelled) {
           URL.revokeObjectURL(url)
@@ -94,152 +120,577 @@ export default function ApproveReject() {
         activeUrl = url
         setAudioUrl(url)
       })
-      .catch(() => setAudioUrl(null))
+      .catch(() => {
+        // Ignore transient audio preview failure
+      })
+
     return () => {
       cancelled = true
       controller.abort()
       if (activeUrl) URL.revokeObjectURL(activeUrl)
     }
-  }, [legacyCapture?.recordingId])
+  }, [current?.recordingId])
 
-  const selectableEvidence = useMemo(() => (detail?.evidence ?? []).filter((item) => evidenceDecisionKind(item) !== null), [detail])
-  const selectedDecisionEvidence = useMemo(() => selectableEvidence
-    .filter((item) => selectedEvidence.includes(item.evidenceRef))
-    .map((item) => evidenceDecisionKind(item))
-    .filter((item): item is NonNullable<ReturnType<typeof evidenceDecisionKind>> => item !== null), [selectableEvidence, selectedEvidence])
+  useEffect(() => {
+    if (!current?.caseId) return
+    const controller = new AbortController()
+    void listTroubleshootSteps(current.caseId, controller.signal)
+      .then((res) => setGuidedSteps(res.items))
+      .catch(() => {
+        // Ignore non-fatal guided step load failure
+      })
+    return () => controller.abort()
+  }, [current?.caseId])
 
-  const allowed = (action: ReviewAction) => Boolean(detail?.allowed_actions.includes(action))
-  const canVerify = allowed('VERIFY') && selectedDecisionEvidence.length > 0 && Object.values(checklist).every(Boolean)
-  const canReject = allowed('REJECT') && comment.trim().length >= 10
-  const canRevoke = allowed('REVOKE') && comment.trim().length >= 10
+  const locked = !!current && current.status !== 'Pending'
+  const checkedCount = Object.values(checklist).filter(Boolean).length
+  const allChecked = isChecklistComplete(checklist)
+  const rejectValid = canRejectWithComment(comment)
+  const matchedClass = resolveEquipmentClass(form.equipment)
+  const subsystemSuggestions = getSubsystemsForClass(matchedClass?.id)
 
-  const decide = async (action: 'VERIFY' | 'REJECT' | 'REVOKE') => {
-    if (!detail || submitting) return
-    setActionError('')
-    setNotice('')
-    if (action === 'VERIFY' && !canVerify) {
-      setActionError('Select at least one case-linked media/attachment evidence item and complete all three verification checks.')
+  const buildRefinedFields = (): RefinedDraftFields | undefined => {
+    if (!current) return undefined
+    const diff: RefinedDraftFields = {}
+    if (form.equipment.trim() !== initial.equipment.trim()) diff.equipment = form.equipment.trim()
+    if (form.subsystem.trim() !== initial.subsystem.trim()) diff.subsystem = form.subsystem.trim()
+    if (form.symptom.trim() !== initial.symptom.trim()) diff.symptom = form.symptom.trim()
+    if (form.observation.trim() !== initial.observation.trim()) diff.observation = form.observation.trim()
+    if (form.probable_cause.trim() !== initial.probable_cause.trim()) diff.probable_cause = form.probable_cause.trim()
+    if (form.action_taken.trim() !== initial.action_taken.trim()) diff.action_taken = form.action_taken.trim()
+    if (form.observed_outcome) diff.observed_outcome = form.observed_outcome
+    return Object.keys(diff).length > 0 ? diff : undefined
+  }
+
+  const submit = async (status: Decision) => {
+    if (submitting || locked) return
+    setFormError('')
+    setConflictBanner('')
+
+    const trimmedComment = comment.trim()
+    if (status === 'Approved' && !allChecked) {
+      setFormError('Complete all 3 verification gates before approving.')
       return
     }
-    if ((action === 'REJECT' || action === 'REVOKE') && comment.trim().length < 10) {
-      setActionError(`${action === 'REJECT' ? 'Rejection' : 'Revocation'} requires a reason of at least 10 characters.`)
+    if (status === 'Rejected' && !canRejectWithComment(trimmedComment)) {
+      setFormError('Rejection requires a reason note of at least 10 characters.')
       return
+    }
+
+    const reviewDurationMs = reviewOpenedAtRef.current > 0 ? Math.max(0, Date.now() - reviewOpenedAtRef.current) : 0
+    const decisionOptions = {
+      comment: trimmedComment || null,
+      review_duration_ms: reviewDurationMs,
+      ...(status === 'Approved' ? { verification_checklist: checklist } : {}),
+      refined_fields: buildRefinedFields(),
     }
 
     setSubmitting(true)
     try {
-      const payload = {
-        comment: comment.trim() || null,
-        evidence: action === 'VERIFY' ? selectedDecisionEvidence : [],
-        ...(action === 'VERIFY' ? { checklist, review_duration_ms: Math.max(0, Date.now() - openedAt) } : {}),
-      }
-      const result = await submitReviewDecision(detail.case_id, action, payload)
-      const resultCase = result.case as { case_status?: string; approval_count?: number; required_approvals?: number } | undefined
-      const status = resultCase?.case_status ?? (typeof result.status === 'string' ? result.status : '')
-      if (action === 'VERIFY' && status === 'UNDER_REVIEW') {
-        setNotice('Your approval was recorded. This Tier 3 case remains unavailable until a different reviewer completes the required approval.')
-      } else if (action === 'VERIFY') {
-        setNotice('Verification decision recorded by the backend.')
-      } else if (action === 'REJECT') {
-        setNotice('Rejection recorded by the backend.')
+      if (current) {
+        const outcome = await decide(current.id, status, decisionOptions)
+        if (outcome.conflict) {
+          setConflictBanner(outcome.conflictMessage ?? 'This case was already decided (409 Conflict). Queue refreshed.')
+          return
+        }
+        if (outcome.ok) {
+          if (outcome.nextPendingDraftId && outcome.nextPendingDraftId !== current.id) {
+            setNextPendingId(outcome.nextPendingDraftId)
+          } else {
+            navigate('/supervisor/queue')
+          }
+        }
       } else {
-        setNotice('Revocation recorded by the backend. The case remains in audit history and is excluded from retrieval.')
+        const error = await createDecided(
+          {
+            id: '',
+            equipment: form.equipment.trim(),
+            subsystem: form.subsystem.trim(),
+            issue: form.symptom.trim(),
+            observation: form.observation.trim(),
+            probableCause: form.probable_cause.trim(),
+            actionTaken: form.action_taken.trim(),
+            safetyNotes: form.operating_condition.trim(),
+            by: by.trim(),
+          },
+          status,
+          decisionOptions,
+        )
+        if (error) {
+          setFormError(error)
+          flash(error)
+          return
+        }
+        navigate('/supervisor/queue')
       }
-      await loadDetail()
-    } catch (error) {
-      const apiError = error instanceof DraftApiError ? error : null
-      setActionError(apiError?.status === 401
-        ? 'Your session has expired. Sign in again; no success is assumed.'
-        : apiError?.status === 403
-          ? 'The backend denied this action. Your role or approval is not authorized.'
-          : apiError?.status === 409
-            ? 'The case lifecycle changed before this decision could be saved. Refreshing the latest case state is required.'
-            : error instanceof Error ? error.message : 'The decision could not be saved.')
-      if (apiError?.status === 409 || apiError?.status === 404) await loadDetail()
     } finally {
       setSubmitting(false)
     }
   }
 
-  if (loading) return <><PageIntro title="Supervisor case review" description="Loading canonical case details and supporting evidence." /><p role="status" className="muted-copy">Loading case review…</p></>
+  return (
+    <div className="split-layout layout-decide">
+      <Panel title="Evidence & Audio" subtitle="Inspect field audio, transcript, and guided checks before deciding.">
+        <label className="field">
+          <span>Selected Case</span>
+          <select
+            value={current?.id ?? ''}
+            onChange={(e) => navigate(e.target.value ? `/supervisor/decide/${e.target.value}` : '/supervisor/decide')}
+          >
+            <option value="">New case</option>
+            <CaseOptions />
+          </select>
+        </label>
 
-  if (!detail) return <><PageIntro title="Supervisor case review" description="Inspect the current backend review record." /><Panel><EmptyState title="Case details unavailable" text={loadError || 'Select a case from the review queue.'} /><Link to="/supervisor/queue" className="button-light">Back to review queue</Link></Panel></>
+        <div className="decide-summary" style={{ marginTop: '14px' }}>
+          {current ? (
+            <>
+              <div className="meta-pill">Case ID: {current.id}</div>
+              <div className="submitted-by-card">
+                <div className="submitted-by-row">
+                  <span>
+                    Submitted by: <strong>{current.byName || 'Unknown technician'}</strong>
+                  </span>
+                  <button
+                    type="button"
+                    className="button-light view-profile-btn"
+                    onClick={() => setProfileOpen(true)}
+                  >
+                    <Icon name="user" /> View Profile
+                  </button>
+                </div>
+                <div className="submitted-by-id">Technician ID: {current.by || 'Unknown'}</div>
+              </div>
+            </>
+          ) : (
+            <EmptyState
+              title="No case selected"
+              text="Pick a pending case from the Review Queue or create a direct verification entry."
+            />
+          )}
 
-  const isTier3 = detail.risk_tier === 'TIER_3' || detail.steps.some((step) => step.tier === 3 || step.access === 'APPROVAL_REQUIRED')
+          {current?.recordingId && (
+            <div style={{ marginTop: '6px' }}>
+              <span className="eyebrow">FIELD VOICE RECORDING</span>
+              {audioUrl ? (
+                <audio controls src={audioUrl} style={{ width: '100%', marginTop: '6px', height: '38px' }} />
+              ) : (
+                <p style={{ margin: '6px 0 0', fontSize: '12px', color: 'var(--muted)' }}>Loading audio player…</p>
+              )}
+            </div>
+          )}
+
+          {current?.transcriptionText && (
+            <div
+              style={{
+                padding: '12px',
+                border: '1px solid var(--line)',
+                borderRadius: '9px',
+                background: 'var(--canvas-bg)',
+              }}
+            >
+              <span className="eyebrow">HINGLISH TRANSCRIPT</span>
+              <p style={{ margin: '6px 0 0', fontSize: '13px', lineHeight: 1.5, color: 'var(--ink)' }}>
+                {renderHighlightedTranscript(current.transcriptionText)}
+              </p>
+            </div>
+          )}
+
+          {guidedSteps.length > 0 && (
+            <div className="history-trail" style={{ marginTop: '6px' }}>
+              <span className="eyebrow">GUIDED TROUBLESHOOTING LOG ({guidedSteps.length})</span>
+              {guidedSteps.map((s) => (
+                <div className="history-step" key={s.session_step_id}>
+                  <div>
+                    <strong>Step {s.step_order} (Tier {s.tier}): {s.recommended_check}</strong>
+                    {s.technician_notes && (
+                      <div style={{ color: 'var(--muted)', marginTop: '2px' }}>{s.technician_notes}</div>
+                    )}
+                  </div>
+                  <span
+                    className={`status-tag ${
+                      s.technician_result === 'NORMAL'
+                        ? 'approved'
+                        : s.technician_result === 'ABNORMAL'
+                          ? 'rejected'
+                          : 'pending'
+                    }`}
+                  >
+                    {s.technician_result}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+
+          <div className="review-note">
+            <Icon name="shield" />
+            <span>
+              <strong>Audit Integrity Lock:</strong> First approval or rejection permanently locks this review record (HTTP 409 Conflict on repeat submission).
+            </span>
+          </div>
+
+          <Link to="/supervisor/queue" className="button-light">
+            <Icon name="list" /> Open Review Queue
+          </Link>
+        </div>
+      </Panel>
+
+      <Panel
+        title="Editable Review & Decision Gate"
+        subtitle="Refine structured fields if needed, verify all 3 gates, then Approve & Publish or Reject."
+        badge={<span className={`review-badge ${current ? current.status.toLowerCase() : ''}`}>{current?.status ?? 'New case'}</span>}
+      >
+        {conflictBanner && (
+          <div className="safety-banner critical" role="alert">
+            <Icon name="alert" />
+            <span>{conflictBanner}</span>
+          </div>
+        )}
+
+        {nextPendingId && (
+          <div className="safety-banner" role="status">
+            <Icon name="check" />
+            <div style={{ display: 'flex', flex: 1, flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
+              <span>Decision recorded. Another pending submission is waiting in queue.</span>
+              <div className="pill-row">
+                <button
+                  type="button"
+                  className="button-primary"
+                  style={{ minHeight: '32px', padding: '5px 11px' }}
+                  onClick={() => navigate(`/supervisor/decide/${nextPendingId}`)}
+                >
+                  Open Next Pending →
+                </button>
+                <button
+                  type="button"
+                  className="button-light"
+                  style={{ minHeight: '32px', padding: '5px 11px' }}
+                  onClick={() => navigate('/supervisor/queue')}
+                >
+                  Back to Queue
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        <div className="review-fields">
+          <label className="field">
+            <span>Equipment</span>
+            <input
+              list="supervisor-equipment-options"
+              value={form.equipment}
+              readOnly={locked}
+              placeholder="e.g. Rotary Screw Air Compressor"
+              onChange={(e) => setForm({ ...form, equipment: e.target.value })}
+            />
+          </label>
+
+          <label className="field">
+            <span>Subsystem</span>
+            <input
+              list="supervisor-subsystem-options"
+              value={form.subsystem}
+              readOnly={locked}
+              placeholder="Canonical ISO 14224 subsystem…"
+              onChange={(e) => setForm({ ...form, subsystem: e.target.value })}
+            />
+          </label>
+
+          <label className="field">
+            <span>Symptom</span>
+            <input
+              value={form.symptom}
+              readOnly={locked}
+              placeholder="Observed machine symptom"
+              onChange={(e) => setForm({ ...form, symptom: e.target.value })}
+            />
+          </label>
+
+          <label className="field">
+            <span>Operating Condition</span>
+            <input
+              value={form.operating_condition}
+              readOnly={locked}
+              placeholder="Ambient/load conditions"
+              onChange={(e) => setForm({ ...form, operating_condition: e.target.value })}
+            />
+          </label>
+
+          {!current && (
+            <label className="field">
+              <span>Submitted by</span>
+              <input
+                value={by}
+                placeholder="Technician user ID or name"
+                onChange={(e) => setBy(e.target.value)}
+              />
+            </label>
+          )}
+
+          <label className="field">
+            <span>Observation</span>
+            <textarea
+              value={form.observation}
+              readOnly={locked}
+              placeholder="Technician field notes…"
+              onChange={(e) => setForm({ ...form, observation: e.target.value })}
+            />
+          </label>
+
+          <label className="field">
+            <span>Confirmed Cause</span>
+            <input
+              value={form.probable_cause}
+              readOnly={locked}
+              placeholder="Confirmed or suspected root cause"
+              onChange={(e) => setForm({ ...form, probable_cause: e.target.value })}
+            />
+          </label>
+
+          <label className="field">
+            <span>Repair Action</span>
+            <input
+              value={form.action_taken}
+              readOnly={locked}
+              placeholder="Corrective action performed"
+              onChange={(e) => setForm({ ...form, action_taken: e.target.value })}
+            />
+          </label>
+
+          <label className="field">
+            <span>Outcome</span>
+            <select
+              value={form.observed_outcome}
+              disabled={locked}
+              onChange={(e) => setForm({ ...form, observed_outcome: e.target.value as '' | ObservedOutcome })}
+            >
+              <option value="">Not specified</option>
+              <option value="RESOLVED">Resolved</option>
+              <option value="PARTIALLY_RESOLVED">Partially resolved</option>
+              <option value="NOT_RESOLVED">Not resolved</option>
+            </select>
+          </label>
+
+          <label className="field">
+            <span>Review comment</span>
+            <input
+              value={locked ? (current?.reviewComment ?? '') : comment}
+              readOnly={locked}
+              placeholder="Optional note to approve; min 10 characters required to reject…"
+              onChange={(e) => {
+                setComment(e.target.value)
+                if (formError) setFormError('')
+              }}
+            />
+          </label>
+        </div>
+
+        <datalist id="supervisor-equipment-options">
+          {EQUIPMENT_TAXONOMY.map((cls) => (
+            <option key={cls.id} value={cls.name} />
+          ))}
+        </datalist>
+        <datalist id="supervisor-subsystem-options">
+          {subsystemSuggestions.map((s) => (
+            <option key={s.code} value={s.name} />
+          ))}
+        </datalist>
+
+        {!locked && (
+          <div className="verification-checklist">
+            <div className="checklist-header">
+              <span>3-Point Verification Checklist (Anti-Rubber-Stamp Gate)</span>
+              <span className={`checklist-count ${allChecked ? 'ready' : ''}`}>{checkedCount}/3 verified</span>
+            </div>
+            {CHECKLIST_GATES.map(([key, label]) => (
+              <label key={key} className="checklist-item">
+                <input
+                  type="checkbox"
+                  checked={checklist[key]}
+                  onChange={(e) => {
+                    setChecklist({ ...checklist, [key]: e.target.checked })
+                    if (formError) setFormError('')
+                  }}
+                />
+                <span>{label}</span>
+              </label>
+            ))}
+          </div>
+        )}
+
+        {!locked && comment.trim().length > 0 && !rejectValid && (
+          <small style={{ display: 'block', marginTop: '8px', color: 'var(--amber)' }}>
+            Enter at least 10 characters ({10 - comment.trim().length} more) to enable Reject Draft.
+          </small>
+        )}
+
+        {formError && <div className="field-error" role="alert">{formError}</div>}
+
+        <div className="review-actions">
+          <button
+            type="button"
+            className="button-danger"
+            disabled={locked || submitting}
+            onClick={() => void submit('Rejected')}
+          >
+            <Icon name="close" /> {submitting ? 'Submitting…' : 'Reject Draft'}
+          </button>
+          <button
+            type="button"
+            className="button-primary"
+            disabled={!allChecked || locked || submitting}
+            onClick={() => void submit('Approved')}
+          >
+            <Icon name="check" /> {submitting ? 'Publishing…' : 'Approve & Publish'}
+          </button>
+        </div>
+
+        <div className="review-note">
+          <Icon name="info" />
+          <span>
+            {locked
+              ? 'This case has already been decided and is locked.'
+              : 'Approve & Publish unlocks only after all 3 verification gates are checked.'}
+          </span>
+        </div>
+      </Panel>
+
+      {profileOpen && current && (
+        <TechnicianProfileModal
+          technician={{
+            id: current.by,
+            name: current.byName || 'Unknown technician',
+            email: current.byEmail || 'Not recorded',
+            role: current.byRole || 'TECHNICIAN',
+          }}
+          submissions={cases.filter((c) => c.by === current.by)}
+          onSelectCase={(caseId) => {
+            setProfileOpen(false)
+            navigate(`/supervisor/decide/${caseId}`)
+          }}
+          onClose={() => setProfileOpen(false)}
+        />
+      )}
+    </div>
+  )
+}
+
+function TechnicianProfileModal({
+  technician,
+  submissions,
+  onSelectCase,
+  onClose,
+}: {
+  technician: { id: string; name: string; email: string; role: string }
+  submissions: Case[]
+  onSelectCase: (caseId: string) => void
+  onClose: () => void
+}) {
+  const initial = (technician.name[0] ?? 'T').toUpperCase()
+  const pendingCount = submissions.filter((c) => c.status === 'Pending').length
+  const approvedCount = submissions.filter((c) => c.status === 'Approved').length
+  const rejectedCount = submissions.filter((c) => c.status === 'Rejected').length
+
+  return (
+    <div
+      className="modal-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="tech-profile-title"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose()
+      }}
+    >
+      <div className="profile-modal">
+        <div className="profile-modal-head">
+          <div style={{ display: 'flex', alignItems: 'center', gap: '12px', minWidth: 0 }}>
+            <div className="profile-avatar" style={{ width: '44px', height: '44px', fontSize: '18px' }}>{initial}</div>
+            <div style={{ minWidth: 0 }}>
+              <h3 id="tech-profile-title" style={{ margin: 0, fontSize: '16px', color: 'var(--ink)' }}>{technician.name}</h3>
+              <span style={{ fontSize: '11px', fontWeight: 700, color: 'var(--accent)', textTransform: 'uppercase' }}>
+                {technician.role}
+              </span>
+            </div>
+          </div>
+          <button type="button" className="button-light" style={{ minHeight: '34px', padding: '5px 10px' }} onClick={onClose}>
+            <Icon name="close" /> Close
+          </button>
+        </div>
+
+        <div className="profile-modal-body">
+          <div className="contact-row">
+            <Icon name="mail" />
+            <strong>Email</strong>
+            <span>{technician.email}</span>
+          </div>
+          <div className="contact-row">
+            <Icon name="gear" />
+            <strong>Technician ID</strong>
+            <span style={{ fontFamily: 'ui-monospace, monospace' }}>{technician.id || '—'}</span>
+          </div>
+
+          <div className="profile-stats-row">
+            <div className="meta-pill">Total submissions: {submissions.length}</div>
+            <div className="meta-pill">Pending: {pendingCount}</div>
+            <div className="meta-pill">Approved: {approvedCount}</div>
+            <div className="meta-pill">Rejected: {rejectedCount}</div>
+          </div>
+
+          {submissions.length > 0 && (
+            <div style={{ display: 'grid', gap: '6px', marginTop: '4px' }}>
+              <span className="eyebrow">RECENT SUBMISSIONS IN QUEUE</span>
+              <div className="profile-recent-list">
+                {submissions.slice(0, 5).map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    className="profile-recent-item"
+                    onClick={() => onSelectCase(item.id)}
+                  >
+                    <span style={{ fontWeight: 700, color: 'var(--ink)' }}>
+                      {item.id.slice(0, 8)} · {item.equipment}
+                    </span>
+                    <span style={{ color: 'var(--muted)', fontSize: '11px' }}>
+                      {item.status} — {item.issue.slice(0, 72)}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function CaseOptions() {
+  const { cases } = useCases()
+  return (
+    <>
+      {cases.map((c) => (
+        <option key={c.id} value={c.id}>
+          {c.id.slice(0, 8)} · {c.equipment} ({c.status})
+        </option>
+      ))}
+    </>
+  )
+}
+
+export default function ApproveReject() {
+  const { id } = useParams()
+  const { cases } = useCases()
+  const current = cases.find((c) => c.id === id)
 
   return (
     <>
-      <PageIntro title="Supervisor case review" description="Inspect case-linked evidence, lifecycle history and safety restrictions before recording a backend-persisted decision." />
-      <div className="split-layout layout-decide">
-        <Panel title="Case details & evidence" subtitle="Evidence references and instructions are displayed exactly as returned by the backend." badge={<span className="review-badge">{actionLabel[detail.case_status] ?? detail.case_status}</span>}>
-          <div className="decide-summary">
-            <div className="meta-pill">{detail.case_reference} · {detail.case_id}</div>
-            {legacyCapture && <div className="submitted-by-card">
-              <div className="submitted-by-row"><span>Submitted by: <strong>{legacyCapture.byName || 'Technician'}</strong></span></div>
-              <div className="submitted-by-id">Technician ID: {legacyCapture.by || detail.created_by || 'Not recorded'}</div>
-            </div>}
-            {legacyCapture?.transcriptionText && <div className="review-note"><Icon name="file" /><span><strong>Recorded transcript:</strong> {legacyCapture.transcriptionText}</span></div>}
-            {legacyCapture?.recordingId && <div className="field"><span>Original field audio</span>{audioUrl ? <audio controls src={audioUrl} style={{ width: '100%' }} /> : <small>Audio preview is unavailable or still loading.</small>}</div>}
-            <div className="review-fields">
-              <div className="field"><span>Equipment class</span><strong>{detail.equipment_class_id}</strong></div>
-              <div className="field"><span>Subsystem ID</span><strong>{detail.subsystem_id ?? 'Not recorded'}</strong></div>
-              <div className="field"><span>Model</span><strong>{detail.model_designation || 'Not recorded'}</strong></div>
-              <div className="field"><span>Symptom</span><p>{detail.symptom_text}</p></div>
-              <div className="field"><span>Recorded outcome</span><p>{detail.outcome || 'Not recorded'}</p></div>
-            </div>
-          </div>
-          <div className="review-note"><Icon name="shield" /><span><strong>Lifecycle:</strong> {detail.case_status}. Retrieval eligibility: {detail.retrieval_eligibility}. Review cycle: {detail.review_cycle}.</span></div>
-          <h3 className="eyebrow">SUPPORTING EVIDENCE ({detail.evidence.length})</h3>
-          {detail.evidence.length ? <div className="draft-list">
-            {detail.evidence.map((item) => {
-              const selectable = evidenceDecisionKind(item) !== null
-              return <label key={item.evidenceRef} className="draft-item" style={{ cursor: selectable && allowed('VERIFY') ? 'pointer' : 'default' }}>
-                {selectable && allowed('VERIFY') && <input type="checkbox" checked={selectedEvidence.includes(item.evidenceRef)} onChange={(event) => setSelectedEvidence((current) => event.target.checked ? [...current, item.evidenceRef] : current.filter((ref) => ref !== item.evidenceRef))} />}
-                <span className="draft-icon"><Icon name={item.kind === 'MEDIA' ? 'paperclip' : item.kind === 'STEP' ? 'list' : 'file'} /></span>
-                <span className="draft-copy"><strong>{item.label} · {item.kind}</strong><small>{item.description || 'No additional description'}</small>{item.url && <a href={item.url} target="_blank" rel="noreferrer">Open linked evidence</a>}{!selectable && <small>This reference is visible for context; the current decision API does not accept this evidence type for verification.</small>}</span>
-              </label>
-            })}
-          </div> : <EmptyState title="No supporting evidence returned" text="Verification cannot proceed without at least one accepted case-linked evidence reference." />}
-          <h3 className="eyebrow" style={{ marginTop: 22 }}>GUIDED CHECKS & SAFETY</h3>
-          {detail.steps.length ? <div className="history-trail">{detail.steps.map((step) => <div className="history-step" key={step.step_number}>
-            <div><strong>Step {step.step_number} · Tier {step.tier}</strong>{step.access === 'APPROVAL_REQUIRED' ? <p className="muted-copy">Restricted: explicit field-execution approval is required. Procedure details are withheld by the backend.</p> : <p>{step.diagnostic_question || step.check_measurement || 'No instruction recorded.'}</p>}{step.safety_warning && <small>{step.safety_warning}</small>}</div>
-            <span className={`status-tag ${step.access === 'APPROVAL_REQUIRED' ? 'rejected' : 'approved'}`}>{step.access.replaceAll('_', ' ')}</span>
-          </div>)}</div> : <p className="muted-copy">No guided steps are associated with this case.</p>}
-          {isTier3 && <div className="safety-banner critical" role="note"><Icon name="shield" /><span><strong>Tier 3 restriction:</strong> This review approval count is not field-execution authorization. Restricted procedures remain unavailable; the current API exposes no separate field-execution approval action.</span></div>}
-          <h3 className="eyebrow" style={{ marginTop: 22 }}>AUDIT HISTORY ({detail.history.length})</h3>
-          {detail.history.length ? <div className="history-trail">{detail.history.map((event, index) => <div className="history-step" key={`${event.action}-${event.recorded_at}-${index}`}><div><strong>{actionLabel[event.action] ?? event.action}</strong><small>{event.actor_id || 'Unknown actor'} · {new Date(event.recorded_at).toLocaleString()}</small>{(event.reason || event.note) && <p>{event.reason || event.note}</p>}</div></div>)}</div> : <p className="muted-copy">No lifecycle events are recorded.</p>}
-          <Link to="/supervisor/queue" className="button-light"><Icon name="list" /> Back to review queue</Link>
-        </Panel>
-
-        <Panel title="Review decision" subtitle="The backend's allowed_actions list is authoritative. Every decision is persisted server-side.">
-          <div className="stat-grid">
-            <div className="stat-card"><span className="draft-icon"><Icon name="shield" /></span><div><b>{detail.risk_tier.replace('_', ' ')}</b><span>Risk tier</span></div></div>
-            <div className="stat-card"><span className="draft-icon"><Icon name="check" /></span><div><b>{detail.approval_count}/{detail.required_approvals}</b><span>Case verification approvals</span></div></div>
-          </div>
-          {detail.case_status === 'UNDER_REVIEW' && <div className="safety-banner" role="status">A first approval has been recorded. A different authorized reviewer must complete the remaining approval.</div>}
-          {notice && <div className="safety-banner" role="status"><Icon name="check" /><span>{notice}</span></div>}
-          {actionError && <div className="safety-banner critical" role="alert"><Icon name="alert" /><span>{actionError}</span></div>}
-
-          {allowed('VERIFY') && <>
-            <h3 className="eyebrow">VERIFICATION CHECKLIST</h3>
-            {([
-              ['audio_transcript_reviewed', 'Audio/transcript reviewed'],
-              ['outcome_validated', 'Recorded outcome validated'],
-              ['safety_tier_checked', 'Safety tier and restrictions checked'],
-            ] as const).map(([key, label]) => <label className="checklist-item" key={key}><input type="checkbox" checked={checklist[key]} onChange={(event) => setChecklist((current) => ({ ...current, [key]: event.target.checked }))} /><span>{label}</span></label>)}
-            <p className="muted-copy">Select at least one case-linked media or attachment item from the evidence list. The server validates evidence ownership and checklist completion.</p>
-            <button type="button" className="button-primary" disabled={!canVerify || submitting} onClick={() => void decide('VERIFY')}><Icon name="check" /> {submitting ? 'Saving…' : 'Record verification'}</button>
-          </>}
-
-          {(allowed('REJECT') || allowed('REVOKE')) && <label className="field" style={{ marginTop: 18 }}><span>{allowed('REVOKE') ? 'Revocation reason' : 'Rejection reason'}</span><textarea value={comment} onChange={(event) => setComment(event.target.value)} rows={4} maxLength={2000} placeholder="Explain the reason (at least 10 characters)…" /><small>{comment.trim().length}/2000 characters · minimum 10</small></label>}
-          <div className="review-actions">
-            {allowed('REJECT') && <button type="button" className="button-danger" disabled={!canReject || submitting} onClick={() => void decide('REJECT')}><Icon name="close" /> {submitting ? 'Saving…' : 'Reject case'}</button>}
-            {allowed('REVOKE') && <button type="button" className="button-danger" disabled={!canRevoke || submitting} onClick={() => void decide('REVOKE')}><Icon name="shield" /> {submitting ? 'Saving…' : 'Revoke verified case'}</button>}
-          </div>
-          {!detail.allowed_actions.length && <EmptyState title="No actions available" text="The backend has not authorized any lifecycle action for your current role and this case state." />}
-          <div className="review-note"><Icon name="info" /><span>HTTP 401/403/404/409 responses are treated as failures. The UI never marks a decision successful unless the backend returns a successful response.</span></div>
-        </Panel>
-      </div>
+      <PageIntro
+        title="Approve / Reject Draft"
+        description="Verify Hinglish transcripts, guided steps, taxonomy, and safety checks before promoting a case."
+      />
+      <ReviewForm key={current?.id ?? 'new'} current={current} />
     </>
   )
 }
