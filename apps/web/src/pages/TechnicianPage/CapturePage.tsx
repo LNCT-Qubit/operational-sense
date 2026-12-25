@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { getAccessToken, getCurrentUser } from '../../api/session';
-import { getServerRecordingState, upsertDraftRequest } from '../../api/drafts';
+import { getServerRecordingState, upsertDraftRequest, DraftApiError } from '../../api/drafts';
 import {
   createDraftCaseRequest,
   resolveServerSubsystemId,
@@ -348,7 +348,11 @@ export function CapturePage({
       });
       setMatchesResponse(simRes);
     } catch (err) {
-      setMatchesError(err instanceof Error ? err.message : 'Could not retrieve similar verified cases.');
+      if (err instanceof DraftApiError && err.code === 'UNEXPECTED_RESPONSE') {
+        setMatchesError('Unexpected response');
+      } else {
+        setMatchesError('Unable to retrieve cases');
+      }
     } finally {
       setSearchingMatches(false);
     }

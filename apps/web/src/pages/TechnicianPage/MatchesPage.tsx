@@ -90,7 +90,7 @@ export function MatchesPage({
 
       {loading ? (
         <p className="storage-hint" role="status">
-          Running Stage 1 ISO 14224 filter and semantic vector retrieval…
+          Searching historical cases...
         </p>
       ) : error ? (
         <div className="field-error" role="alert" style={{ marginBottom: '14px' }}>
@@ -110,9 +110,12 @@ export function MatchesPage({
         <div className="empty-state compact" style={{ border: '1px solid var(--line)', borderRadius: '10px' }}>
           <span className="empty-icon"><Icon name="database" /></span>
           <h3>No verified historical evidence found</h3>
+          <span className="evidence-pill none" style={{ marginBottom: '6px' }}>
+            Evidence unavailable
+          </span>
           <p>
             {response?.no_evidence_message ||
-              'No verified cases matched this observation cleanly. Follow normal plant SOP, consult a supervisor before intrusive checks, or skip to Resolution.'}
+              'No matching result found. Evidence unavailable for this observation under verified cases. Follow normal plant SOP, consult a supervisor before intrusive checks, or skip to Resolution.'}
           </p>
         </div>
       ) : (

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { DraftApiError } from '../../api/drafts';
 import { getAccessToken } from '../../api/session';
 import {
   resolveServerSubsystemId,
@@ -49,6 +50,7 @@ export function SearchPage({
     }
     setSearching(true);
     setError(null);
+    setResponse(null);
     setSearched(true);
     try {
       const numericSubId = await resolveServerSubsystemId(equipmentClassId || undefined, subsystem || undefined);
@@ -61,7 +63,11 @@ export function SearchPage({
       });
       setResponse(res);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Search failed.');
+      if (err instanceof DraftApiError && err.code === 'UNEXPECTED_RESPONSE') {
+        setError('Unexpected response');
+      } else {
+        setError('Unable to retrieve cases');
+      }
     } finally {
       setSearching(false);
     }
@@ -198,16 +204,23 @@ export function SearchPage({
               <p>Filter by equipment class and canonical subsystem to search quarantined-free verified historical cases.</p>
             </div>
           ) : searching ? (
-            <p className="storage-hint">Querying verified historical cases…</p>
-          ) : response?.no_evidence || matches.length === 0 ? (
+            <p className="storage-hint" role="status">Searching historical cases...</p>
+          ) : error ? null : response && (response.no_evidence || matches.length === 0) ? (
             <div className="empty-state compact">
               <span className="empty-icon"><Icon name="database" /></span>
-              <h3>No verified historical evidence found</h3>
+              <h3>No matching result found</h3>
+              {(response.no_evidence || response.evidence_strength === 'No evidence') && (
+                <span className="evidence-pill none" style={{ marginBottom: '6px' }}>
+                  Evidence unavailable
+                </span>
+              )}
               <p>
-                No verified cases matched &ldquo;{query}&rdquo; under the selected Stage 1 filters.
+                {response.no_evidence
+                  ? `Evidence unavailable for "${query}" under the selected Stage 1 filters.`
+                  : `No matching result found for "${query}" under the selected Stage 1 filters.`}
               </p>
             </div>
-          ) : (
+          ) : !response ? null : (
             <div style={{ display: 'grid', gap: '12px', marginTop: '14px' }}>
               {matches.map((m) => {
                 const normSub = normalizeSubsystem(m.equipment_class_id, m.subsystem_name ?? undefined);
@@ -225,7 +238,7 @@ export function SearchPage({
                       </div>
                       <div className="pill-row">
                         <span className={evidenceBadgeClass(m.evidence_strength)}>
-                          {m.evidence_strength}
+                          {m.evidence_strength === 'No evidence' ? 'Evidence unavailable' : m.evidence_strength}
                         </span>
                         <span className="meta-pill">
                           {m.confirmed_count} Confirmed / {m.rejected_count} Rejected

@@ -1,5 +1,4 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { DraftApiError } from '../drafts'
 import { getReviewDetail, getReviewQueue, getVerifiedCases, submitReviewDecision, toDecisionEvidence, type ReviewEvidence } from '../review'
 import { setSession } from '../session'
 
