@@ -6,7 +6,7 @@ export interface SignupInput {
   name: string;
   email: string;
   password: string;
-  role: 'technician';
+  role: 'technician' | 'supervisor';
 }
 
 export class ApiRequestError extends Error {
