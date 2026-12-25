@@ -12,6 +12,7 @@ from retrieval.ws10_4a_labeling import (
     DEFAULT_CORPUS_SNAPSHOT_PATH,
     DEFAULT_LABELS_PATH,
     DEFAULT_QUERY_BANK_PATH,
+    build_provisional_labeling_dataset,
 )
 from retrieval.ws10_5_adjudication import (
     AdjudicationError,
@@ -40,12 +41,16 @@ def _make_reviewed_set(base_labels, corpus, *, labeler: str, override_eq01=None,
             q["label_source"] = f"test_human_{labeler.lower().replace(' ', '_')}"
             q["ambiguity_or_unresolved"] = False
             q["unresolved_reason"] = None
+            q["partially_relevant_case_references"] = []
+            q["empty_relevance_confirmed"] = False
             q["relevant_case_references"] = [by_cls[q["equipment_class_id"]][0]]
             if q["query_id"] == "EQ-01" and override_eq01 is not None:
                 q["relevant_case_references"] = list(override_eq01)
+                q["empty_relevance_confirmed"] = not bool(override_eq01)
             if q["query_id"] == "EQ-02" and override_eq02_status is not None:
                 q["labeling_status"] = override_eq02_status
                 q["relevant_case_references"] = []
+                q["empty_relevance_confirmed"] = False
                 q["ambiguity_or_unresolved"] = True
                 q["unresolved_reason"] = "Ambiguous in test fixture."
     return ds
@@ -56,6 +61,7 @@ class WS105AdjudicationTests(unittest.TestCase):
         self.corpus = json.loads(DEFAULT_CORPUS_SNAPSHOT_PATH.read_text(encoding="utf-8"))
         self.qbank = json.loads(DEFAULT_QUERY_BANK_PATH.read_text(encoding="utf-8"))
         self.base_labels = json.loads(DEFAULT_LABELS_PATH.read_text(encoding="utf-8"))
+        self.unreviewed_labels = build_provisional_labeling_dataset(self.qbank, self.corpus)
 
     def test_cohens_kappa_exact_and_degenerate_cases(self):
         # 20 both_pos, 10 first_only, 10 second_only, 60 both_neg -> N=100
@@ -70,10 +76,10 @@ class WS105AdjudicationTests(unittest.TestCase):
         self.assertIsNone(deg["kappa"])
 
     def test_incomplete_primary_labels_blocked_unless_preview(self):
-        ashi = _make_reviewed_set(self.base_labels, self.corpus, labeler="Ashi Jain")
+        ashi = _make_reviewed_set(self.unreviewed_labels, self.corpus, labeler="Ashi Jain")
         with self.assertRaises(AdjudicationError) as ctx:
             merge_independent_label_sets(
-                self.base_labels,
+                self.unreviewed_labels,
                 ashi,
                 query_bank=self.qbank,
                 corpus_snapshot=self.corpus,
@@ -160,7 +166,7 @@ class WS105AdjudicationTests(unittest.TestCase):
 
         # Incomplete preview allowed cleanly, while adjudication stays blocked
         preview = merge_independent_label_sets(
-            self.base_labels,
+            self.unreviewed_labels,
             ashi,
             query_bank=self.qbank,
             corpus_snapshot=self.corpus,

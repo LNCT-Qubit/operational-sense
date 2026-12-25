@@ -53,6 +53,7 @@ def _make_complete_human_reviewed_copy(labels, corpus):
             q["ambiguity_or_unresolved"] = False
             q["unresolved_reason"] = None
             # Assign first eligible case of same class, or explicit empty R(q) for EQ-32 to exercise both.
+            q["partially_relevant_case_references"] = []
             if q["query_id"] == "EQ-32":
                 q["relevant_case_references"] = []
                 q["empty_relevance_confirmed"] = True
@@ -98,6 +99,10 @@ class WS104aExtractionAndArtifactTests(unittest.TestCase):
         self.assertEqual(corpus["corpus_snapshot_sha256"], live_corpus["corpus_snapshot_sha256"])
         self.assertEqual(qbank["query_bank_sha256"], live_qbank["query_bank_sha256"])
 
+        self.assertEqual(labels["approval_status"], "PROVISIONAL_DRAFT_NOT_FROZEN")
+        self.assertNotEqual(labels["data_status"], "adjudicated_gold")
+        self.assertFalse(labels["shared_ws03_db_verified"])
+
         res = validate_labeling_dataset(
             labels,
             query_bank=qbank,
@@ -105,10 +110,32 @@ class WS104aExtractionAndArtifactTests(unittest.TestCase):
             require_all_ranking_labeled=False,
         )
         self.assertTrue(res["valid"])
-        self.assertFalse(res["ready_for_ws10_5_adjudication"])
+        self.assertTrue(res["ready_for_ws10_5_adjudication"])
         self.assertEqual(res["counts"]["total_queries"], 40)
-        self.assertEqual(res["counts"]["ranking_pending_human_review"], 32)
+        self.assertEqual(res["counts"]["ranking_labeled"], 32)
+        self.assertEqual(res["counts"]["ranking_pending_human_review"], 0)
+        self.assertEqual(res["counts"]["ranking_unresolved_ambiguous"], 0)
         self.assertEqual(res["counts"]["behavior_non_ranking"], 8)
+
+        res_complete = validate_labeling_dataset(
+            labels,
+            query_bank=qbank,
+            corpus_snapshot=corpus,
+            require_all_ranking_labeled=True,
+        )
+        self.assertTrue(res_complete["valid"])
+        self.assertTrue(res_complete["ready_for_ws10_5_adjudication"])
+
+        fresh_provisional = build_provisional_labeling_dataset(qbank, corpus)
+        fresh_res = validate_labeling_dataset(
+            fresh_provisional,
+            query_bank=qbank,
+            corpus_snapshot=corpus,
+            require_all_ranking_labeled=False,
+        )
+        self.assertTrue(fresh_res["valid"])
+        self.assertFalse(fresh_res["ready_for_ws10_5_adjudication"])
+        self.assertEqual(fresh_res["counts"]["ranking_pending_human_review"], 32)
 
     def test_simulated_complete_40_query_dataset_passes_require_complete_and_scoring_export(self):
         corpus, qbank, labels = _load_committed_artifacts()
@@ -332,11 +359,28 @@ class WS104aReviewSheetTransferTests(unittest.TestCase):
             expected_corpus_snapshot_sha256=self.corpus["corpus_snapshot_sha256"],
         )
         self.assertEqual(len(judgments), 32)
-        self.assertTrue(all(j["decision"] == "PENDING" and not j["human_reviewed"] for j in judgments.values()))
+        self.assertTrue(
+            all(
+                j["decision"] in {"RELEVANT", "EMPTY_RELEVANT", "UNRESOLVED"}
+                and j["human_reviewed"] is True
+                and bool(j["reason"])
+                for j in judgments.values()
+            )
+        )
+
+        fresh_md = render_blind_review_sheet_markdown(self.qbank, self.corpus)
+        fresh_judgments = parse_blind_review_sheet(
+            fresh_md,
+            expected_query_bank_sha256=self.qbank["query_bank_sha256"],
+            expected_corpus_snapshot_sha256=self.corpus["corpus_snapshot_sha256"],
+        )
+        self.assertEqual(len(fresh_judgments), 32)
+        self.assertTrue(all(j["decision"] == "PENDING" and not j["human_reviewed"] for j in fresh_judgments.values()))
 
     def test_transfer_relevant_empty_and_unresolved_preserves_unrelated_data_and_provenance(self):
+        fresh_sheet_md = render_blind_review_sheet_markdown(self.qbank, self.corpus)
         md = self._replace_judgment(
-            self.sheet_md,
+            fresh_sheet_md,
             "EQ-01",
             "- **Decision:** `RELEVANT`\n"
             "- **Relevant Cases (R(q)):** `[CASE-PUMP-001]`\n"
@@ -367,7 +411,7 @@ class WS104aReviewSheetTransferTests(unittest.TestCase):
             expected_query_bank_sha256=self.qbank["query_bank_sha256"],
             expected_corpus_snapshot_sha256=self.corpus["corpus_snapshot_sha256"],
         )
-        base_labels = copy.deepcopy(self.labels)
+        base_labels = build_provisional_labeling_dataset(self.qbank, self.corpus)
         base_labels["queries"][3]["custom_note_preserved"] = "keep-me"
 
         updated, summary = apply_review_judgments_to_dataset(
@@ -407,7 +451,7 @@ class WS104aReviewSheetTransferTests(unittest.TestCase):
         self.assertEqual(q3["relevant_case_references"], [])
 
         # Refuses accidental downgrade back to PENDING without allow_reset_labeled=True
-        pending_judgments = parse_blind_review_sheet(self.sheet_md)
+        pending_judgments = parse_blind_review_sheet(fresh_sheet_md)
         with self.assertRaises(LabelingValidationError) as ctx_reset:
             apply_review_judgments_to_dataset(
                 updated,
@@ -520,7 +564,10 @@ class WS104aReviewSheetTransferTests(unittest.TestCase):
             td = Path(tmp)
             csv_p = td / "review.csv"
             lbl_p = td / "labels.json"
-            lbl_p.write_text(DEFAULT_LABELS_PATH.read_text(encoding="utf-8"), encoding="utf-8")
+            lbl_p.write_text(
+                json.dumps(build_provisional_labeling_dataset(self.qbank, self.corpus)),
+                encoding="utf-8",
+            )
             with csv_p.open("w", encoding="utf-8-sig", newline="") as handle:
                 writer = csv.DictWriter(handle, fieldnames=list(rows[0].keys()))
                 writer.writeheader()
@@ -577,8 +624,15 @@ class WS104aReviewSheetTransferTests(unittest.TestCase):
                 self.assertIn(cid, eligible)
                 self.assertEqual(eligible[cid]["equipment_class_id"], qcls)
 
-        # Confirm official human-label file stays strictly unreviewed
-        self.assertTrue(all(q.get("human_reviewed") is False for q in self.labels["queries"]))
+        # Confirm sealed AI draft/audit provenance remains isolated and never copied into human label_source
+        self.assertEqual(self.labels["approval_status"], "PROVISIONAL_DRAFT_NOT_FROZEN")
+        for q in self.labels["queries"]:
+            if q["track"] == "ranking":
+                self.assertEqual(q.get("label_source"), "ujjwal_blind_human_review")
+                self.assertTrue(q.get("human_reviewed") is True)
+            else:
+                self.assertFalse(q.get("human_reviewed"))
+                self.assertEqual(q.get("relevant_case_references"), [])
 
     def test_blind_execution_pack_has_zero_ai_bias_and_sealed_comparison_is_isolated(self):
         docs_dir = DEFAULT_BLIND_SHEET_PATH.parent
@@ -588,14 +642,21 @@ class WS104aReviewSheetTransferTests(unittest.TestCase):
             self.skipTest("Optional blind execution pack / sealed AI audit doc not present.")
 
         pack_text = pack_path.read_text(encoding="utf-8")
-        # 1. Parses natively via parse_blind_review_sheet for all 32 PENDING ranking queries
+        # 1. Parses natively via parse_blind_review_sheet for all 32 human-reviewed ranking queries
         parsed = parse_blind_review_sheet(
             pack_text,
             expected_query_bank_sha256=self.qbank["query_bank_sha256"],
             expected_corpus_snapshot_sha256=self.corpus["corpus_snapshot_sha256"],
         )
         self.assertEqual(len(parsed), 32)
-        self.assertTrue(all(v["decision"] == "PENDING" and v["human_reviewed"] is False for v in parsed.values()))
+        self.assertTrue(
+            all(
+                v["decision"] in {"RELEVANT", "EMPTY_RELEVANT", "UNRESOLVED"}
+                and v["human_reviewed"] is True
+                and bool(v["reason"])
+                for v in parsed.values()
+            )
+        )
 
         # 2. Zero AI decision/confidence/verdict/batching/shortlisting leakage in the blind pack
         forbidden_ai_markers = (

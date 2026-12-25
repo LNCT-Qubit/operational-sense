@@ -12,6 +12,7 @@ from retrieval.ws10_4a_labeling import (
     DEFAULT_CORPUS_SNAPSHOT_PATH,
     DEFAULT_LABELS_PATH,
     DEFAULT_QUERY_BANK_PATH,
+    build_provisional_labeling_dataset,
 )
 from retrieval.ws10_6_runner_adapter import (
     adapt_ws11_runner_payload,
@@ -35,6 +36,8 @@ def _build_fixture_inputs(corpus, qbank, base_labels):
             q["label_source"] = "test_adapter_fixture"
             q["ambiguity_or_unresolved"] = False
             q["unresolved_reason"] = None
+            q["partially_relevant_case_references"] = []
+            q["empty_relevance_confirmed"] = False
             q["relevant_case_references"] = [by_cls[q["equipment_class_id"]][0]]
 
     h_runs, f_runs = [], []
@@ -136,10 +139,11 @@ class WS106AdapterTests(unittest.TestCase):
         self.assertAlmostEqual(test_res1["overall"]["relative_lift"]["mrr_at_10"]["relative_improvement_pct"], 100.0)
 
     def test_unreviewed_labels_and_ev03_candidate_mismatch_and_rls_leak_caught(self):
-        # 1. Unreviewed base labels rejected
+        # 1. Unreviewed provisional labels rejected
+        unreviewed_labels = build_provisional_labeling_dataset(self.qbank, self.corpus)
         with self.assertRaises(ScoringValidationError):
             score_benchmark_runs(
-                self.base_labels,
+                unreviewed_labels,
                 self.h_runs,
                 self.f_runs,
                 query_bank=self.qbank,

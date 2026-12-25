@@ -176,6 +176,8 @@ class WS107FreezeTests(unittest.TestCase):
                     item["label_source"] = "synthetic_fixture_test"
                     item["ambiguity_or_unresolved"] = False
                     item["unresolved_reason"] = None
+                    item["partially_relevant_case_references"] = []
+                    item["empty_relevance_confirmed"] = False
                     item["relevant_case_references"] = [pool[0]]
                 if q1["query_id"] == "EQ-01":
                     q2["relevant_case_references"] = [pool[1]]
