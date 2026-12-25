@@ -19,6 +19,7 @@ from typing import Any, Mapping, Optional, Sequence
 from .metrics import mean
 from .sprint4_scoring import (
     ArmEvaluationContext,
+    ParityMismatchError,
     ScoringConfig,
     ScoringValidationError,
     evaluate_paired_comparison,
@@ -572,6 +573,96 @@ def render_sprint4_evaluation_report_markdown(
 def serialize_adapter_report(report: Mapping[str, Any]) -> str:
     """Deterministic JSON serialization for WS-10.6 adapter outputs."""
     return serialize_results_deterministic(report)
+
+
+def adapt_ws11_runner_payload(
+    runner_payload: Mapping[str, Any],
+    *,
+    corpus_snapshot: Mapping[str, Any],
+    eligible_universes_by_query: Optional[Mapping[str, Sequence[str]]] = None,
+    require_ev03_universe: bool = True,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Convert Ashi's ``sprint4_runner.py`` JSON payload into validated WS-10.6 arm run lists.
+
+    Preserves native score scales separately (`score_type`), checks ``unresolved_queries`` /
+    ``execution_errors`` honesty, and fails closed if full EV-03 candidate universes
+    (``eligible_candidate_ids``) are absent unless supplied explicitly via
+    ``eligible_universes_by_query``.
+    """
+    if not isinstance(runner_payload, Mapping):
+        raise ScoringValidationError("WS-11 runner payload must be a JSON object mapping.")
+    if "hybrid" not in runner_payload or "fts" not in runner_payload:
+        raise ScoringValidationError("WS-11 runner payload must include 'hybrid' and 'fts' run lists.")
+
+    ref_by_case_id = {
+        str(c["case_reference"]): str(c["case_reference"])
+        for c in corpus_snapshot.get("eligible_cases", [])
+    }
+
+    def _convert_arm(arm_name: str, rows: Any) -> list[dict[str, Any]]:
+        if not isinstance(rows, list):
+            raise ScoringValidationError(f"WS-11 runner payload '{arm_name}' must be a list.")
+        converted: list[dict[str, Any]] = []
+        for idx, row in enumerate(rows):
+            if not isinstance(row, Mapping):
+                raise ScoringValidationError(f"WS-11 {arm_name}[{idx}] must be an object.")
+            qid = row.get("query_id")
+            if not isinstance(qid, str) or not qid.strip():
+                raise ScoringValidationError(f"WS-11 {arm_name}[{idx}] missing query_id.")
+            org_id = row.get("organization_id") or runner_payload.get("organization_id")
+            if not org_id:
+                raise ScoringValidationError(f"WS-11 {arm_name} {qid}: missing organization_id.")
+
+            pool = row.get("eligible_candidate_ids")
+            if pool is None and eligible_universes_by_query is not None:
+                pool = eligible_universes_by_query.get(qid)
+            if pool is None:
+                if require_ev03_universe:
+                    raise ParityMismatchError(
+                        f"EV-03 parity incomplete for {qid} ({arm_name}): WS-11 runner payload lacks "
+                        "'eligible_candidate_ids' and ev03_parity_verified=False; top-3 results alone "
+                        "cannot establish EV-03 candidate-universe parity."
+                    )
+                pool = []
+
+            raw_results = row.get("results")
+            if not isinstance(raw_results, list):
+                raise ScoringValidationError(f"WS-11 {arm_name} {qid}: 'results' must be a list.")
+
+            scored_results: list[dict[str, Any]] = []
+            for r_idx, item in enumerate(raw_results):
+                if not isinstance(item, Mapping):
+                    raise ScoringValidationError(f"WS-11 {arm_name} {qid}.results[{r_idx}] must be an object.")
+                cref = item.get("case_reference") or item.get("case_id")
+                if not isinstance(cref, str) or not cref.strip():
+                    raise ScoringValidationError(
+                        f"WS-11 {arm_name} {qid}.results[{r_idx}] missing case_reference/case_id."
+                    )
+                cref = ref_by_case_id.get(cref.strip(), cref.strip())
+                score_val = item.get("similarity", item.get("raw_score", item.get("score")))
+                scored_results.append({
+                    "case_reference": cref,
+                    "case_id": str(item.get("case_id") or cref),
+                    "similarity": score_val,
+                    "score_type": item.get("score_type") or ("vector_similarity" if arm_name == "hybrid" else "fts_rank"),
+                })
+
+            converted.append({
+                "query_id": qid.strip(),
+                "organization_id": str(org_id),
+                "filters": dict(row.get("filters") or {}),
+                "eligible_candidate_ids": list(pool),
+                "scored_results": scored_results,
+                "returned_rows_meta": list(row.get("returned_rows_meta") or []),
+                "mode": row.get("mode", arm_name),
+                "fallback_used": row.get("fallback_used"),
+            })
+        return converted
+
+    return (
+        _convert_arm("hybrid", runner_payload["hybrid"]),
+        _convert_arm("fts", runner_payload["fts"]),
+    )
 
 
 def _load_runs_payload(path: Path) -> list[dict[str, Any]]:

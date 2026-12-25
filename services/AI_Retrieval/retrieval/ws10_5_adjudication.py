@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import copy
+import csv
 import json
 import re
 import sys
@@ -25,6 +26,9 @@ from .ws10_4a_labeling import (
     DEFAULT_QUERY_BANK_PATH,
     EXPECTED_LABELER_ID,
     PROTOCOL_VERSION,
+    _scan_forbidden_contamination,
+    apply_review_judgments_to_dataset,
+    build_provisional_labeling_dataset,
     canonical_sha256,
     validate_labeling_dataset,
 )
@@ -580,6 +584,181 @@ def build_third_reviewer_decision_template(merged_bundle: Mapping[str, Any]) -> 
     return out
 
 
+REQUIRED_SECOND_CSV_COLUMNS = (
+    "query_id",
+    "case_id",
+    "relevance_label",
+    "rationale",
+    "labeler_id",
+    "labeled_at_utc",
+)
+
+
+def load_second_labeler_csv(
+    csv_path: Path,
+    *,
+    query_bank: Mapping[str, Any],
+    corpus_snapshot: Mapping[str, Any],
+    allow_incomplete_preview: bool = False,
+) -> dict[str, Any]:
+    """Load Ashi's WS-10.4b CSV into a WS-10.4a-compatible dataset for WS-10.5 merge.
+
+    Accepts ``RELEVANT`` / ``1``, ``EMPTY_RELEVANT`` / ``0``, and ``UNRESOLVED``.
+    Fails closed on header-only CSVs, mismatched snapshot/labeler provenance,
+    mixed per-query statuses, or missing ranking queries unless previewing.
+    """
+    path = Path(csv_path)
+    if not path.exists():
+        raise AdjudicationError(f"Second-reviewer CSV not found: {path}")
+
+    with path.open("r", encoding="utf-8-sig", newline="") as handle:
+        reader = csv.DictReader(handle)
+        if not reader.fieldnames:
+            raise AdjudicationError(f"Second-reviewer CSV is missing a header row: {path}")
+        fieldnames = [f.strip() for f in reader.fieldnames]
+        missing_cols = [col for col in REQUIRED_SECOND_CSV_COLUMNS if col not in fieldnames]
+        if missing_cols:
+            raise AdjudicationError(f"Second-reviewer CSV missing columns {missing_cols}: {path}")
+        rows = [
+            {k.strip(): (v or "").strip() for k, v in raw.items() if k is not None}
+            for raw in reader
+            if any((v or "").strip() for v in raw.values())
+        ]
+
+    if not rows:
+        raise AdjudicationError(f"Second-reviewer CSV has 0 label rows (header-only): {path}")
+
+    queries_by_id = {q["query_id"]: q for q in query_bank["queries"]}
+    eligible_refs = {c["case_reference"] for c in corpus_snapshot.get("eligible_cases", [])}
+    grouped: dict[str, dict[str, Any]] = {}
+    labeler_ids: set[str] = set()
+
+    for idx, row in enumerate(rows, start=2):
+        _scan_forbidden_contamination(row, f"ws10_4b_csv_row[{idx}]")
+        qid = row.get("query_id", "")
+        if qid not in queries_by_id:
+            raise AdjudicationError(f"Row {idx}: unknown query_id {qid!r} in WS-10.4b CSV.")
+        if queries_by_id[qid].get("track") != "ranking":
+            raise AdjudicationError(f"Row {idx}: behavior query {qid} cannot be assigned ranking CSV labels.")
+        labeler = row.get("labeler_id", "")
+        if not labeler or labeler.lower() == EXPECTED_LABELER_ID.lower():
+            raise AdjudicationError(
+                f"Row {idx}: WS-10.4b CSV labeler_id {labeler!r} must be an independent non-Ujjwal reviewer."
+            )
+        labeler_ids.add(labeler)
+
+        raw_label = row.get("relevance_label", "").upper()
+        if raw_label in {"RELEVANT", "1"}:
+            norm_label = "RELEVANT"
+        elif raw_label in {"EMPTY_RELEVANT", "0", "NOT_RELEVANT"}:
+            norm_label = "EMPTY_RELEVANT"
+        elif raw_label == "UNRESOLVED":
+            norm_label = "UNRESOLVED"
+        else:
+            raise AdjudicationError(
+                f"Row {idx} ({qid}): unsupported relevance_label {row.get('relevance_label')!r}; "
+                "expected RELEVANT/1, EMPTY_RELEVANT/0, or UNRESOLVED."
+            )
+
+        case_ref = row.get("case_id", "")
+        if norm_label == "RELEVANT":
+            if not case_ref or case_ref not in eligible_refs:
+                raise AdjudicationError(
+                    f"Row {idx} ({qid}): RELEVANT row must name an eligible case_reference; got {case_ref!r}."
+                )
+        elif case_ref and case_ref not in eligible_refs:
+            raise AdjudicationError(f"Row {idx} ({qid}): unknown case_id {case_ref!r}.")
+
+        rationale = row.get("rationale", "")
+        if not rationale:
+            raise AdjudicationError(f"Row {idx} ({qid}): rationale is required for auditability.")
+
+        bucket = grouped.setdefault(
+            qid,
+            {
+                "statuses": set(),
+                "relevant": [],
+                "non_relevant": [],
+                "rationales": [],
+                "timestamps": [],
+            },
+        )
+        bucket["statuses"].add(norm_label)
+        if norm_label == "RELEVANT" and case_ref not in bucket["relevant"]:
+            bucket["relevant"].append(case_ref)
+        elif case_ref and case_ref not in bucket["non_relevant"]:
+            bucket["non_relevant"].append(case_ref)
+        if rationale not in bucket["rationales"]:
+            bucket["rationales"].append(rationale)
+        if row.get("labeled_at_utc"):
+            bucket["timestamps"].append(row["labeled_at_utc"])
+
+    if len(labeler_ids) != 1:
+        raise AdjudicationError(f"WS-10.4b CSV must have exactly one consistent labeler_id; got {sorted(labeler_ids)}.")
+    second_labeler = next(iter(labeler_ids))
+
+    missing_ranking = [
+        q["query_id"]
+        for q in query_bank["queries"]
+        if q.get("track") == "ranking" and q["query_id"] not in grouped
+    ]
+    if missing_ranking and not allow_incomplete_preview:
+        raise AdjudicationError(
+            f"WS-10.4b CSV is incomplete; missing ranking queries: {missing_ranking}."
+        )
+
+    review_judgments: dict[str, dict[str, Any]] = {}
+    latest_ts: Optional[str] = None
+    for q in query_bank["queries"]:
+        if q.get("track") != "ranking":
+            continue
+        qid = q["query_id"]
+        bucket = grouped.get(qid)
+        if bucket is None:
+            review_judgments[qid] = {
+                "query_id": qid,
+                "decision": "PENDING",
+                "relevant_case_references": [],
+                "partially_relevant_case_references": [],
+                "reason": "",
+                "human_reviewed": False,
+            }
+            continue
+        statuses = bucket["statuses"]
+        if len(statuses) > 1:
+            raise AdjudicationError(
+                f"Query {qid} mixes incompatible CSV statuses {sorted(statuses)} in {path}."
+            )
+        status = next(iter(statuses))
+        if bucket["timestamps"]:
+            latest_ts = bucket["timestamps"][-1]
+        review_judgments[qid] = {
+            "query_id": qid,
+            "decision": status,
+            "relevant_case_references": bucket["relevant"] if status == "RELEVANT" else [],
+            "partially_relevant_case_references": bucket["non_relevant"],
+            "reason": " | ".join(bucket["rationales"]),
+            "human_reviewed": True,
+        }
+
+    base_ds = build_provisional_labeling_dataset(query_bank, corpus_snapshot)
+    converted, _ = apply_review_judgments_to_dataset(
+        base_ds,
+        review_judgments,
+        query_bank=query_bank,
+        corpus_snapshot=corpus_snapshot,
+        timestamp_utc=latest_ts,
+    )
+    converted["workstream"] = "WS-10.4b"
+    converted["approval_status"] = "INDEPENDENT_LABEL_CSV_IMPORT"
+    converted["labeler_id"] = second_labeler
+    for rec in converted["queries"]:
+        rec["labeler_id"] = second_labeler
+        if rec.get("human_reviewed"):
+            rec["label_source"] = "ashi_ws10_4b_csv_import"
+    return converted
+
+
 def _write_json(path: Path, payload: Mapping[str, Any] | Sequence[Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
@@ -591,7 +770,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
     p_merge = sub.add_parser("merge", help="Merge WS-10.4a and WS-10.4b label files and log disagreements")
     p_merge.add_argument("--first", type=Path, default=DEFAULT_LABELS_PATH)
-    p_merge.add_argument("--second", type=Path, required=True)
+    second_group = p_merge.add_mutually_exclusive_group(required=True)
+    second_group.add_argument("--second", type=Path, default=None)
+    second_group.add_argument("--second-csv", type=Path, default=None)
     p_merge.add_argument("--query-bank", type=Path, default=DEFAULT_QUERY_BANK_PATH)
     p_merge.add_argument("--corpus", type=Path, default=DEFAULT_CORPUS_SNAPSHOT_PATH)
     p_merge.add_argument("--out", type=Path, required=True)
@@ -619,12 +800,21 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         corpus = json.loads(Path(args.corpus).read_text(encoding="utf-8"))
         if args.command == "merge":
             first_ds = json.loads(Path(args.first).read_text(encoding="utf-8"))
-            second_ds = json.loads(Path(args.second).read_text(encoding="utf-8"))
+            if args.second_csv is not None:
+                second_ds = load_second_labeler_csv(
+                    args.second_csv,
+                    query_bank=qbank,
+                    corpus_snapshot=corpus,
+                    allow_incomplete_preview=args.allow_incomplete_preview,
+                )
+            else:
+                second_ds = json.loads(Path(args.second).read_text(encoding="utf-8"))
             merged = merge_independent_label_sets(
                 first_ds,
                 second_ds,
                 query_bank=qbank,
                 corpus_snapshot=corpus,
+                second_labeler=str(second_ds.get("labeler_id") or EXPECTED_SECOND_LABELER_ID),
                 allow_incomplete_preview=args.allow_incomplete_preview,
             )
             _write_json(args.out, merged)

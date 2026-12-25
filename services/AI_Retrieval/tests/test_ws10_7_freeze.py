@@ -263,6 +263,26 @@ class WS107FreezeTests(unittest.TestCase):
             self.assertIn("Primary MRR Window:** `MRR@3`", md)
             self.assertIn("evaluated split `Test` (`26` ranking queries:", md)
 
+            # Domain 4 WS-06 violation (REVOKED/REJECTED case in eligible pool) must block G3
+            bad_cs = json.loads(cs_p.read_text(encoding="utf-8"))
+            bad_cs["eligible_cases"][0]["case_status"] = "REVOKED"
+            bad_cs_p = td / "bad_cs.json"
+            bad_cs_p.write_text(json.dumps(bad_cs), encoding="utf-8")
+            bad_rep = check_g3_readiness(
+                protocol_path=proto,
+                query_bank_path=qb_p,
+                corpus_snapshot_path=bad_cs_p,
+                adjudicated_labels_path=adj_p,
+                approvals={"OD-05": True, "OD-06": True, "OD-07": True, "OD-17": True},
+                shared_ws03_verified=True,
+                baseline_sql_locked=True,
+                baseline_sql_path=bsql,
+                primary_mrr_k=3,
+                protocol_status_override="APPROVED",
+            )
+            self.assertFalse(bad_rep["g3_ready"])
+            self.assertIn("Domain 4 WS-06", "\n".join(bad_rep["blockers"]))
+
 
 if __name__ == "__main__":
     unittest.main()

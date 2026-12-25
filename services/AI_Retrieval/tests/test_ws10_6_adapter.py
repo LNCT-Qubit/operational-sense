@@ -14,6 +14,7 @@ from retrieval.ws10_4a_labeling import (
     DEFAULT_QUERY_BANK_PATH,
 )
 from retrieval.ws10_6_runner_adapter import (
+    adapt_ws11_runner_payload,
     main as ws10_6_cli_main,
     render_sprint4_evaluation_report_markdown,
     score_benchmark_runs,
@@ -388,6 +389,75 @@ class WS106AdapterTests(unittest.TestCase):
             md_legacy = render_sprint4_evaluation_report_markdown(legacy_payload)
             self.assertIn("Unavailable", md_legacy)
             self.assertIn("Subgroup Breakdowns", render_sprint4_evaluation_report_markdown(json.loads(outp.read_text(encoding="utf-8"))))
+
+    def test_adapt_ws11_runner_payload_bridges_schema_and_fails_closed_without_ev03(self):
+        org_id = self.corpus["eligible_cases"][0]["organization_id"]
+        universes = {r["query_id"]: r["eligible_candidate_ids"] for r in self.h_runs}
+        dev_qids = {q["query_id"] for q in self.qbank["queries"] if q["split"] == "Dev"}
+        payload = {
+            "organization_id": org_id,
+            "ev03_parity_verified": False,
+            "hybrid": [
+                {
+                    "query_id": r["query_id"],
+                    "filters": r["filters"],
+                    "mode": "hybrid",
+                    "fallback_used": False,
+                    "results": [
+                        {
+                            "case_reference": cid,
+                            "case_id": cid,
+                            "score": 0.9 - idx * 0.05,
+                            "score_type": "vector_similarity",
+                        }
+                        for idx, cid in enumerate(r["ranked_ids"][:3])
+                    ],
+                }
+                for r in self.h_runs
+                if r["query_id"] in dev_qids
+            ],
+            "fts": [
+                {
+                    "query_id": r["query_id"],
+                    "filters": r["filters"],
+                    "mode": "fts",
+                    "fallback_used": False,
+                    "results": [
+                        {
+                            "case_reference": cid,
+                            "case_id": cid,
+                            "score": 12.0 - idx,
+                            "score_type": "fts_rank",
+                        }
+                        for idx, cid in enumerate(r["ranked_ids"][:3])
+                    ],
+                }
+                for r in self.f_runs
+                if r["query_id"] in dev_qids
+            ],
+        }
+
+        # Missing EV-03 eligible_candidate_ids must fail closed by default
+        with self.assertRaises(ParityMismatchError):
+            adapt_ws11_runner_payload(payload, corpus_snapshot=self.corpus)
+
+        h_conv, f_conv = adapt_ws11_runner_payload(
+            payload,
+            corpus_snapshot=self.corpus,
+            eligible_universes_by_query=universes,
+        )
+        self.assertEqual(h_conv[0]["scored_results"][0]["score_type"], "vector_similarity")
+        self.assertEqual(f_conv[0]["scored_results"][0]["score_type"], "fts_rank")
+        rep = score_benchmark_runs(
+            self.labels,
+            h_conv,
+            f_conv,
+            query_bank=self.qbank,
+            corpus_snapshot=self.corpus,
+            split_filter="Dev",
+        )
+        self.assertEqual(rep["overall"]["hybrid"]["primary_mrr_k"], 3)
+        self.assertTrue(rep["ev04_recomputation_verified"])
 
 
 if __name__ == "__main__":

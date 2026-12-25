@@ -2,10 +2,15 @@
 from __future__ import annotations
 
 import copy
+import csv
+import io
 import json
+import tempfile
 import unittest
+from pathlib import Path
 
 from retrieval.ws10_4a_labeling import (
+    DEFAULT_BLIND_CSV_PATH,
     DEFAULT_BLIND_SHEET_PATH,
     DEFAULT_CORPUS_SNAPSHOT_PATH,
     DEFAULT_LABELS_PATH,
@@ -16,9 +21,12 @@ from retrieval.ws10_4a_labeling import (
     extract_blind_corpus_from_seed_sql,
     extract_query_bank_from_ws10_3,
     main as ws10_4a_cli_main,
+    parse_blind_review_csv,
     parse_blind_review_sheet,
+    render_blind_review_csv,
     render_blind_review_sheet_markdown,
     to_scoring_relevant_map,
+    validate_corpus_snapshot,
     validate_labeling_dataset,
 )
 
@@ -476,6 +484,164 @@ class WS104aReviewSheetTransferTests(unittest.TestCase):
     def test_cli_import_review_dry_run_on_unreviewed_sheet_succeeds_with_zero_transfers(self):
         rc = ws10_4a_cli_main(["import-review", "--dry-run"])
         self.assertEqual(rc, 0)
+
+    def test_domain4_ws06_corpus_snapshot_validation_and_lifecycle_exclusions(self):
+        summary = validate_corpus_snapshot(self.corpus, require_domain4_metadata=True)
+        self.assertTrue(summary["valid_snapshot"])
+        self.assertEqual(summary["eligible_count"], 57)
+        self.assertEqual(len(self.corpus["case_provenance_index"]), 57)
+        self.assertEqual(set(self.corpus["eligibility_criteria"]["excluded_lifecycle_statuses"]), {"DRAFT", "SUBMITTED", "UNDER_REVIEW", "REJECTED", "REVOKED"})
+
+        for bad_status in ("REJECTED", "REVOKED", "SUBMITTED", "DRAFT"):
+            bad = copy.deepcopy(self.corpus)
+            bad["eligible_cases"][0]["case_status"] = bad_status
+            with self.assertRaises(LabelingValidationError):
+                validate_corpus_snapshot(bad, require_domain4_metadata=True)
+
+    def test_blind_csv_export_parse_and_cli_import_workflow(self):
+        csv_text = render_blind_review_csv(self.qbank, self.corpus)
+        parsed_default = parse_blind_review_csv(csv_text)
+        self.assertEqual(len(parsed_default), 32)
+        self.assertTrue(all(v["decision"] == "PENDING" for v in parsed_default.values()))
+
+        rows = list(csv.DictReader(io.StringIO(csv_text)))
+        rows[0]["decision"] = "RELEVANT"
+        rows[0]["relevant_case_references"] = "CASE-PUMP-001"
+        rows[0]["rationale"] = "Confirmed cause/failure mode match."
+        rows[0]["human_reviewed"] = "true"
+        rows[1]["decision"] = "EMPTY_RELEVANT"
+        rows[1]["rationale"] = "No matching cause/mode in blind pool."
+        rows[1]["human_reviewed"] = "true"
+        rows[2]["decision"] = "UNRESOLVED"
+        rows[2]["rationale"] = "Equally plausible differential mechanisms."
+        rows[2]["human_reviewed"] = "true"
+
+        with tempfile.TemporaryDirectory() as tmp:
+            td = Path(tmp)
+            csv_p = td / "review.csv"
+            lbl_p = td / "labels.json"
+            lbl_p.write_text(DEFAULT_LABELS_PATH.read_text(encoding="utf-8"), encoding="utf-8")
+            with csv_p.open("w", encoding="utf-8-sig", newline="") as handle:
+                writer = csv.DictWriter(handle, fieldnames=list(rows[0].keys()))
+                writer.writeheader()
+                writer.writerows(rows)
+
+            self.assertEqual(
+                ws10_4a_cli_main(["import-review", "--csv", str(csv_p), "--labels", str(lbl_p)]),
+                0,
+            )
+            saved = json.loads(lbl_p.read_text(encoding="utf-8"))
+            by_q = {q["query_id"]: q for q in saved["queries"]}
+            self.assertEqual(by_q["EQ-01"]["relevant_case_references"], ["CASE-PUMP-001"])
+            self.assertEqual(by_q["EQ-02"]["empty_relevance_confirmed"], True)
+            self.assertEqual(by_q["EQ-03"]["labeling_status"], "UNRESOLVED_AMBIGUOUS")
+            self.assertEqual(
+                ws10_4a_cli_main(["export-blind-csv", "--out", str(td / "reexported.csv")]),
+                0,
+            )
+
+    def test_ai_assisted_draft_and_audit_csvs_preserve_human_pending_isolation(self):
+        eval_dir = DEFAULT_LABELS_PATH.parent
+        draft_csv = eval_dir / "ws10_4a_ai_assisted_labels_draft.csv"
+        audit_csv = eval_dir / "ws10_4a_ai_assisted_audit.csv"
+        if not draft_csv.is_file() or not audit_csv.is_file():
+            self.skipTest("Optional AI-assisted draft/audit CSVs not present.")
+
+        eligible = {c["case_reference"]: c for c in self.corpus["eligible_cases"]}
+        excluded = set(self.corpus["excluded_quarantined_demo_org"]) | set(
+            self.corpus["excluded_other_tenant_plant_b"]
+        )
+        ranking_q = {q["query_id"]: q for q in self.qbank["queries"] if q["track"] == "ranking"}
+
+        with draft_csv.open("r", encoding="utf-8") as handle:
+            d_rows = list(csv.DictReader(handle))
+        with audit_csv.open("r", encoding="utf-8") as handle:
+            a_rows = list(csv.DictReader(handle))
+
+        self.assertEqual(len(d_rows), 32)
+        self.assertEqual(len(a_rows), 32)
+        self.assertEqual({r["query_id"] for r in d_rows}, set(ranking_q))
+        self.assertEqual({r["query_id"] for r in a_rows}, set(ranking_q))
+
+        for dr, ar in zip(d_rows, a_rows):
+            self.assertEqual(dr["decision"], "PENDING")
+            self.assertEqual(dr["human_reviewed"], "false")
+            self.assertEqual(ar["official_human_decision"], "PENDING")
+            self.assertEqual(ar["human_reviewed"], "false")
+            qcls = ranking_q[dr["query_id"]]["equipment_class_id"]
+            for cid in (
+                [x for x in dr["ai_proposed_relevant_cases"].split(";") if x]
+                + [x for x in dr["ai_proposed_partially_relevant_cases"].split(";") if x]
+            ):
+                self.assertNotIn(cid, excluded)
+                self.assertIn(cid, eligible)
+                self.assertEqual(eligible[cid]["equipment_class_id"], qcls)
+
+        # Confirm official human-label file stays strictly unreviewed
+        self.assertTrue(all(q.get("human_reviewed") is False for q in self.labels["queries"]))
+
+    def test_blind_execution_pack_has_zero_ai_bias_and_sealed_comparison_is_isolated(self):
+        docs_dir = DEFAULT_BLIND_SHEET_PATH.parent
+        pack_path = docs_dir / "WS-10.4a_Human_Review_Execution_Pack.md"
+        sealed_audit_path = docs_dir / "WS-10.4a_AI_Assisted_Draft_Quality_Audit.md"
+        if not pack_path.is_file() or not sealed_audit_path.is_file():
+            self.skipTest("Optional blind execution pack / sealed AI audit doc not present.")
+
+        pack_text = pack_path.read_text(encoding="utf-8")
+        # 1. Parses natively via parse_blind_review_sheet for all 32 PENDING ranking queries
+        parsed = parse_blind_review_sheet(
+            pack_text,
+            expected_query_bank_sha256=self.qbank["query_bank_sha256"],
+            expected_corpus_snapshot_sha256=self.corpus["corpus_snapshot_sha256"],
+        )
+        self.assertEqual(len(parsed), 32)
+        self.assertTrue(all(v["decision"] == "PENDING" and v["human_reviewed"] is False for v in parsed.values()))
+
+        # 2. Zero AI decision/confidence/verdict/batching/shortlisting leakage in the blind pack
+        forbidden_ai_markers = (
+            "UPHOLD_WITH_CAUTION",
+            "UPHOLD_UNRESOLVED",
+            "UPHOLD",
+            "AI Provisional",
+            "Proposed R(q)",
+            "PROPOSED RELEVANT",
+            "NEAR-MISS / EXCLUDED",
+            "Audit Verdict",
+            "Audit Reasoning",
+            "False-Positive Risk",
+            "Batch 1",
+            "Batch 2",
+            "Batch 3",
+            "OD-06 Proxy Warning",
+        )
+        for marker in forbidden_ai_markers:
+            self.assertNotIn(marker, pack_text, f"Blind pack must not expose {marker!r}")
+
+        # 3. Every eligible case (all 57 across classes) & required blind evidence fields are present
+        for c in self.corpus["eligible_cases"]:
+            self.assertIn(c["case_reference"], pack_text)
+        for required_field in (
+            "Exact Sanitized Query Text",
+            "Operating Conditions & Severity",
+            "Contradictory / Alternative Causes & Differential Evidence",
+            "Completion Status:",
+        ):
+            self.assertIn(required_field, pack_text)
+
+        # 4. Separate sealed comparison doc holds all 6 comparison columns + post-lock seal rule + EQ-18/22/28 UNRESOLVED
+        sealed_text = sealed_audit_path.read_text(encoding="utf-8")
+        self.assertIn("SEALED ARTIFACT — DO NOT OPEN BEFORE HUMAN FIRST-PASS REVIEW IS RECORDED & LOCKED", sealed_text)
+        for col in (
+            "Original Provisional AI Decision",
+            "Confidence",
+            "Independent Audit Verdict",
+            "Candidate Matches",
+            "False-Positive Cautions",
+            "AI Draft Rationale",
+        ):
+            self.assertIn(col, sealed_text)
+        for qid in ("EQ-18", "EQ-22", "EQ-28"):
+            self.assertIn(f"| **`{qid}`** | `UNRESOLVED` |", sealed_text)
 
 
 if __name__ == "__main__":
