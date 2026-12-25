@@ -193,7 +193,11 @@ async function authedJson<T>(path: string, init: RequestInit = {}, signal?: Abor
       }
       throw new DraftApiError(res.status, message, code);
     }
-    return (await res.json()) as T;
+    try {
+      return (await res.json()) as T;
+    } catch {
+      throw new DraftApiError(res.status, 'Unexpected response', 'UNEXPECTED_RESPONSE');
+    }
   } catch (err) {
     if (err instanceof DraftApiError) throw err;
     throw new DraftApiError(
@@ -233,15 +237,29 @@ export async function resolveServerSubsystemId(
   }
 }
 
-export function searchSimilarCases(payload: SearchSimilarPayload, signal?: AbortSignal): Promise<SearchSimilarResponse> {
-  return authedJson<SearchSimilarResponse>(
+function assertSearchResponse(data: unknown): SearchSimilarResponse {
+  if (
+    !data ||
+    typeof data !== 'object' ||
+    !Array.isArray((data as SearchSimilarResponse).matches) ||
+    typeof (data as SearchSimilarResponse).no_evidence !== 'boolean' ||
+    typeof (data as SearchSimilarResponse).evidence_strength !== 'string'
+  ) {
+    throw new DraftApiError(200, 'Unexpected response', 'UNEXPECTED_RESPONSE');
+  }
+  return data as SearchSimilarResponse;
+}
+
+export async function searchSimilarCases(payload: SearchSimilarPayload, signal?: AbortSignal): Promise<SearchSimilarResponse> {
+  const data = await authedJson<unknown>(
     '/api/v1/search/similar',
     { method: 'POST', body: JSON.stringify(payload) },
     signal,
   );
+  return assertSearchResponse(data);
 }
 
-export function searchHybridCases(
+export async function searchHybridCases(
   params: {
     q: string;
     equipment_class_id?: string | null;
@@ -258,7 +276,8 @@ export function searchHybridCases(
   }
   if (params.mode) qs.set('mode', params.mode);
   if (params.limit) qs.set('limit', String(params.limit));
-  return authedJson<SearchSimilarResponse>(`/api/v1/search/cases?${qs.toString()}`, { method: 'GET' }, signal);
+  const data = await authedJson<unknown>(`/api/v1/search/cases?${qs.toString()}`, { method: 'GET' }, signal);
+  return assertSearchResponse(data);
 }
 
 export function requestNextCheck(

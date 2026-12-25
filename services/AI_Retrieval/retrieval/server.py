@@ -314,11 +314,13 @@ class _Handler(BaseHTTPRequestHandler):
                     embedding_dimension=service.dimension,
                 )
 
+            min_sim = None if mode == "keyword_baseline" else self.server.emb_settings.min_similarity
             strict_eligible = [
                 r
                 for r in raw_strict
                 if eligibility.evidence_level(r.get("case_status"), r.get("retrieval_eligibility"), include_demo=False)
                 == eligibility.TRUSTED
+                and (min_sim is None or float(r.get("similarity") or 0.0) >= min_sim)
             ]
             strict_ranked = rank_eligible_candidates(strict_eligible)[:top_k]
 
@@ -364,6 +366,7 @@ class _Handler(BaseHTTPRequestHandler):
                         r.get("case_status"), r.get("retrieval_eligibility"), include_demo=False
                     )
                     == eligibility.TRUSTED
+                    and (min_sim is None or float(r.get("similarity") or 0.0) >= min_sim)
                 ]
                 relaxed_ranked = rank_eligible_candidates(relaxed_eligible)[: max(0, top_k - len(strict_ranked))]
 
