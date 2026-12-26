@@ -26,6 +26,7 @@ export function createCaseRouter(jwtSecret: string, service: CaseService) {
   router.post('/:id/troubleshoot/next', anyRole as any, h.proposeNextCheck as any);
   router.get('/:id/troubleshoot/steps', anyRole as any, h.listGuidedSteps as any);
   router.post('/:id/troubleshoot/steps', anyRole as any, h.logGuidedStep as any);
+  router.post('/:id/troubleshoot/approvals', reviewerRole as any, h.approveGuidedStep as any);
   router.post('/:id/resolve', anyRole as any, h.resolveCase as any);
 
   // S3-09 / Migration 019 canonical lifecycle routes.

@@ -1,10 +1,11 @@
 import { randomUUID } from 'node:crypto';
-import { ApiError, badRequest, conflict, forbidden } from '../../http/errors';
+import { ApiError, badRequest, conflict, forbidden, notFound } from '../../http/errors';
 import { withTenant, type PoolLike, type Queryable } from '../../database/tenant';
 import { isUuid, type Role } from '../../middleware/auth';
 import { modelJoin, readEvidence, readSteps } from '../retrieval/evidence';
 import { mapLifecyclePgError, planDecision, planReopen, planSubmit, redactCaseForViewer, REVIEWER_ROLES } from './case-lifecycle';
 import type {
+  ApproveGuidedStepInput,
   CandidateTroubleshootingStep,
   CaseDecisionResult,
   CaseDecisionRow,
@@ -17,6 +18,7 @@ import type {
   DecisionEvidenceRef,
   EvidenceKind,
   GuidedSessionStepRow,
+  GuidedStepApproval,
   LockedCaseState,
   LogGuidedStepInput,
   OperationalCaseRow,
@@ -362,7 +364,7 @@ export async function applyCaseDecisionInTx(
           AND actor = $3
           AND (
             (
-              action IN ('CASE_REOPENED', 'CASE_SUBMITTED', 'CASE_RESUBMITTED')
+              action IN ('CASE_REOPENED', 'CASE_SUBMITTED', 'CASE_RESUBMITTED', 'CASE_SUBMITTED_FOR_VERIFICATION')
               AND (details->>'new_review_cycle' = $4::text OR details->>'review_cycle' = $4::text)
             )
             OR (
@@ -432,6 +434,11 @@ export async function applyCaseDecisionInTx(
     throw conflict('CONFLICT', 'A conflicting decision already exists for this case.');
   }
   const decisionId = hist.rows[0].decision_id as string;
+
+  // A second approval must not rewrite what the first approver signed (draft edits or refined_fields).
+  if (decision === 'APPROVED' && locked.state.approvalCount > 0 && params.caseFieldUpdates) {
+    await assertContentUnchanged(db, organizationId, caseId, params.caseFieldUpdates);
+  }
 
   // 5. Link append-only evidence rows.
   for (const ev of params.evidence) {
@@ -667,6 +674,17 @@ export async function applyCaseDecisionInTx(
     required_approvals: plan.requiredApprovals,
     reason: decision === 'APPROVED' ? null : params.comment,
     evidence_count: params.evidence.length,
+    // Preserve the actual evidence references in the immutable audit event.
+    // The review-history reader consumes evidenceRef; evidenceRefs retains every
+    // reference when a reviewer relies on more than one item.
+    ...(params.evidence.length > 0
+      ? {
+          evidenceRef: `${caseId}/${params.evidence[0].kind.toUpperCase()}/${params.evidence[0].id}`,
+          evidenceRefs: params.evidence.map(
+            (item) => `${caseId}/${item.kind.toUpperCase()}/${item.id}`,
+          ),
+        }
+      : {}),
     ...(params.draftId ? { draft_id: params.draftId } : {}),
   });
 
@@ -688,6 +706,39 @@ export async function applyCaseDecisionInTx(
     review_cycle: plan.reviewCycle,
     pending_second_approval: decision === 'APPROVED' && !plan.finalVerified,
   };
+}
+
+const contentLocked = () =>
+  conflict(
+    'CONTENT_LOCKED_PENDING_SECOND_APPROVAL',
+    'This case already has one approval, so its content cannot change. Approve it unchanged, or reject it and revise.',
+  );
+
+/** Mirrors the COALESCE rules of the approval UPDATE: blank values keep the stored column. */
+async function assertContentUnchanged(
+  db: Queryable,
+  organizationId: string,
+  caseId: string,
+  f: NonNullable<ApplyCaseDecisionParams['caseFieldUpdates']>,
+): Promise<void> {
+  const same = await db.query(
+    `SELECT 1 FROM operational_case
+      WHERE organization_id = $1 AND case_id = $2
+        AND equipment_class_id = $3
+        AND subsystem_id IS NOT DISTINCT FROM COALESCE($4, subsystem_id)
+        AND subsystem_source_label IS NOT DISTINCT FROM COALESCE(NULLIF(btrim($5), ''), subsystem_source_label)
+        AND symptom_text IS NOT DISTINCT FROM COALESCE(NULLIF(btrim($6), ''), NULLIF(btrim($7), ''), symptom_text)
+        AND primary_suspected_cause IS NOT DISTINCT FROM COALESCE(NULLIF(btrim($8), ''), primary_suspected_cause)
+        AND confirmed_cause IS NOT DISTINCT FROM COALESCE(NULLIF(btrim($8), ''), confirmed_cause)
+        AND corrective_action_text IS NOT DISTINCT FROM COALESCE(NULLIF(btrim($9), ''), corrective_action_text)
+        AND required_spares_text IS NOT DISTINCT FROM COALESCE(NULLIF(btrim($10), ''), required_spares_text)
+        AND observed_outcome IS NOT DISTINCT FROM COALESCE($11, observed_outcome)`,
+    [
+      organizationId, caseId, f.equipmentClassId, f.subsystemId, f.subsystemSourceLabel, f.symptom,
+      f.observation, f.probableCause, f.actionTaken, f.partsUsed, f.observedOutcome,
+    ],
+  );
+  if (!same.rows[0]) throw contentLocked();
 }
 
 export class PostgresCaseStore implements CaseStore {
@@ -910,6 +961,10 @@ export class PostgresCaseStore implements CaseStore {
         } else if (!REVIEWER_ROLES.has(actorRole)) {
           throw forbidden('Only a supervisor, reliability engineer, or admin can edit metadata on a case under review.');
         }
+        // Both approvers must sign off on the same content.
+        if (state.status !== 'DRAFT' && state.approvalCount > 0) {
+          throw contentLocked();
+        }
 
         const sets: string[] = [];
         const values: unknown[] = [organizationId, caseId, state.status, state.reviewCycle];
@@ -1088,6 +1143,30 @@ export class PostgresCaseStore implements CaseStore {
     });
   }
 
+  approveGuidedStep(
+    organizationId: string,
+    approverId: string,
+    approverRole: ReviewerRole,
+    caseId: string,
+    input: ApproveGuidedStepInput,
+  ): Promise<GuidedStepApproval | null> {
+    return withMappedPgErrors(() =>
+      withTenant(this.pool, organizationId, async (db) => {
+        const locked = await lockCase(db, organizationId, caseId);
+        if (!locked) return null;
+        if (locked.state.createdBy === approverId) {
+          throw new ApiError(403, 'SELF_APPROVAL_PROHIBITED', 'Reviewers cannot approve steps on a case they created.');
+        }
+        const approval = { ...input, review_cycle: locked.state.reviewCycle };
+        await auditCase(db, organizationId, approverId, 'TIER3_STEP_APPROVED', caseId, {
+          ...approval,
+          actor_role: approverRole,
+        });
+        return { case_id: caseId, approved_by: approverId, ...approval };
+      }),
+    );
+  }
+
   insertGuidedStep(
     organizationId: string,
     actorId: string,
@@ -1096,7 +1175,26 @@ export class PostgresCaseStore implements CaseStore {
   ): Promise<GuidedSessionStepRow> {
     return withMappedPgErrors(() =>
       withTenant(this.pool, organizationId, async (db) => {
-        const requiresApproval = input.tier === 3;
+        // Row lock makes each recorded approval single-use under concurrent requests.
+        const locked = await lockCase(db, organizationId, caseId);
+        if (!locked) throw notFound('Case not found.', 'CASE_NOT_FOUND');
+
+        // The client's tier is not trusted: a check known to need approval keeps needing it.
+        const known = await db.query(
+          `SELECT 1 FROM troubleshooting_step ts
+             JOIN operational_case c ON c.case_id = ts.case_id
+            WHERE c.organization_id = $1 AND c.equipment_class_id = $3
+              AND (ts.tier = 3 OR ts.supervisor_approval_required)
+              AND lower(btrim(ts.check_measurement)) = lower(btrim($4))
+           UNION ALL
+           SELECT 1 FROM audit_log
+            WHERE organization_id = $1 AND entity_type = 'operational_case' AND entity_id = $2
+              AND action = 'AI_CHECK_PROPOSED' AND details->>'requires_supervisor_approval' = 'true'
+              AND lower(btrim(details->>'check_title')) = lower(btrim($4))
+           LIMIT 1`,
+          [organizationId, caseId, locked.equipmentClassId, input.recommended_check],
+        );
+        const requiresApproval = input.tier === 3 || Boolean(known.rows[0]);
         if (requiresApproval) {
           if (!input.supervisor_preapproved_by) {
             throw new ApiError(
@@ -1126,6 +1224,30 @@ export class PostgresCaseStore implements CaseStore {
               403,
               'TIER3_SUPERVISOR_APPROVAL_REQUIRED',
               'supervisor_preapproved_by must be an active supervisor, reliability engineer, or admin in the same organization.',
+            );
+          }
+
+          // Naming an approver is not enough: that approver must have recorded this exact step.
+          const unused = await db.query(
+            `SELECT 1 WHERE
+               (SELECT count(*) FROM audit_log
+                 WHERE organization_id = $1 AND entity_type = 'operational_case' AND entity_id = $2::text
+                   AND action = 'TIER3_STEP_APPROVED' AND actor = $3::text
+                   AND details->>'review_cycle' = $7::text AND details->>'step_order' = $4::text
+                   AND details->>'recommended_check' = $5 AND details->>'procedure_text' = $6)
+             > (SELECT count(*) FROM guided_session_step
+                 WHERE organization_id = $1 AND case_id = $2::uuid AND supervisor_preapproved_by::text = $3::text
+                   AND step_order = $4::int AND recommended_check = $5 AND procedure_text = $6)`,
+            [
+              organizationId, caseId, input.supervisor_preapproved_by, input.step_order,
+              input.recommended_check, input.procedure_text, locked.state.reviewCycle,
+            ],
+          );
+          if (!unused.rows[0]) {
+            throw new ApiError(
+              403,
+              'TIER3_SUPERVISOR_APPROVAL_REQUIRED',
+              'No unused approval from this supervisor matches this step (POST /cases/:id/troubleshoot/approvals).',
             );
           }
         }
@@ -1545,6 +1667,7 @@ export class PostgresCaseStore implements CaseStore {
               AND entity_type = 'operational_case'
               AND action IN (
                 'CASE_SUBMITTED',
+                'CASE_SUBMITTED_FOR_VERIFICATION',
                 'CASE_APPROVAL_RECORDED',
                 'CASE_VERIFIED',
                 'CASE_REJECTED',

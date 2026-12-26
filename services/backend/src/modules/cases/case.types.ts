@@ -256,7 +256,7 @@ export interface ReviewChecklist {
 export interface ReviewDecisionInput {
   /** Required (>= 10 chars) for REJECTED and REVOKED; optional note for APPROVED. */
   comment: string | null;
-  /** Required (>= 1) for APPROVED; optional for REJECTED/REVOKED. */
+  /** Canonical single evidenceRef and legacy array formats are normalized into this list. */
   evidence: DecisionEvidenceRef[];
   checklist?: ReviewChecklist;
   reviewDurationMs?: number;
@@ -383,6 +383,13 @@ export interface CaseReviewDetail {
 }
 
 export interface CaseStore {
+  approveGuidedStep(
+    organizationId: string,
+    approverId: string,
+    approverRole: ReviewerRole,
+    caseId: string,
+    input: ApproveGuidedStepInput,
+  ): Promise<GuidedStepApproval | null>;
   createCase(
     organizationId: string,
     actorId: string,
@@ -463,4 +470,17 @@ export interface CaseStore {
     viewer: { userId: string; organizationId: string; role: Role },
     caseId: string,
   ): Promise<CaseReviewDetail | null>;
+}
+
+/** A supervisor’s approval of one exact guided step, recorded in audit_log. */
+export interface ApproveGuidedStepInput {
+  step_order: number;
+  recommended_check: string;
+  procedure_text: string;
+}
+
+export interface GuidedStepApproval extends ApproveGuidedStepInput {
+  case_id: string;
+  approved_by: string;
+  review_cycle: number;
 }

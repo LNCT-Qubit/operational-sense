@@ -69,7 +69,12 @@ test('authenticated Sprint 3 flow on isolated PostgreSQL/pgvector', {timeout: 60
       RETRIEVAL_TIMEOUT_MS:'120000', JWT_SECRET:randomUUID()+randomUUID(), AUTO_PROCESS:'false', LOG_LEVEL:'error'},
     stdio:['ignore','ignore','inherit']});
   t.after(async () => {
-    api.kill();
+    const stop = child => new Promise(resolve => {
+      if (child.exitCode !== null || child.signalCode !== null) return resolve();
+      child.once('exit', resolve);
+      child.kill();
+    });
+    await Promise.all([api, retrieval.worker, transcription.worker].map(stop));
     await fs.rm(tmp, {recursive:true, force:true});
   });
   let ready = false;

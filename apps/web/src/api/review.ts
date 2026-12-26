@@ -5,7 +5,7 @@ const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/+$/, '
 
 export type ReviewStatus = 'SUBMITTED' | 'UNDER_REVIEW' | 'VERIFIED' | 'REJECTED' | 'REVOKED' | 'DRAFT'
 export type ReviewAction = 'VERIFY' | 'REJECT' | 'REVOKE' | 'REOPEN'
-export type ReviewEvidenceKind = 'SOURCE' | 'STEP' | 'MEDIA' | 'FIELD'
+export type ReviewEvidenceKind = 'SOURCE' | 'STEP' | 'MEDIA' | 'ATTACHMENT' | 'RECORDING' | 'FIELD'
 
 export interface ReviewQueueItem {
   case_id: string
@@ -174,9 +174,10 @@ export function submitReviewDecision(
 
 /** Converts the backend's case-scoped evidence path into the UUID/kind shape accepted by its decision validator. */
 export function toDecisionEvidence(item: ReviewEvidence): ReviewDecisionPayload['evidence'][number] | null {
-  if (item.kind !== 'MEDIA') return null
+  if (item.kind !== 'MEDIA' && item.kind !== 'ATTACHMENT' && item.kind !== 'RECORDING') return null
   const id = item.evidenceRef.split('/').at(-1)
   if (!id || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id)) return null
-  const kind = item.url?.includes('/attachments/') ? 'attachment' : 'media'
+  const kind = item.kind === 'RECORDING' ? 'recording'
+    : item.kind === 'ATTACHMENT' || item.url?.includes('/attachments/') ? 'attachment' : 'media'
   return { kind, id }
 }

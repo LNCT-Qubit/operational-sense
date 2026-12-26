@@ -4,6 +4,7 @@ import type { RetrievalClient } from '../search/retrieval.client';
 import type { Logger } from '../../http/logger';
 import { redactCaseForViewer, REVIEWER_ROLES } from './case-lifecycle';
 import type {
+  ApproveGuidedStepInput,
   CaseDecisionResult,
   CaseDecisionRow,
   CaseListFilter,
@@ -135,10 +136,12 @@ export class CaseService {
         });
         if (rec?.check_title && rec?.procedure) {
           const checkTitle = rec.check_title;
-          const tier = (rec.tier === 1 || rec.tier === 2 || rec.tier === 3 ? rec.tier : 1) as 1 | 2 | 3;
+          const aiTier = (rec.tier === 1 || rec.tier === 2 || rec.tier === 3 ? rec.tier : 1) as 1 | 2 | 3;
           const matchedCandidate = remaining.find(
             (c) => c.check_measurement.trim().toLowerCase() === checkTitle.trim().toLowerCase(),
           );
+          // The AI may raise a stored tier, never lower it.
+          const tier = Math.max(aiTier, matchedCandidate?.tier ?? 1) as 1 | 2 | 3;
           const requiresApproval = tier === 3 || Boolean(matchedCandidate?.supervisor_approval_required);
           proposal = {
             safety_banner: SAFETY_BANNER,
@@ -211,6 +214,17 @@ export class CaseService {
     });
 
     return proposal;
+  }
+
+  async approveGuidedStep(ctx: AuthContext, caseId: string, input: ApproveGuidedStepInput) {
+    if (!REVIEWER_ROLES.has(ctx.role)) {
+      throw forbidden('Only a supervisor, reliability engineer or admin can approve a Tier 3 step.');
+    }
+    const res = await this.store.approveGuidedStep(
+      ctx.organizationId, ctx.userId, ctx.role as ReviewerRole, caseId, input,
+    );
+    if (!res) throw notFound('Case not found.', 'CASE_NOT_FOUND');
+    return res;
   }
 
   async logGuidedStep(ctx: AuthContext, caseId: string, input: LogGuidedStepInput): Promise<GuidedSessionStepRow> {

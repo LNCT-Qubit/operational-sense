@@ -13,7 +13,7 @@ The routes below return HTTP 200 on success. A decision returns `{ "caseId": "<u
 | GET /cases/review-queue | Supervisor, reliability engineer, admin | Optional integer limit 1–100, default 20. Offset 0–1,000,000, default 0 | { items: Summary[], total: number, count: number, limit: number, offset: number } |
 | GET /cases/{caseId}/review | Supervisor, reliability engineer, admin | UUID, no body | { case: Review } |
 | POST /cases/{caseId}/submit | Technician | Empty or {}. Requires an initial DRAFT | SUBMITTED |
-| POST /cases/{caseId}/verify | Supervisor | { evidenceRef: string, note?: string, outcome?: string, reviewDurationSeconds?: number }. Requires SUBMITTED | VERIFIED |
+| POST /cases/{caseId}/verify | Supervisor | { evidenceRef: string, checklist: ReviewChecklist, comment?: string, review_duration_ms?: number }. Legacy `evidence` and `evidenceRefs` arrays remain accepted for backward compatibility. Requires SUBMITTED | VERIFIED |
 | POST /cases/{caseId}/reject | Supervisor | { reason: string }. Requires SUBMITTED | REJECTED |
 | POST /cases/{caseId}/reopen | Original technician | Empty or {}. Requires REJECTED and recorded creator provenance | DRAFT |
 | POST /cases/{caseId}/resubmit | Technician | Empty or {}. Requires a reopened DRAFT | SUBMITTED |
@@ -97,8 +97,14 @@ type Summary = {
   case_status: Status, symptom_text: string, equipment_class_id: string, subsystem_id: number | null
 }
 type Evidence = {
-  evidenceRef: string, kind: "SOURCE" | "STEP" | "MEDIA" | "FIELD",
+  // Canonical format: `${case_id}/${kind}/${key}`; send this value verbatim when verifying.
+  evidenceRef: string, kind: "SOURCE" | "STEP" | "MEDIA" | "ATTACHMENT" | "RECORDING" | "FIELD",
   label: string, description: string | null, url: string | null
+}
+type ReviewChecklist = {
+  audio_transcript_reviewed: true,
+  outcome_validated: true,
+  safety_tier_checked: true
 }
 type Step = {
   step_number: number, tier: 1 | 2 | 3, diagnostic_question: string | null,
@@ -125,9 +131,9 @@ type Review = Summary & {
 
 Open the authenticated citation URL supplied with the hit. The unqualified URL shows historical evidence. A strict URL carries a signed 15-minute context for that user, tenant, case and confirmed pair. Follow the URL verbatim. The server validates the signature and live case before showing recorded Tier 1/2 steps. A stale or invalid context returns 400 INVALID_QUERY. A fresh search refreshes it. A restricted step contains null instruction fields and APPROVAL_REQUIRED. The current release has no endpoint to authorize field execution. Use the match and similarity from the originating hit alongside the citation. A missing or withdrawn citation returns the same 404 as an inaccessible case.
 
-Evidence references identify fields, linked sources, steps and recorded media. Send the selected reference verbatim. Media can have an identifier without a download URL. A promoted draft attachment can have an authorized download URL when the caller may read the underlying draft. Never construct a storage URL. Display missing outcomes as unrecorded. The outcome field contains a reviewer-recorded result. Post-repair procedures and acceptance criteria describe work to do and do not populate it.
+Evidence references identify fields, linked sources, steps, media, promoted draft attachments and recordings. Send the selected `evidenceRef` verbatim in the single-string field; do not normalize it in the frontend. The backend validates the case binding, resolves the evidence kind and verifies tenant/case ownership. Legacy array-based `evidence` and `evidenceRefs` request formats remain accepted for backward compatibility. Only MEDIA, ATTACHMENT and RECORDING references qualify as mandatory verification evidence. SOURCE, STEP and FIELD are supporting context only and cannot satisfy the verification evidence requirement. Media can have an identifier without a download URL. A promoted draft attachment can have an authorized download URL when the caller may read the underlying draft. Never construct a storage URL. Display missing outcomes as unrecorded. The outcome field contains a reviewer-recorded result. Post-repair procedures and acceptance criteria describe work to do and do not populate it.
 
-The queue returns submitted cases oldest update first. An empty first page is `{"items":[],"total":0,"count":0,"limit":20,"offset":0}`. Render decision controls from allowed_actions. Verification requires a nonblank evidenceRef up to 512 characters returned by this case. Optional note and decision reasons are nonblank strings up to 2,000 characters. The optional recorded outcome allows up to 4,000 characters. Optional whole-number review duration is 0–2,147,483,647 seconds as reported by the reviewer client. Refresh detail after each decision. For example, a successful verification returns `{"caseId":"11111111-1111-4111-8111-111111111111","status":"VERIFIED"}`.
+The queue returns submitted cases oldest update first. An empty first page is `{"items":[],"total":0,"count":0,"limit":20,"offset":0}`. Render decision controls from allowed_actions. Verification requires a nonblank evidenceRef up to 512 characters returned by this case and the full verification checklist. Optional note and decision reasons are nonblank strings up to 2,000 characters. The optional recorded outcome allows up to 4,000 characters. Optional whole-number review duration is 0–2,147,483,647 seconds as reported by the reviewer client. Refresh detail after each decision. For example, a successful verification returns `{"caseId":"11111111-1111-4111-8111-111111111111","status":"VERIFIED"}`.
 
 ## Errors
 
