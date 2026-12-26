@@ -362,7 +362,7 @@ export async function applyCaseDecisionInTx(
           AND actor = $3
           AND (
             (
-              action IN ('CASE_REOPENED', 'CASE_SUBMITTED', 'CASE_RESUBMITTED')
+              action IN ('CASE_REOPENED', 'CASE_SUBMITTED', 'CASE_RESUBMITTED', 'CASE_SUBMITTED_FOR_VERIFICATION')
               AND (details->>'new_review_cycle' = $4::text OR details->>'review_cycle' = $4::text)
             )
             OR (
@@ -667,6 +667,17 @@ export async function applyCaseDecisionInTx(
     required_approvals: plan.requiredApprovals,
     reason: decision === 'APPROVED' ? null : params.comment,
     evidence_count: params.evidence.length,
+    // Preserve the actual evidence references in the immutable audit event.
+    // The review-history reader consumes evidenceRef; evidenceRefs retains every
+    // reference when a reviewer relies on more than one item.
+    ...(params.evidence.length > 0
+      ? {
+          evidenceRef: `${caseId}/${params.evidence[0].kind.toUpperCase()}/${params.evidence[0].id}`,
+          evidenceRefs: params.evidence.map(
+            (item) => `${caseId}/${item.kind.toUpperCase()}/${item.id}`,
+          ),
+        }
+      : {}),
     ...(params.draftId ? { draft_id: params.draftId } : {}),
   });
 
@@ -1545,6 +1556,7 @@ export class PostgresCaseStore implements CaseStore {
               AND entity_type = 'operational_case'
               AND action IN (
                 'CASE_SUBMITTED',
+                'CASE_SUBMITTED_FOR_VERIFICATION',
                 'CASE_APPROVAL_RECORDED',
                 'CASE_VERIFIED',
                 'CASE_REJECTED',
