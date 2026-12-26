@@ -68,10 +68,20 @@ test('authenticated Sprint 3 flow on isolated PostgreSQL/pgvector', {timeout: 60
     cwd: tmp, env:{...env, ...captureEnv, PORT:String(port), DATABASE_URL:process.env.SPRINT3_DB, RETRIEVAL_URL:retrieval.base,TRANSCRIBER_URL:transcription.base,UPLOAD_DIR:tmp,
       RETRIEVAL_TIMEOUT_MS:'120000', JWT_SECRET:randomUUID()+randomUUID(), AUTO_PROCESS:'false', LOG_LEVEL:'error'},
     stdio:['ignore','ignore','inherit']});
-  t.after(async () => {
-    api.kill();
-    await fs.rm(tmp, {recursive:true, force:true});
-  });
+t.after(async () => {
+    if (api.exitCode === null && api.signalCode === null) {
+        const exited = once(api, 'exit');
+        api.kill();
+        await exited;
+    }
+
+    await fs.rm(tmp, {
+        recursive: true,
+        force: true,
+        maxRetries: 10,
+        retryDelay: 500
+    });
+});
   let ready = false;
   for (let i=0; i<100 && api.exitCode === null; i++) {
     try { ready = (await fetch(base+'/health/ready')).ok; } catch {}
@@ -367,6 +377,7 @@ test('authenticated Sprint 3 flow on isolated PostgreSQL/pgvector', {timeout: 60
     const excluded=new Set([id,rejected,legacy.case_id]);
     assert.ok(result.matches.every(hit=>!excluded.has(hit.case_id)));
   });
+
   await t.test('all six lifecycle endpoints preserve state, history and tenant authorization across review cycles',async()=>{
     const caseId=await capture('LIFECYCLE',subsystem);
     const lifecycleMedia=await addMedia(caseId);
