@@ -13,14 +13,18 @@ export async function readEvidence(db: Queryable, ctx: AuthContext, id: string) 
       SELECT 'SOURCE' AS kind, s.source_id AS key, r.title AS label, s.evidence_role AS description, NULL::text AS url
         FROM case_source s JOIN source_reference r USING (source_id) WHERE s.case_id = $2::uuid
       UNION ALL SELECT 'MEDIA', media_id::text, media_type, NULL, NULL FROM media_evidence
-        WHERE case_id = $2::uuid AND organization_id = $1
-      UNION ALL SELECT 'MEDIA', f.attachment_id::text, f.media_type, f.file_name,
+        WHERE case_id = $2::uuid AND organization_id = $1 AND deleted_at IS NULL
+      UNION ALL SELECT 'ATTACHMENT', f.attachment_id::text, f.media_type, f.file_name,
         CASE WHEN $3::text <> 'TECHNICIAN' OR d.created_by::text=$4
           THEN '/api/v1/drafts/' || d.draft_id || '/attachments/' || f.attachment_id END
         FROM draft_attachment f JOIN technician_draft d USING (organization_id, draft_id)
         JOIN audit_log a ON a.organization_id=d.organization_id AND a.details->>'draft_id'=d.draft_id::text
           AND a.entity_type='operational_case' AND a.action='CASE_PROMOTED_FROM_DRAFT' AND a.entity_id=$2::text
         WHERE d.case_id=$2::uuid AND d.organization_id=$1 AND d.deleted_at IS NULL AND f.deleted_at IS NULL
+      UNION ALL SELECT DISTINCT 'RECORDING', d.recording_id::text, 'Recording', r.mime_type, NULL
+        FROM technician_draft d JOIN recording r
+          ON r.organization_id=d.organization_id AND r.recording_id=d.recording_id
+        WHERE d.case_id=$2::uuid AND d.organization_id=$1 AND d.deleted_at IS NULL AND d.recording_id IS NOT NULL
       UNION ALL SELECT 'STEP', step_id::text, 'Step ' || step_number, NULL, NULL
         FROM troubleshooting_step WHERE case_id = $2::uuid
       UNION ALL SELECT 'FIELD', 'root_cause_confirmation', 'Root cause confirmation', root_cause_confirmation, NULL

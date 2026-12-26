@@ -4,6 +4,7 @@ import {
   parseCaseListQuery,
   validateCreateCase,
   validateEmptyLifecycleBody,
+  validateApproveGuidedStep,
   validateLogGuidedStep,
   validatePatchCase,
   validateResolveCase,
@@ -75,6 +76,13 @@ export function createCaseHandlers(service: CaseService) {
     res.status(200).json({ items, count: items.length });
   });
 
+  const approveGuidedStep: Handler = asyncHandler(async (req, res) => {
+    const caseId = requireUuidParam(req.params.id, 'case id');
+    const input = validateApproveGuidedStep(req.body);
+    const approval = await service.approveGuidedStep(req.auth!, caseId, input);
+    res.status(201).json({ approval });
+  });
+
   const logGuidedStep: Handler = asyncHandler(async (req, res) => {
     const caseId = requireUuidParam(req.params.id, 'case id');
     const input = validateLogGuidedStep(req.body);
@@ -112,21 +120,21 @@ export function createCaseHandlers(service: CaseService) {
 
   const verify: Handler = asyncHandler(async (req, res) => {
     const caseId = requireUuidParam(req.params.id, 'case id');
-    const input = validateReviewDecision(req.body, 'APPROVED');
+    const input = validateReviewDecision(req.body, 'APPROVED', caseId);
     const result = await service.verify(req.auth!, caseId, input);
     res.status(200).json(result);
   });
 
   const reject: Handler = asyncHandler(async (req, res) => {
     const caseId = requireUuidParam(req.params.id, 'case id');
-    const input = validateReviewDecision(req.body, 'REJECTED');
+    const input = validateReviewDecision(req.body, 'REJECTED', caseId);
     const result = await service.reject(req.auth!, caseId, input);
     res.status(200).json(result);
   });
 
   const revoke: Handler = asyncHandler(async (req, res) => {
     const caseId = requireUuidParam(req.params.id, 'case id');
-    const input = validateReviewDecision(req.body, 'REVOKED');
+    const input = validateReviewDecision(req.body, 'REVOKED', caseId);
     const result = await service.revoke(req.auth!, caseId, input);
     res.status(200).json(result);
   });
@@ -153,6 +161,7 @@ export function createCaseHandlers(service: CaseService) {
     proposeNextCheck,
     listGuidedSteps,
     logGuidedStep,
+    approveGuidedStep,
     resolveCase,
     submit,
     resubmit,

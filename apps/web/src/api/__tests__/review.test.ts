@@ -24,6 +24,9 @@ describe('canonical supervisor review API client', () => {
   it('converts case-linked media references to the decision API evidence shape', () => {
     expect(toDecisionEvidence(evidence)).toEqual({ kind: 'media', id: '22222222-2222-4222-8222-222222222222' })
     expect(toDecisionEvidence({ ...evidence, kind: 'SOURCE' })).toBeNull()
+    // Draft attachments and recordings are valid decision evidence, with or without a download URL.
+    expect(toDecisionEvidence({ ...evidence, kind: 'ATTACHMENT', url: null })?.kind).toBe('attachment')
+    expect(toDecisionEvidence({ ...evidence, kind: 'RECORDING', url: null })?.kind).toBe('recording')
     expect(toDecisionEvidence({ ...evidence, evidenceRef: 'case/MEDIA/not-a-uuid' })).toBeNull()
   })
 

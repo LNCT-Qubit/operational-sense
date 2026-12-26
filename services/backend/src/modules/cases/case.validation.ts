@@ -8,6 +8,7 @@ import type {
   DecisionEvidenceRef,
   EvidenceKind,
   GuidedStepResult,
+  ApproveGuidedStepInput,
   LogGuidedStepInput,
   ObservedOutcome,
   PatchCaseInput,
@@ -132,8 +133,8 @@ export const EVIDENCE_ITEM_SCHEMA = {
 };
 
 /**
- * Parses one evidence reference (object `{ kind, id, note? }` or case-sensitive prefixed UUID string
- * `media_<uuid>`, `att_<uuid>`, `rec_<uuid>`). Rejects unknown prefixes, wrong casing, and invalid UUIDs with 400.
+ * Parses the legacy evidence forms: `{ kind, id, note? }` or a prefixed UUID string.
+ * These array-based forms remain supported for backward compatibility.
  */
 export function parseEvidenceRef(raw: unknown, field: string): DecisionEvidenceRef {
   if (typeof raw === 'string') {
@@ -170,6 +171,46 @@ export function parseEvidenceRef(raw: unknown, field: string): DecisionEvidenceR
   throw badRequest('VALIDATION_ERROR', 'Please correct the highlighted fields.', [
     { field, issue: 'must be { kind, id } or a prefixed UUID string (media_/att_/rec_)' },
   ]);
+}
+
+const REVIEW_EVIDENCE_KIND_MAP: Readonly<Record<string, EvidenceKind>> = {
+  MEDIA: 'media',
+  ATTACHMENT: 'attachment',
+  RECORDING: 'recording',
+};
+
+/**
+ * Parses the canonical reference returned by GET /cases/:id/review:
+ * `<caseId>/<MEDIA|ATTACHMENT|RECORDING>/<uuid>`.
+ * Context-only SOURCE, STEP and FIELD references cannot satisfy verification evidence.
+ */
+export function parseReviewEvidenceRef(raw: unknown, field: string, expectedCaseId?: string): DecisionEvidenceRef {
+  if (typeof raw !== 'string') {
+    throw badRequest('VALIDATION_ERROR', 'Please select evidence returned by this case review.', [
+      { field, issue: 'must be a review evidenceRef string' },
+    ]);
+  }
+
+  const parts = raw.trim().split('/');
+  if (parts.length !== 3 || !isUuid(parts[0]) || !isUuid(parts[2])) {
+    throw badRequest('VALIDATION_ERROR', 'Please select evidence returned by this case review.', [
+      { field, issue: 'must use the caseId/kind/UUID format returned by the review API' },
+    ]);
+  }
+
+  const [refCaseId, rawKind, id] = parts;
+  if (expectedCaseId && refCaseId.toLowerCase() !== expectedCaseId.toLowerCase()) {
+    throw badRequest('INVALID_REFERENCE', 'Selected evidence does not belong to this case.');
+  }
+
+  const kind = REVIEW_EVIDENCE_KIND_MAP[rawKind];
+  if (!kind) {
+    throw badRequest('INVALID_REFERENCE', 'Only MEDIA, ATTACHMENT and RECORDING references can be used as mandatory verification evidence.', [
+      { field, issue: 'SOURCE, STEP and FIELD are supporting context and cannot satisfy verification evidence requirements' },
+    ]);
+  }
+
+  return { kind, id: id.toLowerCase(), note: null };
 }
 
 /** Parses and de-duplicates evidence references from an array (supports both object and prefixed string forms). */
@@ -260,6 +301,7 @@ const REVIEW_DECISION_SCHEMA = {
   additionalProperties: false,
   properties: {
     comment: { type: ['string', 'null'], maxLength: 4000 },
+    evidenceRef: { type: 'string', minLength: 1, maxLength: 512 },
     evidence: {
       type: 'array',
       maxItems: 20,
@@ -288,20 +330,27 @@ const validateReviewDecisionShape = compileValidator<Record<string, any>>(REVIEW
 
 /**
  * Body rules for POST /cases/:id/verify | /reject | /revoke.
- *   verify : >= 1 evidence reference (`{ kind, id }` or `media_`/`att_`/`rec_` prefixed UUID string)
+ *   verify : one canonical case-bound `evidenceRef` string or legacy array-based evidence formats,
  *            AND the anti-rubber-stamp checklist (`audio_transcript_reviewed`, `outcome_validated`,
  *            `safety_tier_checked` all true) required; comment optional.
  *   reject : comment (reason, >= 10 chars) required; evidence optional.
  *   revoke : comment (reason, >= 10 chars) required; evidence optional.
  */
-export function validateReviewDecision(body: unknown, decision: ReviewDecision): ReviewDecisionInput {
+export function validateReviewDecision(body: unknown, decision: ReviewDecision, caseId?: string): ReviewDecisionInput {
   const raw = validateReviewDecisionShape(body ?? {});
 
   const seen = new Set<string>();
-  const evidence: ReviewDecisionInput['evidence'] = [
+  const evidence: ReviewDecisionInput['evidence'] = [];
+  if (raw.evidenceRef !== undefined) {
+    const parsed = parseReviewEvidenceRef(raw.evidenceRef, 'evidenceRef', caseId);
+    const key = `${parsed.kind}:${parsed.id}`;
+    seen.add(key);
+    evidence.push(parsed);
+  }
+  evidence.push(
     ...parseEvidenceList(raw.evidence, 'evidence', seen),
     ...parseEvidenceList(raw.evidenceRefs, 'evidenceRefs', seen),
-  ];
+  );
 
   if (decision === 'APPROVED' && evidence.length === 0) {
     throw badRequest(
@@ -440,6 +489,27 @@ export function validateLogGuidedStep(body: unknown): LogGuidedStepInput {
       : {}) as Record<string, unknown>,
     technician_notes: typeof raw.technician_notes === 'string' && raw.technician_notes.trim() ? raw.technician_notes.trim() : null,
   };
+}
+
+const validateApprovalShape = compileValidator<Record<string, unknown>>({
+  type: 'object',
+  additionalProperties: false,
+  required: ['step_order', 'recommended_check', 'procedure_text'],
+  properties: {
+    step_order: { type: 'integer', minimum: 1, maximum: 1000 },
+    recommended_check: { type: 'string', minLength: 1, maxLength: 2000 },
+    procedure_text: { type: 'string', minLength: 1, maxLength: 4000 },
+  },
+});
+
+export function validateApproveGuidedStep(body: unknown): ApproveGuidedStepInput {
+  const raw = validateApprovalShape(body);
+  const recommended_check = String(raw.recommended_check).trim();
+  const procedure_text = String(raw.procedure_text).trim();
+  if (!recommended_check || !procedure_text) {
+    throw badRequest('VALIDATION_ERROR', 'recommended_check and procedure_text must not be blank.');
+  }
+  return { step_order: Number(raw.step_order), recommended_check, procedure_text };
 }
 
 export function validateResolveCase(body: unknown): ResolveCaseInput {

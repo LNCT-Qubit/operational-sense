@@ -73,3 +73,16 @@ All writes for one decision happen in **one transaction** under a row lock; a fa
   distinct reviewers (`required_approvals`). The implemented Tier 3 behavior is documented above: the first approval leaves the case `SUBMITTED`
   and excluded from retrieval; the second distinct approval moves it to `VERIFIED`.
 * **Domain 5:** see open questions in the hand-over note (evidence ↔ case relationship, reviewer role names).
+
+## 5. Sprint 4 additions (WS-07), pending D2 contract review
+
+| Method & path | Role | Body | Success |
+|---|---|---|---|
+| `POST /api/v1/cases/:id/troubleshoot/approvals` | reviewer, not the case creator | `{ step_order, recommended_check, procedure_text }` | `201 { approval }` |
+
+* `POST /cases/:id/troubleshoot/steps` accepts `supervisor_preapproved_by` only if that reviewer has recorded an unused
+  approval for the same step order, check and procedure in the current review cycle. One approval covers one logged step.
+* A check stored as Tier 3 (or approval-required), or proposed to this case as approval-required, needs approval whatever
+  `tier` the client sends.
+* After the first Tier 3 approval, content changes return `409 CONTENT_LOCKED_PENDING_SECOND_APPROVAL` (`PATCH /cases/:id`
+  and draft-decision `refined_fields`). To change content, reject, reopen and resubmit.

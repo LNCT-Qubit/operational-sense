@@ -22,6 +22,7 @@ import type {
 } from '../src/modules/cases/case.types';
 import {
   parseEvidenceRef,
+  parseReviewEvidenceRef,
   validateEmptyLifecycleBody,
   validatePatchCase,
   validateReviewDecision,
@@ -253,6 +254,7 @@ test('prefixed UUID strings (media_, att_, rec_) and { kind, id } parse cleanly 
   // Duplicate across string and object forms collapses cleanly
   const ok = validateReviewDecision(
     {
+      evidenceRef: `${CASE_ID}/MEDIA/${EVIDENCE_ID}`,
       evidence: [`media_${EVIDENCE_ID}`, { kind: 'media', id: EVIDENCE_ID, note: 'dup' }, `att_${ATT_ID}`],
       evidenceRefs: [`rec_${REC_ID}`],
       checklist: CHECKLIST,
@@ -261,6 +263,26 @@ test('prefixed UUID strings (media_, att_, rec_) and { kind, id } parse cleanly 
   );
   assert.equal(ok.evidence.length, 3);
   assert.deepEqual(ok.evidence.map((e) => e.kind), ['media', 'attachment', 'recording']);
+});
+
+test('review evidenceRef accepts exact case-bound MEDIA/ATTACHMENT/RECORDING refs and rejects context-only or cross-case refs', async () => {
+  assert.deepEqual(parseReviewEvidenceRef(`${CASE_ID}/MEDIA/${EVIDENCE_ID}`, 'evidenceRef', CASE_ID), {
+    kind: 'media', id: EVIDENCE_ID, note: null,
+  });
+  assert.deepEqual(parseReviewEvidenceRef(`${CASE_ID}/ATTACHMENT/${ATT_ID}`, 'evidenceRef', CASE_ID), {
+    kind: 'attachment', id: ATT_ID, note: null,
+  });
+  assert.deepEqual(parseReviewEvidenceRef(`${CASE_ID}/RECORDING/${REC_ID}`, 'evidenceRef', CASE_ID), {
+    kind: 'recording', id: REC_ID, note: null,
+  });
+  for (const kind of ['SOURCE', 'STEP', 'FIELD']) {
+    assert.equal(await code(() => parseReviewEvidenceRef(`${CASE_ID}/${kind}/${EVIDENCE_ID}`, 'evidenceRef', CASE_ID)), '400:INVALID_REFERENCE');
+  }
+  assert.equal(await code(() => parseReviewEvidenceRef(`${TECH_ID}/MEDIA/${EVIDENCE_ID}`, 'evidenceRef', CASE_ID)), '400:INVALID_REFERENCE');
+  assert.equal(await code(() => parseReviewEvidenceRef(`${CASE_ID}/MEDIA/not-a-uuid`, 'evidenceRef', CASE_ID)), '400:VALIDATION_ERROR');
+
+  const decision = validateReviewDecision({ evidenceRef: `${CASE_ID}/MEDIA/${EVIDENCE_ID}`, checklist: CHECKLIST }, 'APPROVED', CASE_ID);
+  assert.deepEqual(decision.evidence, [{ kind: 'media', id: EVIDENCE_ID, note: null }]);
 });
 
 test('validateReviewDecision enforces evidence on Verify and a reason on Reject/Revoke', async () => {

@@ -224,6 +224,58 @@ test('TIER_1 & TIER_2 happy path: DRAFT -> SUBMITTED -> VERIFIED + eligible + pr
   }
 });
 
+test('review API evidenceRef string is accepted verbatim and persisted to the matching evidence column', { skip }, async () => {
+  const { caseId, mediaId } = await newCase();
+  const detail = await svc.reviewDetail(SUP1_CTX, caseId);
+  const selected = detail.evidence.find((item: any) => item.kind === 'MEDIA' && item.evidenceRef === `${caseId}/MEDIA/${mediaId}`);
+  assert.ok(selected, 'review detail must expose the canonical case-bound media reference');
+
+  const verified = await svc.verify(
+    SUP1_CTX,
+    caseId,
+    validateReviewDecision({ evidenceRef: selected.evidenceRef, checklist: CHECKLIST }, 'APPROVED', caseId),
+  );
+  assert.equal(verified.case.case_status, 'VERIFIED');
+  const decision = (await history(caseId))[0];
+  const links = (await admin.query('SELECT media_id, attachment_id, recording_id FROM case_decision_evidence WHERE decision_id = $1', [decision.decision_id])).rows;
+  assert.equal(links.length, 1);
+  assert.equal(links[0].media_id, mediaId);
+  assert.equal(links[0].attachment_id, null);
+  assert.equal(links[0].recording_id, null);
+});
+
+test('review API exposes ATTACHMENT and RECORDING refs that can be submitted verbatim', { skip }, async () => {
+  const { caseId } = await newCase({ submit: false });
+  const { draftId, recordingId, attachmentId } = await newDraftWithEvidence({
+    caseId,
+    withRecording: true,
+    withAttachment: true,
+  });
+  await admin.query(
+    `INSERT INTO audit_log (organization_id, actor, action, entity_type, entity_id, details)
+     VALUES ($1, $2, 'CASE_PROMOTED_FROM_DRAFT', 'operational_case', $3, $4::jsonb)`,
+    [ORG_A, TECH, caseId, JSON.stringify({ draft_id: draftId })],
+  );
+  await svc.submit(TECH_CTX, caseId);
+
+  const detail = await svc.reviewDetail(SUP1_CTX, caseId);
+  const attachment = detail.evidence.find((item: any) => item.kind === 'ATTACHMENT' && item.evidenceRef === `${caseId}/ATTACHMENT/${attachmentId}`);
+  const recording = detail.evidence.find((item: any) => item.kind === 'RECORDING' && item.evidenceRef === `${caseId}/RECORDING/${recordingId}`);
+  assert.ok(attachment, 'review detail must expose a case-bound attachment reference');
+  assert.ok(recording, 'review detail must expose a case-bound recording reference');
+
+  await svc.verify(
+    SUP1_CTX,
+    caseId,
+    validateReviewDecision({ evidenceRef: attachment.evidenceRef, evidence: [`rec_${recordingId}`], checklist: CHECKLIST }, 'APPROVED', caseId),
+  );
+  const decision = (await history(caseId))[0];
+  const links = (await admin.query('SELECT media_id, attachment_id, recording_id FROM case_decision_evidence WHERE decision_id = $1', [decision.decision_id])).rows;
+  assert.equal(links.length, 2);
+  assert.ok(links.some((link) => link.attachment_id === attachmentId));
+  assert.ok(links.some((link) => link.recording_id === recordingId));
+});
+
 test('TIER_3 dual approval: Stage 1 stays SUBMITTED (excluded), duplicate reviewer 409, self-approval 403, Stage 2 VERIFIED', { skip }, async () => {
   const { caseId, mediaId } = await newCase({ tier: 'TIER_3' });
 
@@ -533,6 +585,31 @@ test('resolveCase locks DRAFT, blocks non-creators (403) and VERIFIED/REJECTED c
   );
 });
 
+test('resolveCase submission is visible in review history and blocks same-cycle ADMIN self-approval', { skip }, async () => {
+  // The ADMIN is not the case creator, but submits the creator's DRAFT through the
+  // legacy Resolve workflow. That submission must count as participation in this cycle.
+  const { caseId, mediaId } = await newCase({ submit: false, creator: TECH_CTX });
+  const resolved = await svc.resolveCase(ADMIN_CTX, caseId, {
+    confirmed_root_cause: 'Wear on bearing',
+    repair_action_taken: 'Replaced bearing',
+    outcome: 'RESOLVED',
+    verification_photo_url: null,
+    post_repair_notes: null,
+  });
+  assert.equal(resolved.case_status, 'SUBMITTED');
+
+  const detail = await svc.reviewDetail(SUP1_CTX, caseId);
+  assert.ok(
+    detail.history.some((entry) => entry.action === 'SUBMITTED_FOR_VERIFICATION' && entry.actor_id === ADMIN_USER),
+    'legacy resolve submission must appear in review history',
+  );
+
+  assert.equal(
+    await code(() => svc.verify(ADMIN_CTX, caseId, validateReviewDecision(evidenceOf(mediaId), 'APPROVED'))),
+    '403:SELF_APPROVAL_PROHIBITED',
+  );
+});
+
 test('quarantine and corrective_action_text redaction on GET /cases and GET /cases/:id', { skip }, async () => {
   const token = `hiddenqword${randomUUID().slice(0, 6)}`;
   const draft = await newCase({ submit: false, symptom: `Draft ${token}` });
@@ -608,6 +685,24 @@ test('concurrent decisions on the same case: exactly one wins, the other gets 40
   assert.equal((await history(caseId)).length, 1);
 });
 
+test('draft decision: second Tier 3 approval cannot rewrite content, unchanged approval verifies', { skip }, async () => {
+  const { draftId } = await newDraftWithEvidence({ withRecording: true });
+  const decide = (who: AuthContext, extra: Record<string, unknown> = {}) =>
+    draftSvc.decide(who, draftId, validateDecision({
+      decision: 'APPROVED', risk_tier: 'TIER_3', verification_checklist: CHECKLIST, ...extra,
+    }));
+  await decide(SUP1_CTX);
+  assert.equal(
+    await code(() => decide(SUP2_CTX, { refined_fields: { action_taken: 'Bypassed the interlock' } })),
+    '409:CONTENT_LOCKED_PENDING_SECOND_APPROVAL',
+  );
+  await decide(SUP2_CTX);
+  const linked = (await admin.query(
+    `SELECT c.case_status, c.corrective_action_text FROM operational_case c
+       JOIN technician_draft d ON d.case_id = c.case_id WHERE d.draft_id = $1`, [draftId])).rows[0];
+  assert.deepEqual([linked.case_status, linked.corrective_action_text], ['VERIFIED', 'Greased bearing']);
+});
+
 test('Tier 3 guided step checks supervisor role & blocks self-preapproval', { skip }, async () => {
   const { caseId } = await newCase({ submit: false });
   assert.equal(
@@ -645,7 +740,12 @@ test('Tier 3 guided step checks supervisor role & blocks self-preapproval', { sk
     ),
     '403:TIER3_SUPERVISOR_APPROVAL_REQUIRED',
   );
-  // Active supervisor in same org succeeds
+  // Active supervisor in same org succeeds, once they have recorded their approval
+  await svc.approveGuidedStep(SUP1_CTX, caseId, {
+    step_order: 1,
+    recommended_check: 'Open casing',
+    procedure_text: 'Isolate and open casing.',
+  });
   const step = await svc.logGuidedStep(TECH_CTX, caseId, {
     step_order: 1,
     tier: 3,

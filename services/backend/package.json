@@ -11,7 +11,7 @@
     "test": "node --import tsx --test tests/unit.test.cjs tests/lifecycle.unit.test.ts tests/sprint3.unit.test.ts",
     "test:lifecycle": "node --import tsx --test tests/lifecycle.unit.test.ts",
     "test:sprint3": "node --import tsx --test tests/sprint3.unit.test.ts",
-    "test:lifecycle:pg": "node --import tsx --test tests/lifecycle.integration.test.ts",
+    "test:lifecycle:pg": "node --import tsx --test tests/lifecycle.integration.test.ts tests/safety.e2e.test.ts",
     "test:postgres": "bash tests/run-postgres.sh",
     "dev": "tsx watch src/server.ts",
     "dev:token": "tsx scripts/dev-token.ts"
