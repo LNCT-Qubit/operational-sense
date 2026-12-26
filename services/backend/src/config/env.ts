@@ -8,12 +8,13 @@ export interface AppConfig {
   jwtSecret: string;
   uploadDir: string;
   maxUploadBytes: number;
+  maxAttachmentBytes: number;
   allowedMimeTypes: ReadonlySet<string>;
   autoProcess: boolean;
   staleClaimSeconds: number;
   maxTranscriptionAttempts: number;
-  retrieval: { baseUrl: string; timeoutMs: number; internalToken: string | null };
   transcriber: { baseUrl: string; timeoutMs: number; internalToken: string | null };
+  retrieval: { baseUrl: string; timeoutMs: number; internalToken: string | null };
   logLevel: 'debug' | 'info' | 'warn' | 'error';
   /** Public signup (POST /auth/signup). The organization is chosen HERE, never by the browser. */
   signup: { organizationName: string; bcryptRounds: number; corsAllowedOrigins: string[] };
@@ -60,20 +61,21 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     databaseUrl,
     jwtSecret,
     uploadDir: path.resolve(env.UPLOAD_DIR || './var/uploads'),
-    maxUploadBytes: int(env, 'MAX_UPLOAD_BYTES', 15 * 1024 * 1024, 1024, 200 * 1024 * 1024, errors),
+    maxUploadBytes: int(env, 'MAX_UPLOAD_BYTES', 10 * 1024 * 1024, 1024, 200 * 1024 * 1024, errors),
     allowedMimeTypes: new Set(mimeList),
+    maxAttachmentBytes: int(env, 'MAX_ATTACHMENT_BYTES', 10 * 1024 * 1024, 1, 10 * 1024 * 1024, errors),
     autoProcess: autoRaw === 'true',
     staleClaimSeconds: int(env, 'STALE_CLAIM_SECONDS', 600, 30, 86400, errors),
     maxTranscriptionAttempts: int(env, 'MAX_TRANSCRIPTION_ATTEMPTS', 3, 1, 20, errors),
-    retrieval: {
-      baseUrl: (env.RETRIEVAL_URL || env.TRANSCRIBER_URL || 'http://127.0.0.1:8000').replace(/\/+$/, ''),
-      timeoutMs: int(env, 'RETRIEVAL_TIMEOUT_MS', 15000, 100, 120000, errors),
-      internalToken: env.TRANSCRIBER_INTERNAL_TOKEN || null,
-    },
     transcriber: {
       baseUrl: (env.TRANSCRIBER_URL || 'http://127.0.0.1:8000').replace(/\/+$/, ''),
       timeoutMs: int(env, 'TRANSCRIBER_TIMEOUT_MS', 120000, 1000, 600000, errors),
-      internalToken: env.TRANSCRIBER_INTERNAL_TOKEN || null,
+      internalToken: env.TRANSCRIBER_INTERNAL_TOKEN?.trim() || null,
+    },
+    retrieval: {
+      baseUrl: (env.RETRIEVAL_URL || 'http://127.0.0.1:8001').replace(/\/+$/, ''),
+      timeoutMs: int(env, 'RETRIEVAL_TIMEOUT_MS', 15000, 1000, 120000, errors),
+      internalToken: env.RETRIEVAL_INTERNAL_TOKEN?.trim() || null,
     },
     logLevel,
     signup: {
@@ -86,6 +88,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
       tokenTtlSeconds: int(env, 'JWT_EXPIRES_IN_SECONDS', 28800, 60, 604800, errors),
     },
   };
+  if (env.NODE_ENV && !['development', 'test'].includes(env.NODE_ENV)) {
+    if (!cfg.transcriber.internalToken) errors.push('TRANSCRIBER_INTERNAL_TOKEN is required outside development and test');
+    if (!cfg.retrieval.internalToken) errors.push('RETRIEVAL_INTERNAL_TOKEN is required outside development and test');
+  }
   if (cfg.signup.organizationName === '') errors.push('SIGNUP_ORG_NAME must not be blank');
   if (cfg.signup.corsAllowedOrigins.some((o) => !/^https?:\/\/[^/\s]+$/.test(o))) errors.push('CORS_ALLOWED_ORIGINS must be a comma-separated list of origins such as http://localhost:5173 (no path, no trailing slash)');
   if (errors.length) throw new ConfigError(`Invalid configuration: ${errors.join('; ')}`);

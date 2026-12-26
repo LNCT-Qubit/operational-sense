@@ -1,10 +1,14 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { notFound } from '../../http/errors';
+import { forbidden, notFound } from '../../http/errors';
 import type { Logger } from '../../http/logger';
 import type { AuthContext } from '../../middleware/auth';
+import { REVIEWER_ROLES } from '../cases/case-lifecycle';
+import type { ReviewerRole } from '../cases/case.types';
+import type { RetrievalClient } from '../search/retrieval.client';
 import type { AttachmentStorage } from './attachment-storage';
 import type {
-  DraftDecision,
+  DecideDraftInput,
+  DecideDraftResult,
   DraftListFilter,
   DraftSyncStore,
   PatchDraftInput,
@@ -17,6 +21,7 @@ export class TechnicianDraftService {
     private readonly store: DraftSyncStore,
     private readonly storage: AttachmentStorage,
     private readonly logger: Logger,
+    private readonly retrieval: RetrievalClient | null = null,
   ) {}
 
   upsert(ctx: AuthContext, input: UpsertDraftInput) {
@@ -39,8 +44,41 @@ export class TechnicianDraftService {
     return this.store.patchDraft(ctx.organizationId, ctx.userId, ctx.role, draftId, patch);
   }
 
-  decide(ctx: AuthContext, draftId: string, decision: DraftDecision, comment: string | null) {
-    return this.store.decideDraft(ctx.organizationId, ctx.userId, draftId, decision, comment);
+  async decide(ctx: AuthContext, draftId: string, input: DecideDraftInput): Promise<DecideDraftResult> {
+    if (!REVIEWER_ROLES.has(ctx.role)) {
+      throw forbidden('Only a supervisor, reliability engineer or admin can decide a draft.');
+    }
+    // Preserve the caller's exact authenticated role (never demote RELIABILITY_ENGINEER to SUPERVISOR).
+    const reviewerRole = ctx.role as ReviewerRole;
+    const res = await this.store.decideDraft(ctx.organizationId, ctx.userId, draftId, input, reviewerRole);
+    const pendingSecondApproval = Boolean(res.pendingSecondApproval);
+    let indexed = false;
+
+    if (res.promotedCaseId && !pendingSecondApproval && this.retrieval) {
+      try {
+        const embedRes = await this.retrieval.embedCase({
+          organizationId: ctx.organizationId,
+          caseId: res.promotedCaseId,
+        });
+        indexed = embedRes.indexed;
+      } catch (err) {
+        this.logger.warn('case promoted but retrieval embedding skipped', {
+          case_id: res.promotedCaseId,
+          reason: err instanceof Error ? err.message : 'unknown error',
+        });
+      }
+    }
+
+    return {
+      draft: res.detail,
+      indexed_for_retrieval: indexed,
+      next_pending_draft_id: res.nextPendingDraftId,
+      case_status: res.caseStatus ?? null,
+      approval_count: res.approvalCount ?? null,
+      required_approvals: res.requiredApprovals ?? null,
+      review_cycle: res.reviewCycle ?? null,
+      pending_second_approval: pendingSecondApproval,
+    };
   }
 
   async remove(ctx: AuthContext, draftId: string) {

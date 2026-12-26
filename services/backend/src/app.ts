@@ -3,7 +3,7 @@
  * (`serviceName` is kept from the original scaffold for compatibility.)
  *
  * Request order matters:  correlation id -> authenticate -> role check -> body parser -> handler -> error middleware.
- * Authentication runs BEFORE express.raw() so an unauthenticated caller cannot make the server buffer a 15 MB body.
+ * Authentication runs BEFORE express.raw() so an unauthenticated caller cannot make the server buffer an upload body.
  */
 import express from 'express';
 import { authenticate, requireRole } from './middleware/auth';
@@ -18,27 +18,26 @@ import type { LoginService } from './modules/users/login.service';
 import type { SignupService } from './modules/users/signup.service';
 import { createDraftRouter } from './modules/drafts/draft.routes';
 import type { TechnicianDraftService } from './modules/drafts/draft.service';
-import { createCaseRouter } from './modules/cases/case.routes';
+import { createCaseRouter, createSupervisorRouter } from './modules/cases/case.routes';
 import type { CaseService } from './modules/cases/case.service';
+import { createSearchRouter } from './modules/search/search.routes';
+import type { SearchService } from './modules/search/search.service';
 import { createAssetRouter } from './modules/assets/asset.routes';
 import type { AssetService } from './modules/assets/asset.service';
 import { createTaxonomyRouter, type TaxonomyService } from './modules/taxonomy/taxonomy.routes';
-
-import { createRetrievalRouter } from './modules/review/sprint.routes';
-import type { ReviewService } from './modules/review/review.service';
-import type { RetrievalService } from './modules/retrieval/retrieval.service';
 
 export const serviceName = 'operational-sense-backend';
 
 export interface AppDeps {
   config: Pick<AppConfig, 'jwtSecret' | 'maxUploadBytes' | 'allowedMimeTypes'>;
+  corsAllowedOrigins?: readonly string[];
   service: CaptureService;
   logger: Logger;
   /** Public signup. Optional: when absent, the /auth routes are simply not mounted (keeps existing tests/wiring valid). */
-  signup?: { service: SignupService; loginService?: LoginService; corsAllowedOrigins: readonly string[] };
+  signup?: { service: SignupService; loginService?: LoginService };
   drafts?: { service: TechnicianDraftService; maxAttachmentBytes?: number };
-  cases?: { service: CaseService; review?: ReviewService };
-  retrieval?: RetrievalService;
+  cases?: { service: CaseService };
+  search?: { service: SearchService };
   assets?: { service: AssetService };
   taxonomy?: { service: TaxonomyService };
   /** Resolves if the database answers; used by /health/ready. */
@@ -56,9 +55,10 @@ export function createApp(deps: AppDeps) {
     catch { res.status(503).json({ status: 'unavailable' }); }   // no detail: do not leak connection info
   });
 
+  app.use(API_PREFIX, corsAllowList(deps.corsAllowedOrigins ?? []) as any);
+
   // Public account routes. Mounted BEFORE the authenticated router below: nobody has a token yet when signing up.
   if (deps.signup) {
-    app.use(API_PREFIX, corsAllowList(deps.signup.corsAllowedOrigins) as any);
     const authRouter = express.Router();
     authRouter.use(express.json({ limit: '10kb' }));            // small cap: signup/login forms are tiny
     const authHandlers = createAuthHandlers(deps.signup.service, deps.signup.loginService);
@@ -70,9 +70,12 @@ export function createApp(deps: AppDeps) {
   if (deps.drafts) {
     app.use(`${API_PREFIX}/drafts`, createDraftRouter(deps.config.jwtSecret, deps.drafts.service, deps.drafts.maxAttachmentBytes));
   }
-  if (deps.retrieval) app.use(`${API_PREFIX}/retrieval`, createRetrievalRouter(deps.config.jwtSecret, deps.retrieval));
   if (deps.cases) {
-    app.use(`${API_PREFIX}/cases`, createCaseRouter(deps.config.jwtSecret, deps.cases.service, deps.cases.review));
+    app.use(`${API_PREFIX}/cases`, createCaseRouter(deps.config.jwtSecret, deps.cases.service));
+    app.use(`${API_PREFIX}/supervisor`, createSupervisorRouter(deps.config.jwtSecret, deps.cases.service));
+  }
+  if (deps.search) {
+    app.use(`${API_PREFIX}/search`, createSearchRouter(deps.config.jwtSecret, deps.search.service));
   }
   if (deps.assets) {
     app.use(`${API_PREFIX}/assets`, createAssetRouter(deps.config.jwtSecret, deps.assets.service));

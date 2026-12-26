@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict 6FtRgy9RnSezN3GJVd9B4OeYfDql2ITcPp7kdDm5TOEtCVMrGUfTKTJwblg6Ssd
+\restrict z4pTfJIK6ba7FRC3LREgeQIWcjczOL037rhw6SVhagUAcsajbQjKQNQYv08Kh8W
 
 -- Dumped from database version 16.16 (Debian 16.16-1.pgdg12+1)
 -- Dumped by pg_dump version 16.16 (Debian 16.16-1.pgdg12+1)
@@ -44,6 +44,26 @@ CREATE EXTENSION IF NOT EXISTS vector WITH SCHEMA public;
 --
 
 COMMENT ON EXTENSION vector IS 'vector data type and ivfflat and hnsw access methods';
+
+
+--
+-- Name: compute_evidence_strength(text, text, integer, integer); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.compute_evidence_strength(case_status text, retrieval_eligibility text, confirmed integer, rejected integer) RETURNS text
+    LANGUAGE sql IMMUTABLE
+    AS $$
+    SELECT CASE
+        WHEN case_status IS DISTINCT FROM 'VERIFIED'
+          OR retrieval_eligibility IS DISTINCT FROM 'eligible' THEN 'Quarantined'
+        WHEN COALESCE(confirmed, 0) >= 15
+         AND (COALESCE(confirmed, 0)::numeric / NULLIF(COALESCE(confirmed, 0) + COALESCE(rejected, 0), 0)) >= 0.80 THEN 'Strong'
+        WHEN COALESCE(confirmed, 0) >= 7
+         AND (COALESCE(confirmed, 0)::numeric / NULLIF(COALESCE(confirmed, 0) + COALESCE(rejected, 0), 0)) >= 0.70 THEN 'Moderate'
+        WHEN COALESCE(confirmed, 0) >= 1 THEN 'Limited'
+        ELSE 'No evidence'
+    END;
+$$;
 
 
 --
@@ -295,6 +315,22 @@ CREATE FUNCTION public.login_org_id(p_email text) RETURNS uuid
 
 
 --
+-- Name: prevent_append_only_mutation(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.prevent_append_only_mutation() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'public', 'pg_temp'
+    AS $$
+BEGIN
+    RAISE EXCEPTION 'Table %.% is strictly append-only; % is prohibited',
+        TG_TABLE_SCHEMA, TG_TABLE_NAME, TG_OP
+        USING ERRCODE = '42501';
+END;
+$$;
+
+
+--
 -- Name: prevent_asset_hierarchy_cycle(); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -533,10 +569,16 @@ CREATE TABLE public.case_decision_history (
     review_stage smallint DEFAULT 1 NOT NULL,
     review_cycle integer DEFAULT 1 NOT NULL,
     post_repair_verified boolean DEFAULT false NOT NULL,
+    audio_transcript_reviewed boolean DEFAULT false NOT NULL,
+    outcome_validated boolean DEFAULT false NOT NULL,
+    safety_tier_checked boolean DEFAULT false NOT NULL,
+    review_duration_ms integer,
+    edited_fields_json jsonb DEFAULT '{}'::jsonb NOT NULL,
     comments text,
     decided_at timestamp with time zone DEFAULT now() NOT NULL,
     CONSTRAINT case_decision_history_decision_check CHECK ((decision = ANY (ARRAY['APPROVED'::text, 'REJECTED'::text, 'CHANGES_REQUESTED'::text, 'REVOKED'::text]))),
     CONSTRAINT case_decision_history_review_cycle_check CHECK ((review_cycle >= 1)),
+    CONSTRAINT case_decision_history_review_duration_ms_check CHECK (((review_duration_ms IS NULL) OR (review_duration_ms >= 0))),
     CONSTRAINT case_decision_history_review_stage_check CHECK ((review_stage = ANY (ARRAY[1, 2]))),
     CONSTRAINT case_decision_history_reviewer_role_check CHECK ((reviewer_role = ANY (ARRAY['SUPERVISOR'::text, 'RELIABILITY_ENGINEER'::text, 'ADMIN'::text]))),
     CONSTRAINT chk_decision_comments_required CHECK (((decision = 'APPROVED'::text) OR (length(btrim(COALESCE(comments, ''::text))) > 0)))
@@ -632,8 +674,17 @@ CREATE TABLE public.case_verification (
     measurement_validation_status text DEFAULT 'PENDING'::text NOT NULL,
     overall_decision text DEFAULT 'PENDING'::text NOT NULL,
     comments text,
+    audio_transcript_reviewed boolean DEFAULT false NOT NULL,
+    outcome_validated boolean DEFAULT false NOT NULL,
+    safety_tier_checked boolean DEFAULT false NOT NULL,
+    review_duration_ms integer,
+    rejection_reason text,
+    edited_fields_json jsonb DEFAULT '{}'::jsonb NOT NULL,
     CONSTRAINT case_verification_overall_decision_check CHECK ((overall_decision = ANY (ARRAY['PENDING'::text, 'APPROVED'::text, 'APPROVED WITH CHANGES'::text, 'REJECTED'::text]))),
-    CONSTRAINT chk_approval_has_reviewer CHECK (((overall_decision <> ALL (ARRAY['APPROVED'::text, 'APPROVED WITH CHANGES'::text])) OR ((reviewer IS NOT NULL) AND (review_date IS NOT NULL))))
+    CONSTRAINT case_verification_review_duration_ms_check CHECK (((review_duration_ms IS NULL) OR (review_duration_ms >= 0))),
+    CONSTRAINT chk_approval_has_reviewer CHECK (((overall_decision <> ALL (ARRAY['APPROVED'::text, 'APPROVED WITH CHANGES'::text])) OR ((reviewer IS NOT NULL) AND (review_date IS NOT NULL)))),
+    CONSTRAINT chk_verification_anti_rubber_stamp CHECK (((overall_decision <> ALL (ARRAY['APPROVED'::text, 'APPROVED WITH CHANGES'::text])) OR ((audio_transcript_reviewed = true) AND (outcome_validated = true) AND (safety_tier_checked = true)))),
+    CONSTRAINT chk_verification_rejection_reason CHECK (((overall_decision <> 'REJECTED'::text) OR ((rejection_reason IS NOT NULL) AND (length(btrim(rejection_reason)) >= 10))))
 );
 
 ALTER TABLE ONLY public.case_verification FORCE ROW LEVEL SECURITY;
@@ -845,6 +896,38 @@ ALTER TABLE ONLY public.fmea_assessment FORCE ROW LEVEL SECURITY;
 
 
 --
+-- Name: guided_session_step; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.guided_session_step (
+    session_step_id uuid DEFAULT gen_random_uuid() NOT NULL,
+    organization_id uuid NOT NULL,
+    case_id uuid NOT NULL,
+    step_order smallint NOT NULL,
+    tier smallint NOT NULL,
+    recommended_check text NOT NULL,
+    procedure_text text NOT NULL,
+    cited_case_ids text[] DEFAULT '{}'::text[] NOT NULL,
+    differentiates_between text[] DEFAULT '{}'::text[] NOT NULL,
+    requires_supervisor_approval boolean DEFAULT false NOT NULL,
+    supervisor_preapproved_by uuid,
+    technician_result text NOT NULL,
+    measurement_json jsonb DEFAULT '{}'::jsonb NOT NULL,
+    technician_notes text,
+    performed_by uuid NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT chk_guided_tier3_requires_approval CHECK (((tier <> 3) OR (requires_supervisor_approval = true))),
+    CONSTRAINT guided_session_step_procedure_text_check CHECK ((length(btrim(procedure_text)) > 0)),
+    CONSTRAINT guided_session_step_recommended_check_check CHECK ((length(btrim(recommended_check)) > 0)),
+    CONSTRAINT guided_session_step_step_order_check CHECK ((step_order >= 1)),
+    CONSTRAINT guided_session_step_technician_result_check CHECK ((technician_result = ANY (ARRAY['NORMAL'::text, 'ABNORMAL'::text, 'UNABLE_TO_VERIFY'::text]))),
+    CONSTRAINT guided_session_step_tier_check CHECK ((tier = ANY (ARRAY[1, 2, 3])))
+);
+
+ALTER TABLE ONLY public.guided_session_step FORCE ROW LEVEL SECURITY;
+
+
+--
 -- Name: historical_case; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -1019,6 +1102,10 @@ CREATE TABLE public.operational_case (
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
     case_title text,
     deleted_at timestamp with time zone,
+    observed_outcome text,
+    confirmed_count integer DEFAULT 0 NOT NULL,
+    rejected_count integer DEFAULT 0 NOT NULL,
+    collision_cluster_id text,
     risk_tier text DEFAULT 'TIER_1'::text NOT NULL,
     required_approvals smallint DEFAULT 1 NOT NULL,
     approval_count smallint DEFAULT 0 NOT NULL,
@@ -1029,6 +1116,7 @@ CREATE TABLE public.operational_case (
     status_updated_at timestamp with time zone DEFAULT now() NOT NULL,
     search_tsv tsvector GENERATED ALWAYS AS (((setweight(to_tsvector('simple'::regconfig, ((((COALESCE(case_reference, ''::text) || ' '::text) || COALESCE(case_title, ''::text)) || ' '::text) || COALESCE(component_name, ''::text))), 'A'::"char") || setweight(to_tsvector('simple'::regconfig, ((COALESCE(symptom_text, ''::text) || ' '::text) || COALESCE(symptom_structured, ''::text))), 'B'::"char")) || setweight(to_tsvector('simple'::regconfig, ((((((((COALESCE(failure_effect, ''::text) || ' '::text) || COALESCE(primary_suspected_cause, ''::text)) || ' '::text) || COALESCE(confirmed_cause, ''::text)) || ' '::text) || COALESCE(required_spares_text, ''::text)) || ' '::text) || COALESCE(corrective_action_text, ''::text))), 'C'::"char"))) STORED,
     CONSTRAINT chk_case_approval_count_bounds CHECK ((approval_count <= required_approvals)),
+    CONSTRAINT chk_case_observed_outcome CHECK (((observed_outcome IS NULL) OR (observed_outcome = ANY (ARRAY['RESOLVED'::text, 'PARTIALLY_RESOLVED'::text, 'NOT_RESOLVED'::text])))),
     CONSTRAINT chk_case_revoked_not_eligible CHECK (((case_status <> ALL (ARRAY['REJECTED'::text, 'REVOKED'::text])) OR (retrieval_eligibility = 'excluded'::text))),
     CONSTRAINT chk_operational_case_approval_count CHECK ((approval_count >= 0)),
     CONSTRAINT chk_operational_case_required_approvals CHECK ((required_approvals = ANY (ARRAY[1, 2]))),
@@ -1037,6 +1125,8 @@ CREATE TABLE public.operational_case (
     CONSTRAINT chk_operational_case_status CHECK ((case_status = ANY (ARRAY['DRAFT'::text, 'SUBMITTED'::text, 'UNDER_REVIEW'::text, 'VERIFIED'::text, 'REJECTED'::text, 'REVOKED'::text]))),
     CONSTRAINT chk_operational_case_tier_approvals CHECK ((((risk_tier = ANY (ARRAY['TIER_1'::text, 'TIER_2'::text])) AND (required_approvals = 1)) OR ((risk_tier = 'TIER_3'::text) AND (required_approvals = 2)))),
     CONSTRAINT chk_symptom_not_blank CHECK ((length(btrim(symptom_text)) > 0)),
+    CONSTRAINT operational_case_confirmed_count_check CHECK ((confirmed_count >= 0)),
+    CONSTRAINT operational_case_rejected_count_check CHECK ((rejected_count >= 0)),
     CONSTRAINT operational_case_retrieval_eligibility_check CHECK ((retrieval_eligibility = ANY (ARRAY['demo_only_until_expert_review'::text, 'eligible'::text, 'excluded'::text]))),
     CONSTRAINT operational_case_source_reliability_check CHECK ((source_reliability = ANY (ARRAY['A'::text, 'B'::text, 'C'::text, 'D'::text]))),
     CONSTRAINT operational_case_verification_duration_seconds_check CHECK ((verification_duration_seconds >= 0))
@@ -1178,6 +1268,26 @@ ALTER TABLE public.spare_part_reference ALTER COLUMN spare_part_id ADD GENERATED
     NO MAXVALUE
     CACHE 1
 );
+
+
+--
+-- Name: sprint4_eval_query; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.sprint4_eval_query (
+    query_id text NOT NULL,
+    query_category text NOT NULL,
+    organization_id uuid NOT NULL,
+    equipment_class_id text NOT NULL,
+    subsystem_name text NOT NULL,
+    query_text text NOT NULL,
+    expected_case_references text NOT NULL,
+    expected_failure_mode text NOT NULL,
+    acceptance_criterion text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+ALTER TABLE ONLY public.sprint4_eval_query FORCE ROW LEVEL SECURITY;
 
 
 --
@@ -1497,6 +1607,14 @@ ALTER TABLE ONLY public.fmea_assessment
 
 
 --
+-- Name: guided_session_step guided_session_step_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.guided_session_step
+    ADD CONSTRAINT guided_session_step_pkey PRIMARY KEY (session_step_id);
+
+
+--
 -- Name: historical_case historical_case_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -1590,6 +1708,14 @@ ALTER TABLE ONLY public.source_reference
 
 ALTER TABLE ONLY public.spare_part_reference
     ADD CONSTRAINT spare_part_reference_pkey PRIMARY KEY (spare_part_id);
+
+
+--
+-- Name: sprint4_eval_query sprint4_eval_query_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sprint4_eval_query
+    ADD CONSTRAINT sprint4_eval_query_pkey PRIMARY KEY (query_id);
 
 
 --
@@ -1694,6 +1820,14 @@ ALTER TABLE ONLY public.draft_attachment
 
 ALTER TABLE ONLY public.extraction_draft
     ADD CONSTRAINT uq_extraction_draft_org_id UNIQUE (organization_id, id);
+
+
+--
+-- Name: guided_session_step uq_guided_step_case_order; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.guided_session_step
+    ADD CONSTRAINT uq_guided_step_case_order UNIQUE (case_id, step_order);
 
 
 --
@@ -1806,6 +1940,13 @@ CREATE INDEX idx_case_class_sub ON public.operational_case USING btree (equipmen
 
 
 --
+-- Name: idx_case_collision_verified; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_case_collision_verified ON public.operational_case USING btree (organization_id, collision_cluster_id) WHERE ((case_status = 'VERIFIED'::text) AND (deleted_at IS NULL));
+
+
+--
 -- Name: idx_case_fts; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -1880,6 +2021,20 @@ CREATE INDEX idx_fm_tax_subsystem ON public.failure_mode_taxonomy USING btree (s
 --
 
 CREATE INDEX idx_fm_vocab_class ON public.failure_mode_vocabulary USING btree (equipment_class_id);
+
+
+--
+-- Name: idx_guided_step_org_case; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_guided_step_org_case ON public.guided_session_step USING btree (organization_id, case_id, step_order);
+
+
+--
+-- Name: idx_hc_embedding_verified_hnsw; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_hc_embedding_verified_hnsw ON public.historical_case USING hnsw (embedding public.vector_cosine_ops) WITH (m='16', ef_construction='64') WHERE ((status = 'VERIFIED'::text) AND (embedding IS NOT NULL));
 
 
 --
@@ -2135,13 +2290,6 @@ CREATE INDEX ix_fmea_assessment_org_taxonomy ON public.fmea_assessment USING btr
 
 
 --
--- Name: ix_hc_embedding_verified_hnsw; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX ix_hc_embedding_verified_hnsw ON public.historical_case USING hnsw (embedding public.vector_cosine_ops) WITH (m='16', ef_construction='64') WHERE ((status = 'VERIFIED'::text) AND (embedding IS NOT NULL));
-
-
---
 -- Name: ix_hc_verified_org_model_class_sub; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -2219,6 +2367,13 @@ CREATE UNIQUE INDEX uq_case_decision_one_approval_per_stage ON public.case_decis
 
 
 --
+-- Name: uq_case_verification_final_decision; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX uq_case_verification_final_decision ON public.case_verification USING btree (case_id) WHERE (overall_decision = ANY (ARRAY['APPROVED'::text, 'APPROVED WITH CHANGES'::text, 'REJECTED'::text]));
+
+
+--
 -- Name: uq_criticality_factor_active_code; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -2261,6 +2416,27 @@ CREATE UNIQUE INDEX uq_transcription_one_completed ON public.transcription USING
 
 
 --
+-- Name: audit_log trg_audit_log_append_only; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_audit_log_append_only BEFORE DELETE OR UPDATE ON public.audit_log FOR EACH ROW EXECUTE FUNCTION public.prevent_append_only_mutation();
+
+
+--
+-- Name: case_decision_evidence trg_case_decision_evidence_append_only; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_case_decision_evidence_append_only BEFORE DELETE OR UPDATE ON public.case_decision_evidence FOR EACH ROW EXECUTE FUNCTION public.prevent_append_only_mutation();
+
+
+--
+-- Name: case_decision_history trg_case_decision_history_append_only; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_case_decision_history_append_only BEFORE DELETE OR UPDATE ON public.case_decision_history FOR EACH ROW EXECUTE FUNCTION public.prevent_append_only_mutation();
+
+
+--
 -- Name: case_decision_history trg_case_decision_history_before_insert; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -2286,6 +2462,13 @@ CREATE TRIGGER trg_operational_case_sync_historical_status AFTER UPDATE OF case_
 --
 
 CREATE TRIGGER trg_prevent_asset_hierarchy_cycle BEFORE INSERT OR UPDATE OF parent_asset_id ON public.asset_node FOR EACH ROW EXECUTE FUNCTION public.prevent_asset_hierarchy_cycle();
+
+
+--
+-- Name: transcription trg_transcription_append_only; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_transcription_append_only BEFORE DELETE OR UPDATE ON public.transcription FOR EACH ROW EXECUTE FUNCTION public.prevent_append_only_mutation();
 
 
 --
@@ -2609,6 +2792,14 @@ ALTER TABLE ONLY public.fmea_assessment
 
 
 --
+-- Name: guided_session_step fk_guided_step_org_case; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.guided_session_step
+    ADD CONSTRAINT fk_guided_step_org_case FOREIGN KEY (organization_id, case_id) REFERENCES public.operational_case(organization_id, case_id) ON DELETE RESTRICT;
+
+
+--
 -- Name: media_evidence fk_media_evidence_case_org; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -2678,6 +2869,14 @@ ALTER TABLE ONLY public.fmea_assessment
 
 ALTER TABLE ONLY public.fmea_assessment
     ADD CONSTRAINT fmea_assessment_taxonomy_code_fkey FOREIGN KEY (taxonomy_code) REFERENCES public.failure_mode_taxonomy(taxonomy_code) ON DELETE RESTRICT;
+
+
+--
+-- Name: guided_session_step guided_session_step_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.guided_session_step
+    ADD CONSTRAINT guided_session_step_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organization(organization_id) ON DELETE RESTRICT;
 
 
 --
@@ -2841,6 +3040,22 @@ ALTER TABLE ONLY public.spare_part_reference
 
 
 --
+-- Name: sprint4_eval_query sprint4_eval_query_equipment_class_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sprint4_eval_query
+    ADD CONSTRAINT sprint4_eval_query_equipment_class_id_fkey FOREIGN KEY (equipment_class_id) REFERENCES public.equipment_class(equipment_class_id) ON DELETE RESTRICT;
+
+
+--
+-- Name: sprint4_eval_query sprint4_eval_query_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sprint4_eval_query
+    ADD CONSTRAINT sprint4_eval_query_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organization(organization_id) ON DELETE RESTRICT;
+
+
+--
 -- Name: technician_draft technician_draft_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -2947,6 +3162,12 @@ ALTER TABLE public.extraction_draft ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.fmea_assessment ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: guided_session_step; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.guided_session_step ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: historical_case; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -2975,6 +3196,12 @@ ALTER TABLE public.organization ENABLE ROW LEVEL SECURITY;
 --
 
 ALTER TABLE public.recording ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: sprint4_eval_query; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.sprint4_eval_query ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: technician_draft; Type: ROW SECURITY; Schema: public; Owner: -
@@ -3095,6 +3322,13 @@ CREATE POLICY tenant_insert ON public.extraction_draft FOR INSERT WITH CHECK ((o
 --
 
 CREATE POLICY tenant_insert ON public.fmea_assessment FOR INSERT WITH CHECK ((organization_id = (NULLIF(current_setting('app.current_org_id'::text, true), ''::text))::uuid));
+
+
+--
+-- Name: guided_session_step tenant_insert; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY tenant_insert ON public.guided_session_step FOR INSERT WITH CHECK ((organization_id = (NULLIF(current_setting('app.current_org_id'::text, true), ''::text))::uuid));
 
 
 --
@@ -3264,6 +3498,13 @@ CREATE POLICY tenant_select ON public.fmea_assessment FOR SELECT USING ((organiz
 
 
 --
+-- Name: guided_session_step tenant_select; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY tenant_select ON public.guided_session_step FOR SELECT USING ((organization_id = (NULLIF(current_setting('app.current_org_id'::text, true), ''::text))::uuid));
+
+
+--
 -- Name: historical_case tenant_select; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -3296,6 +3537,13 @@ CREATE POLICY tenant_select ON public.organization FOR SELECT USING ((organizati
 --
 
 CREATE POLICY tenant_select ON public.recording FOR SELECT USING ((organization_id = (NULLIF(current_setting('app.current_org_id'::text, true), ''::text))::uuid));
+
+
+--
+-- Name: sprint4_eval_query tenant_select; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY tenant_select ON public.sprint4_eval_query FOR SELECT USING ((organization_id = (NULLIF(current_setting('app.current_org_id'::text, true), ''::text))::uuid));
 
 
 --
@@ -3419,6 +3667,13 @@ CREATE POLICY tenant_update ON public.fmea_assessment FOR UPDATE USING ((organiz
 
 
 --
+-- Name: guided_session_step tenant_update; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY tenant_update ON public.guided_session_step FOR UPDATE USING ((organization_id = (NULLIF(current_setting('app.current_org_id'::text, true), ''::text))::uuid)) WITH CHECK ((organization_id = (NULLIF(current_setting('app.current_org_id'::text, true), ''::text))::uuid));
+
+
+--
 -- Name: historical_case tenant_update; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -3480,5 +3735,5 @@ ALTER TABLE public.troubleshooting_step ENABLE ROW LEVEL SECURITY;
 -- PostgreSQL database dump complete
 --
 
-\unrestrict 6FtRgy9RnSezN3GJVd9B4OeYfDql2ITcPp7kdDm5TOEtCVMrGUfTKTJwblg6Ssd
+\unrestrict z4pTfJIK6ba7FRC3LREgeQIWcjczOL037rhw6SVhagUAcsajbQjKQNQYv08Kh8W
 

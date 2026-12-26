@@ -17,10 +17,10 @@ type DraftMediaUrls = { audioUrl?: string; attachmentUrls: string[] };
 
 function SyncStatusBadge({ status }: { status: DraftSyncStatus }) {
   const stylesByStatus: Record<DraftSyncStatus, { label: string; color: string; background: string }> = {
-    pending: { label: 'Pending', color: '#98621f', background: '#fff1dc' },
-    uploading: { label: 'Uploading', color: '#08677a', background: '#e7f2f4' },
-    completed: { label: 'Completed', color: '#25845a', background: '#e5f4eb' },
-    failed: { label: 'Failed', color: '#b84a3a', background: '#fbe9e6' },
+    pending: { label: 'Pending Sync', color: 'var(--amber)', background: 'var(--amber-soft)' },
+    uploading: { label: 'Uploading', color: 'var(--info)', background: 'var(--info-soft)' },
+    completed: { label: 'Synced', color: 'var(--green)', background: 'var(--green-soft)' },
+    failed: { label: 'Failed', color: 'var(--red)', background: 'var(--red-soft)' },
   };
   const style = stylesByStatus[status];
   return (
@@ -28,6 +28,16 @@ function SyncStatusBadge({ status }: { status: DraftSyncStatus }) {
       {style.label}
     </span>
   );
+}
+
+function ReviewStatusBadge({ status }: { status: NonNullable<DisplayDraft['serverStatus']> }) {
+  const cls =
+    status === 'APPROVED'
+      ? 'approved'
+      : status === 'REJECTED'
+        ? 'rejected'
+        : 'pending';
+  return <span className={`status-tag ${cls}`}>{status}</span>;
 }
 
 function DraftMedia({
@@ -221,14 +231,14 @@ export function DraftsPage({
                     gap: '6px',
                     padding: '6px 10px',
                     borderRadius: '7px',
-                    border: '1px solid #dce8ec',
-                    background: '#f2f7f9',
-                    color: '#526b75',
+                    border: '1px solid var(--line)',
+                    background: 'var(--canvas-bg)',
+                    color: 'var(--muted)',
                     fontSize: '11px',
                     fontWeight: 600,
                   }}
                 >
-                  <Icon name="database" style={{ width: '14px', height: '14px', color: '#08677a' }} />
+                  <Icon name="database" style={{ width: '14px', height: '14px', color: 'var(--accent)' }} />
                   {quotaStatus.quotaBytes > 0
                     ? `Storage: ${formatBytes(quotaStatus.usageBytes)} / ${formatBytes(quotaStatus.quotaBytes)} (${quotaStatus.percentUsed.toFixed(1)}%)`
                     : `Storage: ${formatBytes(quotaStatus.usageBytes)} used`}
@@ -284,17 +294,17 @@ export function DraftsPage({
                       />
                     )}
                     {!draft.pipeline && draft.transcriptionText && (
-                      <small style={{ display: 'block', color: '#08677a', marginTop: '4px' }}>
+                      <small style={{ display: 'block', color: 'var(--accent)', marginTop: '4px' }}>
                         Transcript: {draft.transcriptionText}
                       </small>
                     )}
                     {draft.reviewComment && (
-                      <small style={{ display: 'block', color: '#526b75', marginTop: '4px' }}>
+                      <small style={{ display: 'block', color: 'var(--muted)', marginTop: '4px' }}>
                         Supervisor note: {draft.reviewComment}
                       </small>
                     )}
                     {syncStatus === 'failed' && draft.lastError && (
-                      <small style={{ display: 'block', color: '#b84a3a', marginTop: '4px' }}>
+                      <small style={{ display: 'block', color: 'var(--red)', marginTop: '4px' }}>
                         Sync error: {draft.lastError}
                       </small>
                     )}
@@ -305,7 +315,10 @@ export function DraftsPage({
                       onDownloadServerAttachment={(sId, att) => void handleDownloadServerAttachment(sId, att)}
                     />
                   </div>
-                  <SyncStatusBadge status={syncStatus} />
+                  <div className="pill-row" style={{ flexShrink: 0 }}>
+                    {draft.serverStatus && <ReviewStatusBadge status={draft.serverStatus} />}
+                    <SyncStatusBadge status={syncStatus} />
+                  </div>
                   {syncStatus === 'failed' && !draft.isServerOnly && (
                     <button
                       type="button"

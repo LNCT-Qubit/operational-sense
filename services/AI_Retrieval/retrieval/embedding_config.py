@@ -12,7 +12,7 @@ from dotenv import load_dotenv
 
 from .config import ENV_PATH
 
-# PROVISIONAL defaults (not yet approved by the team; see documentation/m08/embedding_strategy.md).
+# Approved Sprint 4 defaults (Task 8.2 / ADR-AI-001; see embedding_strategy/EMBEDDING_STRATEGY.md).
 DEFAULT_PROVIDER = "sentence-transformers"
 DEFAULT_MODEL = "intfloat/multilingual-e5-small"
 DEFAULT_DIMENSION = 384  # must equal historical_case.embedding vector(N) in migration 006

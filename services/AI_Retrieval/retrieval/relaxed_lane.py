@@ -11,12 +11,6 @@ class RelaxedLaneDecision:
     counted_as_strict: bool
 
 
-def _require_bool(value: object, name: str) -> bool:
-    if not isinstance(value, bool):
-        raise ValueError(f"{name} must be a bool, got {type(value).__name__}")
-    return value
-
-
 def decide_relaxed_lane(
     strict_count,
     equipment_present=True,
@@ -28,25 +22,16 @@ def decide_relaxed_lane(
     model_mismatch=False,
     model_missing=False
 ):
-    if isinstance(strict_count, bool) or not isinstance(strict_count, int) or strict_count not in (0, 1, 2, 3):
-        raise ValueError("strict_count must be an integer 0, 1, 2 or 3")
-
-    equipment_present = _require_bool(equipment_present, "equipment_present")
-    subsystem_present = _require_bool(subsystem_present, "subsystem_present")
-    same_tenant = _require_bool(same_tenant, "same_tenant")
-    verified = _require_bool(verified, "verified")
-    revoked = _require_bool(revoked, "revoked")
-    weak_match = _require_bool(weak_match, "weak_match")
-    model_mismatch = _require_bool(model_mismatch, "model_mismatch")
-    model_missing = _require_bool(model_missing, "model_missing")
+    if strict_count not in (0, 1, 2, 3):
+        raise ValueError("strict_count must be 0, 1, 2 or 3")
 
     eligible = same_tenant and verified and not revoked
 
-    enabled = bool(strict_count < 3 and eligible)
+    enabled = strict_count < 3 and eligible
 
-    background_only = bool(enabled and not equipment_present)
+    background_only = enabled and not equipment_present
 
-    warning_required = bool(
+    warning_required = (
         background_only
         or (enabled and not subsystem_present)
         or (enabled and weak_match)

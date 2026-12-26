@@ -171,16 +171,12 @@ class _Handler(BaseHTTPRequestHandler):
             self._error(404, "NOT_FOUND", "No such route")
 
     def do_POST(self) -> None:  # noqa: N802
-        route = self.path.split("?")[0]
-        if route not in ("/transcribe", "/internal/retrieval/embed", "/internal/retrieval/rank"):
+        if self.path.split("?")[0] != "/transcribe":
             self._drain_small_body()
             self._error(404, "NOT_FOUND", "No such route", close=True)
             return
 
         token = self.server.internal_token
-        if route.startswith("/internal/retrieval/") and not token:
-            self._error(503, "RETRIEVAL_UNAVAILABLE", "Internal retrieval is not configured", close=True)
-            return
         if token and not hmac.compare_digest(self.headers.get("X-Internal-Token", ""), token):
             self._drain_small_body()
             self._error(401, "UNAUTHORIZED", "Missing or invalid internal token", close=True)
@@ -202,19 +198,6 @@ class _Handler(BaseHTTPRequestHandler):
             return
         if not isinstance(body, dict):
             self._error(400, "INVALID_BODY", "Body must be a JSON object")
-            return
-
-        if route.startswith("/internal/retrieval/"):
-            try:
-                from app import retrieval_api
-                result = retrieval_api.embed(body) if route.endswith("/embed") else retrieval_api.rank(body)
-            except (KeyError, ValueError, TypeError):
-                self._error(400, "INVALID_BODY", "Invalid retrieval input")
-                return
-            except Exception:
-                self._error(503, "RETRIEVAL_UNAVAILABLE", "Retrieval is temporarily unavailable")
-                return
-            self._send(200, result)
             return
 
         audio_path = body.get("audio_path")

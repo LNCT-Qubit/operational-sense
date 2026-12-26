@@ -26,6 +26,9 @@ export type TechnicianDraft = {
   parts: string;
   safety: string;
   operatingCondition?: string;
+  equipmentClassId?: string;
+  measurements?: Record<string, string>;
+  observedOutcome?: 'RESOLVED' | 'PARTIALLY_RESOLVED' | 'NOT_RESOLVED';
   mode: string;
   duration: number;
   audio?: Blob;
@@ -48,6 +51,7 @@ export type TechnicianDraft = {
   lastError?: string;
   serverRecordingId?: string;
   serverDraftId?: string;
+  caseId?: string;
   syncedAttachmentKeys?: string[];
 };
 
@@ -122,6 +126,9 @@ interface StoredDraftRecord {
   parts: string;
   safety: string;
   operatingCondition?: string;
+  equipmentClassId?: string;
+  measurements?: Record<string, string>;
+  observedOutcome?: 'RESOLVED' | 'PARTIALLY_RESOLVED' | 'NOT_RESOLVED';
   mode: string;
   duration: number;
   audioBuffer?: ArrayBuffer;
@@ -142,6 +149,7 @@ interface StoredDraftRecord {
   lastError?: string;
   serverRecordingId?: string;
   serverDraftId?: string;
+  caseId?: string;
   syncedAttachmentKeys?: string[];
 }
 
@@ -327,6 +335,9 @@ function hydrateRecord(record: StoredDraftRecord): HydratedTechnicianDraft {
     parts: record.parts ?? '',
     safety: record.safety ?? '',
     ...(record.operatingCondition !== undefined ? { operatingCondition: record.operatingCondition } : {}),
+    ...(record.equipmentClassId !== undefined ? { equipmentClassId: record.equipmentClassId } : {}),
+    ...(record.measurements !== undefined ? { measurements: record.measurements } : {}),
+    ...(record.observedOutcome !== undefined ? { observedOutcome: record.observedOutcome } : {}),
     mode: record.mode ?? 'Text',
     duration,
     ...(audio ? { audio } : {}),
@@ -344,6 +355,7 @@ function hydrateRecord(record: StoredDraftRecord): HydratedTechnicianDraft {
     ...(record.lastError !== undefined ? { lastError: record.lastError } : {}),
     ...(record.serverRecordingId !== undefined ? { serverRecordingId: record.serverRecordingId } : {}),
     ...(record.serverDraftId !== undefined ? { serverDraftId: record.serverDraftId } : {}),
+    ...(record.caseId !== undefined ? { caseId: record.caseId } : {}),
     ...(Array.isArray(record.syncedAttachmentKeys) ? { syncedAttachmentKeys: [...record.syncedAttachmentKeys] } : {}),
   };
 }
@@ -377,6 +389,9 @@ function toDraftSummary(record: StoredDraftRecord): DraftSummary {
     parts: record.parts ?? '',
     safety: record.safety ?? '',
     ...(record.operatingCondition !== undefined ? { operatingCondition: record.operatingCondition } : {}),
+    ...(record.equipmentClassId !== undefined ? { equipmentClassId: record.equipmentClassId } : {}),
+    ...(record.measurements !== undefined ? { measurements: record.measurements } : {}),
+    ...(record.observedOutcome !== undefined ? { observedOutcome: record.observedOutcome } : {}),
     mode: record.mode ?? 'Text',
     duration,
     ...(audioMimeType ? { audioType: audioMimeType, audioMimeType } : {}),
@@ -397,6 +412,7 @@ function toDraftSummary(record: StoredDraftRecord): DraftSummary {
     ...(record.lastError !== undefined ? { lastError: record.lastError } : {}),
     ...(record.serverRecordingId !== undefined ? { serverRecordingId: record.serverRecordingId } : {}),
     ...(record.serverDraftId !== undefined ? { serverDraftId: record.serverDraftId } : {}),
+    ...(record.caseId !== undefined ? { caseId: record.caseId } : {}),
     ...(Array.isArray(record.syncedAttachmentKeys) ? { syncedAttachmentKeys: [...record.syncedAttachmentKeys] } : {}),
     hasAudio,
   };
@@ -732,6 +748,9 @@ export async function saveDraft(draft: SaveDraftInput): Promise<void> {
     parts: draft.parts ?? '',
     safety: draft.safety ?? '',
     ...(draft.operatingCondition !== undefined ? { operatingCondition: draft.operatingCondition } : {}),
+    ...(draft.equipmentClassId !== undefined ? { equipmentClassId: draft.equipmentClassId } : {}),
+    ...(draft.measurements !== undefined ? { measurements: draft.measurements } : {}),
+    ...(draft.observedOutcome !== undefined ? { observedOutcome: draft.observedOutcome } : {}),
     mode: draft.mode ?? 'Text',
     duration,
     ...(audioBuffer ? { audioBuffer } : {}),
@@ -752,6 +771,7 @@ export async function saveDraft(draft: SaveDraftInput): Promise<void> {
     ...(draft.lastError !== undefined ? { lastError: draft.lastError } : {}),
     ...(draft.serverRecordingId !== undefined ? { serverRecordingId: draft.serverRecordingId } : {}),
     ...(draft.serverDraftId !== undefined ? { serverDraftId: draft.serverDraftId } : {}),
+    ...(draft.caseId !== undefined ? { caseId: draft.caseId } : {}),
     ...(Array.isArray(draft.syncedAttachmentKeys) ? { syncedAttachmentKeys: [...draft.syncedAttachmentKeys] } : {}),
   };
 

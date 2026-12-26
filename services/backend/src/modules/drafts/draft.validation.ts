@@ -3,13 +3,19 @@ import { badRequest, payloadTooLarge, unsupportedMediaType } from '../../http/er
 import { compileValidator, headerValue } from '../../http/validation';
 import type { HttpRequest } from '../../http/types';
 import { isUuid } from '../../middleware/auth';
+import { EVIDENCE_ITEM_SCHEMA, parseEvidenceList } from '../cases/case.validation';
+import type { RiskTier } from '../cases/case.types';
 import type {
   AttachmentMediaType,
   CaptureMode,
+  DecideDraftInput,
   DraftDecision,
   DraftStatus,
+  ObservedOutcome,
   PatchDraftInput,
+  RefinedDraftFields,
   UpsertDraftInput,
+  VerificationChecklist,
 } from './draft.types';
 
 export const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
@@ -111,12 +117,56 @@ const DECISION_SCHEMA = {
   properties: {
     decision: { type: 'string', enum: ['APPROVED', 'REJECTED'] },
     comment: { type: ['string', 'null'], maxLength: 4000 },
+    risk_tier: { type: 'string', enum: ['TIER_1', 'TIER_2', 'TIER_3'] },
+    evidence: {
+      type: 'array',
+      maxItems: 20,
+      items: EVIDENCE_ITEM_SCHEMA,
+    },
+    evidenceRefs: {
+      type: 'array',
+      maxItems: 20,
+      items: EVIDENCE_ITEM_SCHEMA,
+    },
+    verification_checklist: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        audio_transcript_reviewed: { type: 'boolean' },
+        outcome_validated: { type: 'boolean' },
+        safety_tier_checked: { type: 'boolean' },
+      },
+    },
+    review_duration_ms: { type: 'integer', minimum: 0, maximum: 86_400_000 },
+    refined_fields: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        equipment: { type: 'string', maxLength: 1000 },
+        subsystem: { type: 'string', maxLength: 1000 },
+        symptom: { type: 'string', maxLength: 4000 },
+        observation: { type: 'string', maxLength: 10000 },
+        probable_cause: { type: 'string', maxLength: 4000 },
+        action_taken: { type: 'string', maxLength: 4000 },
+        parts_used: { type: 'string', maxLength: 4000 },
+        observed_outcome: { type: 'string', enum: ['RESOLVED', 'PARTIALLY_RESOLVED', 'NOT_RESOLVED'] },
+      },
+    },
   },
 };
 
 const checkUpsertShape = compileValidator<Record<string, unknown>>(UPSERT_SCHEMA);
 const checkPatchShape = compileValidator<Record<string, unknown>>(PATCH_SCHEMA);
-const checkDecisionShape = compileValidator<{ decision: DraftDecision; comment?: string | null }>(DECISION_SCHEMA);
+const checkDecisionShape = compileValidator<{
+  decision: DraftDecision;
+  comment?: string | null;
+  risk_tier?: RiskTier;
+  evidence?: unknown[];
+  evidenceRefs?: unknown[];
+  verification_checklist?: Partial<VerificationChecklist>;
+  review_duration_ms?: number;
+  refined_fields?: RefinedDraftFields & { observed_outcome?: ObservedOutcome };
+}>(DECISION_SCHEMA);
 
 export function normalizeCaptureMode(raw: unknown, field = 'captureMode'): CaptureMode {
   if (typeof raw !== 'string') {
@@ -328,10 +378,61 @@ export function validatePatchDraft(body: unknown): PatchDraftInput {
   return out;
 }
 
-export function validateDecision(body: unknown): { decision: DraftDecision; comment: string | null } {
+export function validateDecision(body: unknown): DecideDraftInput {
   const parsed = checkDecisionShape(body);
   const comment = typeof parsed.comment === 'string' && parsed.comment.trim() ? parsed.comment.trim() : null;
-  return { decision: parsed.decision, comment };
+
+  if (parsed.decision === 'APPROVED') {
+    const cl = parsed.verification_checklist;
+    if (
+      !cl ||
+      cl.audio_transcript_reviewed !== true ||
+      cl.outcome_validated !== true ||
+      cl.safety_tier_checked !== true
+    ) {
+      throw badRequest(
+        'INCOMPLETE_VERIFICATION_CHECKLIST',
+        'All verification checklist items (audio_transcript_reviewed, outcome_validated, safety_tier_checked) must be true before approval.',
+      );
+    }
+  } else if (!comment || comment.length < 10) {
+    throw badRequest(
+      'REJECTION_REASON_REQUIRED',
+      'A rejection comment of at least 10 characters is required.',
+    );
+  }
+
+  let refinedFields: RefinedDraftFields | undefined;
+  if (parsed.refined_fields) {
+    refinedFields = {
+      ...(parsed.refined_fields.equipment !== undefined ? { equipment: parsed.refined_fields.equipment.trim() } : {}),
+      ...(parsed.refined_fields.subsystem !== undefined ? { subsystem: parsed.refined_fields.subsystem.trim() } : {}),
+      ...(parsed.refined_fields.symptom !== undefined ? { symptom: parsed.refined_fields.symptom.trim() } : {}),
+      ...(parsed.refined_fields.observation !== undefined ? { observation: parsed.refined_fields.observation.trim() } : {}),
+      ...(parsed.refined_fields.probable_cause !== undefined ? { probable_cause: parsed.refined_fields.probable_cause.trim() } : {}),
+      ...(parsed.refined_fields.action_taken !== undefined ? { action_taken: parsed.refined_fields.action_taken.trim() } : {}),
+      ...(parsed.refined_fields.parts_used !== undefined ? { parts_used: parsed.refined_fields.parts_used.trim() } : {}),
+      ...(parsed.refined_fields.observed_outcome !== undefined ? { observed_outcome: parsed.refined_fields.observed_outcome } : {}),
+    };
+  }
+
+  const seen = new Set<string>();
+  const evidence = [
+    ...parseEvidenceList(parsed.evidence, 'evidence', seen),
+    ...parseEvidenceList(parsed.evidenceRefs, 'evidenceRefs', seen),
+  ];
+
+  return {
+    decision: parsed.decision,
+    comment,
+    ...(parsed.risk_tier ? { risk_tier: parsed.risk_tier } : {}),
+    ...(evidence.length > 0 ? { evidence } : {}),
+    ...(parsed.verification_checklist
+      ? { verification_checklist: parsed.verification_checklist as VerificationChecklist }
+      : {}),
+    ...(parsed.review_duration_ms !== undefined ? { review_duration_ms: parsed.review_duration_ms } : {}),
+    ...(refinedFields ? { refined_fields: refinedFields } : {}),
+  };
 }
 
 export function parseDraftListQuery(query: Record<string, unknown>): {

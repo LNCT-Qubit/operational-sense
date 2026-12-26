@@ -1,6 +1,6 @@
 import type { Role } from '../../middleware/auth';
 
-/** Roles that public signup may create. Review roles require organizational provisioning. */
+/** Roles that public signup may create. */
 export const SIGNUP_ROLES = ['TECHNICIAN'] as const;
 export type SignupRole = (typeof SIGNUP_ROLES)[number] & Role;
 

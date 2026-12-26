@@ -1,35 +1,31 @@
-name: Backend API
+name: Backend CI
+
 on:
-  workflow_dispatch:
   pull_request:
-    paths:
-      - 'services/backend/**'
-      - 'services/ai-engine/app/**'
-      - 'services/AI_Retrieval/retrieval/**'
-      - 'database/migrations/**'
-      - '.github/workflows/ci.yml'
-permissions:
-  contents: read
+  push:
+    branches: [main]
+  workflow_dispatch:
+
 jobs:
-  sprint-3-api:
+  backend:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
-    defaults:
-      run:
-        working-directory: services/backend
-    env:
-      SPRINT3_PYTHON: python3
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: '22'
           cache: npm
           cache-dependency-path: services/backend/package-lock.json
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - run: python -m pip install 'python-dotenv>=1,<2' 'psycopg[binary]>=3.1,<4'
       - run: npm ci
-      - run: python3 -m pip install 'python-dotenv>=1,<2'
+        working-directory: services/backend
+      - run: npx tsc --noEmit
+        working-directory: services/backend
       - run: npm test
-      - run: npm run test:postgres
+        working-directory: services/backend
+      - run: SPRINT3_PYTHON="$(command -v python)" npm run test:postgres
+        working-directory: services/backend

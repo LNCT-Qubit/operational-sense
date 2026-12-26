@@ -12,12 +12,28 @@ import Dashboard from './pages/SupervisorPage/Dashboard'
 import Profile from './pages/SupervisorPage/Profile'
 import ReviewQueue from './pages/SupervisorPage/ReviewQueue'
 import TechnicianPage from './pages/TechnicianPage'
+import { SearchPage } from './pages/TechnicianPage/SearchPage'
+import { useNetworkStatus } from './hooks/useNetworkStatus'
+import { useResizableSidebar } from './hooks/useResizableSidebar'
 
 function pageTitle(path: string) {
   if (path.includes('/queue')) return 'Review Queue'
   if (path.includes('/decide')) return 'Approve / Reject'
+  if (path.includes('/archive')) return 'Verified Archive'
   if (path.includes('/profile')) return 'Profile'
   return 'Dashboard'
+}
+
+function VerifiedArchiveRoute() {
+  const online = useNetworkStatus()
+  return (
+    <SearchPage
+      online={online}
+      title="Verified archive"
+      description="Search promoted, verification-gated historical cases across equipment classes and subsystems."
+      eyebrow="SUPERVISOR ARCHIVE"
+    />
+  )
 }
 
 function RequireRole({ allowed }: { allowed: BackendRole[] }) {
@@ -32,16 +48,25 @@ function RequireRole({ allowed }: { allowed: BackendRole[] }) {
 function Layout() {
   const { message } = useCases()
   const { pathname } = useLocation()
+  const { resizing, shellStyle, resizerProps } = useResizableSidebar()
+  const title = pageTitle(pathname)
   return (
-    <div className="workshop-page">
+    <div className="workshop-page" style={shellStyle}>
       <Header />
-      <main className="workspace">
+      <div className={`sidebar-resizer${resizing ? ' resizing' : ''}`} {...resizerProps} />
+      <div className="main-shell">
         <div className="mobile-page-label">
-          <span>{pageTitle(pathname)}</span>
+          <span>{title}</span>
           <NetworkStatus />
         </div>
-        <Outlet />
-      </main>
+        <div className="breadcrumb-bar">
+          <span>Operational Sense / Supervisor / <strong>{title}</strong></span>
+          <span>LNCT Plant 04 · Shift B</span>
+        </div>
+        <main className="workspace">
+          <Outlet />
+        </main>
+      </div>
       <MobileNav />
       {message && <div className="toast" role="status">{message}</div>}
     </div>
@@ -63,6 +88,7 @@ export const App: React.FC = () => {
             <Route index element={<Dashboard />} />
             <Route path="queue" element={<ReviewQueue />} />
             <Route path="decide/:id?" element={<ApproveReject />} />
+            <Route path="archive" element={<VerifiedArchiveRoute />} />
             <Route path="profile" element={<Profile />} />
           </Route>
           {/* Backward-compatible root-level supervisor routes */}

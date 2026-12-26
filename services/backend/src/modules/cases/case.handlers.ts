@@ -1,6 +1,14 @@
 import { asyncHandler, type Handler } from '../../http/types';
 import { headerValue, parsePagination, requireUuidParam } from '../../http/validation';
-import { parseCaseListQuery, validateCreateCase, validatePatchCase } from './case.validation';
+import {
+  parseCaseListQuery,
+  validateCreateCase,
+  validateEmptyLifecycleBody,
+  validateLogGuidedStep,
+  validatePatchCase,
+  validateResolveCase,
+  validateReviewDecision,
+} from './case.validation';
 import type { CaseService } from './case.service';
 
 export function createCaseHandlers(service: CaseService) {
@@ -24,6 +32,18 @@ export function createCaseHandlers(service: CaseService) {
     });
   });
 
+  const reviewQueue: Handler = asyncHandler(async (req, res) => {
+    const { limit, offset } = parsePagination(req.query);
+    const result = await service.reviewQueue(req.auth!, limit, offset);
+    res.status(200).json(result);
+  });
+
+  const reviewDetail: Handler = asyncHandler(async (req, res) => {
+    const caseId = requireUuidParam(req.params.id, 'case id');
+    const detail = await service.reviewDetail(req.auth!, caseId);
+    res.status(200).json({ case: detail });
+  });
+
   const get: Handler = asyncHandler(async (req, res) => {
     const caseId = requireUuidParam(req.params.id, 'case id');
     const item = await service.get(req.auth!, caseId);
@@ -43,5 +63,104 @@ export function createCaseHandlers(service: CaseService) {
     res.status(200).json({ deleted: true, id: caseId });
   });
 
-  return { create, list, get, patch, remove };
+  const proposeNextCheck: Handler = asyncHandler(async (req, res) => {
+    const caseId = requireUuidParam(req.params.id, 'case id');
+    const proposal = await service.proposeNextCheck(req.auth!, caseId);
+    res.status(200).json(proposal);
+  });
+
+  const listGuidedSteps: Handler = asyncHandler(async (req, res) => {
+    const caseId = requireUuidParam(req.params.id, 'case id');
+    const items = await service.listGuidedSteps(req.auth!, caseId);
+    res.status(200).json({ items, count: items.length });
+  });
+
+  const logGuidedStep: Handler = asyncHandler(async (req, res) => {
+    const caseId = requireUuidParam(req.params.id, 'case id');
+    const input = validateLogGuidedStep(req.body);
+    const step = await service.logGuidedStep(req.auth!, caseId, input);
+    res.status(201).json({ step });
+  });
+
+  const resolveCase: Handler = asyncHandler(async (req, res) => {
+    const caseId = requireUuidParam(req.params.id, 'case id');
+    const input = validateResolveCase(req.body);
+    const resolved = await service.resolveCase(req.auth!, caseId, input);
+    res.status(200).json({ case: resolved });
+  });
+
+  const submit: Handler = asyncHandler(async (req, res) => {
+    const caseId = requireUuidParam(req.params.id, 'case id');
+    validateEmptyLifecycleBody(req.body);
+    const result = await service.submit(req.auth!, caseId);
+    res.status(200).json(result);
+  });
+
+  const resubmit: Handler = asyncHandler(async (req, res) => {
+    const caseId = requireUuidParam(req.params.id, 'case id');
+    validateEmptyLifecycleBody(req.body);
+    const result = await service.resubmit(req.auth!, caseId);
+    res.status(200).json(result);
+  });
+
+  const reopen: Handler = asyncHandler(async (req, res) => {
+    const caseId = requireUuidParam(req.params.id, 'case id');
+    validateEmptyLifecycleBody(req.body);
+    const result = await service.reopen(req.auth!, caseId);
+    res.status(200).json(result);
+  });
+
+  const verify: Handler = asyncHandler(async (req, res) => {
+    const caseId = requireUuidParam(req.params.id, 'case id');
+    const input = validateReviewDecision(req.body, 'APPROVED');
+    const result = await service.verify(req.auth!, caseId, input);
+    res.status(200).json(result);
+  });
+
+  const reject: Handler = asyncHandler(async (req, res) => {
+    const caseId = requireUuidParam(req.params.id, 'case id');
+    const input = validateReviewDecision(req.body, 'REJECTED');
+    const result = await service.reject(req.auth!, caseId, input);
+    res.status(200).json(result);
+  });
+
+  const revoke: Handler = asyncHandler(async (req, res) => {
+    const caseId = requireUuidParam(req.params.id, 'case id');
+    const input = validateReviewDecision(req.body, 'REVOKED');
+    const result = await service.revoke(req.auth!, caseId, input);
+    res.status(200).json(result);
+  });
+
+  const listDecisions: Handler = asyncHandler(async (req, res) => {
+    const caseId = requireUuidParam(req.params.id, 'case id');
+    const items = await service.listDecisions(req.auth!, caseId);
+    res.status(200).json({ items, count: items.length });
+  });
+
+  const supervisorDashboard: Handler = asyncHandler(async (req, res) => {
+    const summary = await service.getSupervisorDashboard(req.auth!);
+    res.status(200).json(summary);
+  });
+
+  return {
+    create,
+    list,
+    reviewQueue,
+    reviewDetail,
+    get,
+    patch,
+    remove,
+    proposeNextCheck,
+    listGuidedSteps,
+    logGuidedStep,
+    resolveCase,
+    submit,
+    resubmit,
+    reopen,
+    verify,
+    reject,
+    revoke,
+    listDecisions,
+    supervisorDashboard,
+  };
 }

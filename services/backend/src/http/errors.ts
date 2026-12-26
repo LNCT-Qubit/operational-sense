@@ -51,7 +51,7 @@ export function mapPgError(err: unknown): ApiError | null {
     case '23514':
       return badRequest('CONSTRAINT_VIOLATION', 'The supplied values violate a validation constraint.');
     case '42501':
-      return new ApiError(500, 'INTERNAL_ERROR', 'An unexpected error occurred');
+      return forbidden('The database denied this operation.');
     default:
       return null;
   }

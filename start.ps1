@@ -1,1 +1,1 @@
-node "$PSScriptRoot\start.js"
+node "$PSScriptRoot/start.js"

@@ -1,0 +1,28 @@
+services:
+  ai-retrieval:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: opsense-ai-retrieval:cpu
+    container_name: opsense-ai-retrieval
+    working_dir: /workspace/services/AI_Retrieval
+    env_file:
+      - .env
+    environment:
+      DB_HOST: opsense-db
+      DB_PORT: "5432"
+    volumes:
+      - ../..:/workspace
+      - opsense_hf_cache:/root/.cache/huggingface
+    networks:
+      - opsense_db_net
+    stdin_open: true
+    tty: true
+
+volumes:
+  opsense_hf_cache:
+
+networks:
+  opsense_db_net:
+    external: true
+    name: operational_sense_backend_database_default

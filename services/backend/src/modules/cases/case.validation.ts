@@ -1,11 +1,34 @@
 import { badRequest } from '../../http/errors';
 import { compileValidator } from '../../http/validation';
 import { isUuid } from '../../middleware/auth';
-import type { CaseStatus, CreateCaseInput, PatchCaseInput, RetrievalEligibility, SourceReliability } from './case.types';
+import { requireReason } from './case-lifecycle';
+import type {
+  CaseStatus,
+  CreateCaseInput,
+  DecisionEvidenceRef,
+  EvidenceKind,
+  GuidedStepResult,
+  LogGuidedStepInput,
+  ObservedOutcome,
+  PatchCaseInput,
+  ResolveCaseInput,
+  RetrievalEligibility,
+  ReviewDecision,
+  ReviewDecisionInput,
+  RiskTier,
+  SourceReliability,
+} from './case.types';
 
-const CASE_STATUSES: CaseStatus[] = ['DRAFT', 'SUBMITTED', 'VERIFIED', 'REJECTED', 'REVOKED'];
+const CASE_STATUSES: CaseStatus[] = ['DRAFT', 'SUBMITTED', 'UNDER_REVIEW', 'VERIFIED', 'REJECTED', 'REVOKED'];
 const ELIGIBILITIES: RetrievalEligibility[] = ['demo_only_until_expert_review', 'eligible', 'excluded'];
+const RISK_TIERS: RiskTier[] = ['TIER_1', 'TIER_2', 'TIER_3'];
 const RELIABILITIES: SourceReliability[] = ['A', 'B', 'C', 'D'];
+
+const PREFIXED_EVIDENCE_MAP: Readonly<Record<string, EvidenceKind>> = {
+  media_: 'media',
+  att_: 'attachment',
+  rec_: 'recording',
+};
 
 const OPTIONAL_TEXT = { type: ['string', 'null'], maxLength: 4000 };
 
@@ -46,6 +69,7 @@ const CASE_PROPS = {
   isSynthetic: { type: 'boolean' },
   modelIsIllustrative: { type: 'boolean' },
   needsDepthExpansion: { type: 'boolean' },
+  riskTier: { type: 'string', enum: RISK_TIERS },
   caseStatus: { type: 'string', enum: CASE_STATUSES },
   retrievalEligibility: { type: 'string', enum: ELIGIBILITIES },
 };
@@ -57,11 +81,19 @@ const CREATE_SCHEMA = {
   properties: CASE_PROPS,
 };
 
+// Lifecycle fields can never be changed through a generic patch (see validatePatchCase).
+const {
+  caseStatus: _omitStatus,
+  retrievalEligibility: _omitEligibility,
+  riskTier: _omitRiskTier,
+  ...PATCH_PROPS
+} = CASE_PROPS;
+
 const PATCH_SCHEMA = {
   type: 'object',
   additionalProperties: false,
   minProperties: 1,
-  properties: CASE_PROPS,
+  properties: PATCH_PROPS,
 };
 
 const validateCreateShape = compileValidator<CreateCaseInput>(CREATE_SCHEMA);
@@ -73,6 +105,85 @@ function checkUuidField(value: string | null | undefined, field: string): string
     throw badRequest('VALIDATION_ERROR', 'Please correct the highlighted fields.', [{ field, issue: 'must be a valid UUID' }]);
   }
   return value.toLowerCase();
+}
+
+/**
+ * Shared Ajv item schema accepting either canonical `{ kind, id, note? }` or prefixed UUID string
+ * `"media_<uuid>"`, `"att_<uuid>"`, or `"rec_<uuid>"`.
+ */
+export const EVIDENCE_ITEM_SCHEMA = {
+  anyOf: [
+    {
+      type: 'object',
+      additionalProperties: false,
+      required: ['kind', 'id'],
+      properties: {
+        kind: { type: 'string', enum: ['media', 'attachment', 'recording'] },
+        id: { type: 'string' },
+        note: { type: ['string', 'null'], maxLength: 500 },
+      },
+    },
+    {
+      type: 'string',
+      minLength: 1,
+      maxLength: 120,
+    },
+  ],
+};
+
+/**
+ * Parses one evidence reference (object `{ kind, id, note? }` or case-sensitive prefixed UUID string
+ * `media_<uuid>`, `att_<uuid>`, `rec_<uuid>`). Rejects unknown prefixes, wrong casing, and invalid UUIDs with 400.
+ */
+export function parseEvidenceRef(raw: unknown, field: string): DecisionEvidenceRef {
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    for (const [prefix, kind] of Object.entries(PREFIXED_EVIDENCE_MAP)) {
+      if (trimmed.startsWith(prefix)) {
+        const uuidPart = trimmed.slice(prefix.length);
+        if (!isUuid(uuidPart)) {
+          throw badRequest('VALIDATION_ERROR', 'Please correct the highlighted fields.', [
+            { field, issue: `invalid UUID after "${prefix}" prefix` },
+          ]);
+        }
+        return { kind, id: uuidPart.toLowerCase(), note: null };
+      }
+    }
+    throw badRequest('VALIDATION_ERROR', 'Please correct the highlighted fields.', [
+      { field, issue: 'string evidence reference must start with "media_", "att_", or "rec_" followed by a valid UUID' },
+    ]);
+  }
+
+  if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+    const ev = raw as Record<string, unknown>;
+    const kind = ev.kind;
+    if (kind !== 'media' && kind !== 'attachment' && kind !== 'recording') {
+      throw badRequest('VALIDATION_ERROR', 'Please correct the highlighted fields.', [
+        { field: `${field}.kind`, issue: 'must be "media", "attachment", or "recording"' },
+      ]);
+    }
+    const id = checkUuidField(typeof ev.id === 'string' ? ev.id : '', `${field}.id`) as string;
+    const note = typeof ev.note === 'string' && ev.note.trim() ? ev.note.trim() : null;
+    return { kind, id, note };
+  }
+
+  throw badRequest('VALIDATION_ERROR', 'Please correct the highlighted fields.', [
+    { field, issue: 'must be { kind, id } or a prefixed UUID string (media_/att_/rec_)' },
+  ]);
+}
+
+/** Parses and de-duplicates evidence references from an array (supports both object and prefixed string forms). */
+export function parseEvidenceList(items: unknown[] | undefined, fieldName: string, seen = new Set<string>()): DecisionEvidenceRef[] {
+  const out: DecisionEvidenceRef[] = [];
+  if (!Array.isArray(items)) return out;
+  items.forEach((item, i) => {
+    const parsed = parseEvidenceRef(item, `${fieldName}[${i}]`);
+    const key = `${parsed.kind}:${parsed.id}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    out.push(parsed);
+  });
+  return out;
 }
 
 export function validateCreateCase(body: unknown, idempotencyHeader?: string): CreateCaseInput {
@@ -98,10 +209,21 @@ export function validateCreateCase(body: unknown, idempotencyHeader?: string): C
     caseReference: input.caseReference?.trim(),
     clientCaptureId: headerUuid ?? bodyUuid ?? null,
     equipmentModelId,
+    riskTier: input.riskTier ?? 'TIER_1',
   };
 }
 
 export function validatePatchCase(body: unknown): PatchCaseInput {
+  if (body && typeof body === 'object' && !Array.isArray(body)) {
+    const lifecycleFields = ['caseStatus', 'retrievalEligibility', 'riskTier'].filter((f) => f in (body as Record<string, unknown>));
+    if (lifecycleFields.length > 0) {
+      throw badRequest(
+        'LIFECYCLE_FIELD_NOT_PATCHABLE',
+        'Case status, risk tier, and retrieval eligibility cannot be patched. Use POST /cases/:id/submit, /reopen, /verify, /reject or /revoke.',
+        lifecycleFields.map((field) => ({ field, issue: 'change it through the lifecycle endpoints' })),
+      );
+    }
+  }
   const input = validatePatchShape(body);
   if (input.symptomText !== undefined && !input.symptomText.trim()) {
     throw badRequest('VALIDATION_ERROR', 'Please correct the highlighted fields.', [{ field: 'symptomText', issue: 'must not be blank' }]);
@@ -118,6 +240,95 @@ export function validatePatchCase(body: unknown): PatchCaseInput {
     ...(input.caseReference !== undefined ? { caseReference: input.caseReference.trim() } : {}),
     ...(clientCaptureId !== undefined ? { clientCaptureId } : {}),
     ...(equipmentModelId !== undefined ? { equipmentModelId } : {}),
+  };
+}
+
+const EMPTY_BODY_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {},
+};
+
+const validateEmptyBodyShape = compileValidator<Record<string, never>>(EMPTY_BODY_SCHEMA);
+
+export function validateEmptyLifecycleBody(body: unknown): void {
+  validateEmptyBodyShape(body ?? {});
+}
+
+const REVIEW_DECISION_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    comment: { type: ['string', 'null'], maxLength: 4000 },
+    evidence: {
+      type: 'array',
+      maxItems: 20,
+      items: EVIDENCE_ITEM_SCHEMA,
+    },
+    evidenceRefs: {
+      type: 'array',
+      maxItems: 20,
+      items: EVIDENCE_ITEM_SCHEMA,
+    },
+    checklist: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        post_repair_verified: { type: 'boolean' },
+        audio_transcript_reviewed: { type: 'boolean' },
+        outcome_validated: { type: 'boolean' },
+        safety_tier_checked: { type: 'boolean' },
+      },
+    },
+    review_duration_ms: { type: 'integer', minimum: 0, maximum: 86_400_000 },
+  },
+};
+
+const validateReviewDecisionShape = compileValidator<Record<string, any>>(REVIEW_DECISION_SCHEMA);
+
+/**
+ * Body rules for POST /cases/:id/verify | /reject | /revoke.
+ *   verify : >= 1 evidence reference (`{ kind, id }` or `media_`/`att_`/`rec_` prefixed UUID string)
+ *            AND the anti-rubber-stamp checklist (`audio_transcript_reviewed`, `outcome_validated`,
+ *            `safety_tier_checked` all true) required; comment optional.
+ *   reject : comment (reason, >= 10 chars) required; evidence optional.
+ *   revoke : comment (reason, >= 10 chars) required; evidence optional.
+ */
+export function validateReviewDecision(body: unknown, decision: ReviewDecision): ReviewDecisionInput {
+  const raw = validateReviewDecisionShape(body ?? {});
+
+  const seen = new Set<string>();
+  const evidence: ReviewDecisionInput['evidence'] = [
+    ...parseEvidenceList(raw.evidence, 'evidence', seen),
+    ...parseEvidenceList(raw.evidenceRefs, 'evidenceRefs', seen),
+  ];
+
+  if (decision === 'APPROVED' && evidence.length === 0) {
+    throw badRequest(
+      'EVIDENCE_REQUIRED',
+      'At least one evidence reference (media, attachment or recording) must be selected before a case can be verified.',
+      [{ field: 'evidence', issue: 'must contain at least one reference' }],
+    );
+  }
+
+  if (decision === 'APPROVED') {
+    const cl = raw.checklist;
+    if (!cl || cl.audio_transcript_reviewed !== true || cl.outcome_validated !== true || cl.safety_tier_checked !== true) {
+      throw badRequest(
+        'INCOMPLETE_VERIFICATION_CHECKLIST',
+        'All verification checklist items (audio_transcript_reviewed, outcome_validated, safety_tier_checked) must be true before approval.',
+      );
+    }
+  }
+
+  const trimmedComment = typeof raw.comment === 'string' && raw.comment.trim() ? raw.comment.trim() : null;
+  const comment = decision === 'APPROVED' ? trimmedComment : requireReason(trimmedComment, decision);
+
+  return {
+    comment,
+    evidence,
+    ...(raw.checklist ? { checklist: raw.checklist } : {}),
+    ...(raw.review_duration_ms !== undefined ? { reviewDurationMs: raw.review_duration_ms } : {}),
   };
 }
 
@@ -155,5 +366,108 @@ export function parseCaseListQuery(query: Record<string, unknown>) {
     if (trimmed) q = trimmed;
   }
 
-  return { status, equipmentClassId, subsystemId, q };
+  let mine: boolean | undefined;
+  if (query.mine !== undefined && query.mine !== '') {
+    if (query.mine === 'true' || query.mine === '1') mine = true;
+    else if (query.mine === 'false' || query.mine === '0') mine = false;
+    else throw badRequest('INVALID_QUERY', 'mine must be "true" or "false".');
+  }
+
+  return { status, equipmentClassId, subsystemId, q, ...(mine !== undefined ? { mine } : {}) };
+}
+
+const LOG_STEP_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['step_order', 'tier', 'recommended_check', 'procedure_text', 'technician_result'],
+  properties: {
+    step_order: { type: 'integer', minimum: 1, maximum: 500 },
+    tier: { type: 'integer', enum: [1, 2, 3] },
+    recommended_check: { type: 'string', minLength: 1, maxLength: 500 },
+    procedure_text: { type: 'string', minLength: 1, maxLength: 4000 },
+    cited_case_ids: { type: 'array', maxItems: 20, items: { type: 'string', maxLength: 100 } },
+    differentiates_between: { type: 'array', maxItems: 20, items: { type: 'string', maxLength: 300 } },
+    supervisor_preapproved_by: { type: ['string', 'null'] },
+    technician_result: { type: 'string', enum: ['NORMAL', 'ABNORMAL', 'UNABLE_TO_VERIFY'] },
+    measurement_json: { type: 'object' },
+    technician_notes: { type: ['string', 'null'], maxLength: 4000 },
+  },
+};
+
+const RESOLVE_CASE_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['confirmed_root_cause', 'repair_action_taken', 'outcome'],
+  properties: {
+    confirmed_root_cause: { type: 'string', minLength: 1, maxLength: 4000 },
+    repair_action_taken: { type: 'string', minLength: 1, maxLength: 4000 },
+    outcome: { type: 'string', enum: ['RESOLVED', 'PARTIALLY_RESOLVED', 'NOT_RESOLVED'] },
+    verification_photo_url: { type: ['string', 'null'], maxLength: 2000 },
+    post_repair_notes: { type: ['string', 'null'], maxLength: 4000 },
+  },
+};
+
+const validateLogStepShape = compileValidator<Record<string, unknown>>(LOG_STEP_SCHEMA);
+const validateResolveShape = compileValidator<Record<string, unknown>>(RESOLVE_CASE_SCHEMA);
+
+export function validateLogGuidedStep(body: unknown): LogGuidedStepInput {
+  const raw = validateLogStepShape(body);
+  const recommendedCheck = String(raw.recommended_check).trim();
+  const procedureText = String(raw.procedure_text).trim();
+  if (!recommendedCheck) {
+    throw badRequest('VALIDATION_ERROR', 'Please correct the highlighted fields.', [
+      { field: 'recommended_check', issue: 'must not be blank' },
+    ]);
+  }
+  if (!procedureText) {
+    throw badRequest('VALIDATION_ERROR', 'Please correct the highlighted fields.', [
+      { field: 'procedure_text', issue: 'must not be blank' },
+    ]);
+  }
+  const preapprovedBy = checkUuidField(raw.supervisor_preapproved_by as string | null | undefined, 'supervisor_preapproved_by') ?? null;
+
+  return {
+    step_order: Number(raw.step_order),
+    tier: raw.tier as 1 | 2 | 3,
+    recommended_check: recommendedCheck,
+    procedure_text: procedureText,
+    cited_case_ids: Array.isArray(raw.cited_case_ids) ? raw.cited_case_ids.map((s) => String(s).trim()).filter(Boolean) : [],
+    differentiates_between: Array.isArray(raw.differentiates_between) ? raw.differentiates_between.map((s) => String(s).trim()).filter(Boolean) : [],
+    supervisor_preapproved_by: preapprovedBy,
+    technician_result: raw.technician_result as GuidedStepResult,
+    measurement_json: (raw.measurement_json && typeof raw.measurement_json === 'object' && !Array.isArray(raw.measurement_json)
+      ? raw.measurement_json
+      : {}) as Record<string, unknown>,
+    technician_notes: typeof raw.technician_notes === 'string' && raw.technician_notes.trim() ? raw.technician_notes.trim() : null,
+  };
+}
+
+export function validateResolveCase(body: unknown): ResolveCaseInput {
+  const raw = validateResolveShape(body);
+  const rootCause = String(raw.confirmed_root_cause).trim();
+  const repairAction = String(raw.repair_action_taken).trim();
+  if (rootCause.length < 5) {
+    throw badRequest('VALIDATION_ERROR', 'Please correct the highlighted fields.', [
+      { field: 'confirmed_root_cause', issue: 'must be at least 5 characters' },
+    ]);
+  }
+  if (repairAction.length < 5) {
+    throw badRequest('VALIDATION_ERROR', 'Please correct the highlighted fields.', [
+      { field: 'repair_action_taken', issue: 'must be at least 5 characters' },
+    ]);
+  }
+
+  return {
+    confirmed_root_cause: rootCause,
+    repair_action_taken: repairAction,
+    outcome: raw.outcome as ObservedOutcome,
+    verification_photo_url:
+      typeof raw.verification_photo_url === 'string' && raw.verification_photo_url.trim()
+        ? raw.verification_photo_url.trim()
+        : null,
+    post_repair_notes:
+      typeof raw.post_repair_notes === 'string' && raw.post_repair_notes.trim()
+        ? raw.post_repair_notes.trim()
+        : null,
+  };
 }

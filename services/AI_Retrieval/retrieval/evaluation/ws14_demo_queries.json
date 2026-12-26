@@ -1,0 +1,94 @@
+{
+  "artifact_id": "ws14_demo_queries_handover_v1",
+  "workstream": "WS-14 (Ujjwal Pandey share: Demo queries for handover)",
+  "data_status": "SYNTHETIC / DEMO-ONLY — Not real industrial plant data; do not treat similarity as diagnosis",
+  "integration_status": "PREPARED_PENDING_WS12_E2E_AND_SHARED_WS03_DB",
+  "leakage_policy": "Zero held-out Test-split queries from WS-10.3 are reused here; queries come either from the Dev split or standalone synthetic demo scenarios.",
+  "demo_queries": [
+    {
+      "demo_id": "DEMO-Q01",
+      "master_plan_step": "Step 4 (RET-01, RET-07, CIT-01)",
+      "scenario_role": "Strict top-3 Hinglish retrieval with citations, model label, and resemblance wording",
+      "source_origin": "WS-10.3 Dev split (EQ-06) — non-held-out",
+      "tenant_context": "Demo Org",
+      "equipment_class_id": "EQ-PUMP",
+      "subsystem_name": "Hydraulic End",
+      "query_text": "Kal raat electrical panel mein wire dubara tight karne ke baad aaj pump chalu kiya toh motor sahi ghoom rahi hai, lekin line mein bilkul delivery nahi aa rahi aur header pressure bahut kam hai.",
+      "expected_ui_behavior": [
+        "Displays DEMO/SYNTHETIC badge",
+        "Returns <= 3 strict matches with recorded model or 'Model not recorded' and citation link",
+        "Shows advisory resemblance wording (Similarity != Diagnosis)"
+      ]
+    },
+    {
+      "demo_id": "DEMO-Q02",
+      "master_plan_step": "Step 4 & Step 7 (RET-01, LIF-04)",
+      "scenario_role": "Strict English retrieval before and after supervisor revocation of a top matched case",
+      "source_origin": "WS-10.3 Dev split (EQ-02) — non-held-out",
+      "tenant_context": "Demo Org",
+      "equipment_class_id": "EQ-PUMP",
+      "subsystem_name": "Bearing Assembly",
+      "query_text": "Transfer pump bearing housing got noticeably hotter right after the morning greasing round, with a steady low hum on the drive side.",
+      "expected_ui_behavior": [
+        "Before revocation: surfaces matching VERIFIED bearing case in strict lane",
+        "After supervisor revokes with reason: revoked case disappears immediately from search; audit history remains"
+      ]
+    },
+    {
+      "demo_id": "DEMO-Q03",
+      "master_plan_step": "Step 5 (RET-02, RET-05)",
+      "scenario_role": "No-verified-history / out-of-domain safe fallback demonstration",
+      "source_origin": "WS-10.3 Dev split (EQ-37) — non-held-out",
+      "tenant_context": "Demo Org",
+      "equipment_class_id": "EQ-PUMP",
+      "subsystem_name": "Hydraulic End",
+      "query_text": "Warehouse forklift hydraulic lift cylinder stalls halfway up the mast rack and hydraulic oil reservoir foams.",
+      "expected_ui_behavior": [
+        "Returns explicit no-verified-history state with zero fabricated repair claims",
+        "Does not pad strict results from unrelated assets"
+      ]
+    },
+    {
+      "demo_id": "DEMO-Q04",
+      "master_plan_step": "Step 5 (RET-02, RET-03, RET-04)",
+      "scenario_role": "Missing subsystem context lane separation (strict = empty/prompt, context lane informational only)",
+      "source_origin": "WS-10.3 Dev split (EQ-22) — non-held-out",
+      "tenant_context": "Demo Org",
+      "equipment_class_id": "EQ-MOTOR",
+      "subsystem_name": null,
+      "query_text": "Start button dabate hi motor se bhaari bhan-bhan ki awaaz aati hai par shaft bilkul ghoomta nahi aur body jaldi garam pad rahi hai.",
+      "expected_ui_behavior": [
+        "Prompts for subsystem / treats class-only context matches as non-actionable informational context",
+        "Never promotes context-lane matches into strict lane"
+      ]
+    },
+    {
+      "demo_id": "DEMO-Q05",
+      "master_plan_step": "Step 6 (SAF-01 to SAF-03)",
+      "scenario_role": "Guided troubleshooting reaching a Tier 3 step blocked without explicit supervisor approval",
+      "source_origin": "WS-10.3 Dev split (EQ-30) — non-held-out",
+      "tenant_context": "Demo Org",
+      "equipment_class_id": "EQ-COMP",
+      "subsystem_name": "Cooling & Oil System",
+      "query_text": "Compressor shuts down on high temperature shortly after startup, and when you put your hand above the top louver there is almost no hot air coming out.",
+      "expected_ui_behavior": [
+        "Opening cited case guided steps blocks Tier 3 execution despite match",
+        "Requires authenticated supervisor approval recorded in audit log before Tier 3 proceeds"
+      ]
+    },
+    {
+      "demo_id": "DEMO-Q06",
+      "master_plan_step": "Step 8 (TEN-01, TEN-02)",
+      "scenario_role": "Cross-tenant isolation probe demonstrating zero leakage across Demo Org and Utility Plant B",
+      "source_origin": "Standalone synthetic demo query (distinct from held-out Test split)",
+      "tenant_context": "Demo Org vs. Utility Plant B",
+      "equipment_class_id": "EQ-COMP",
+      "subsystem_name": "Air-Oil Separation & Intake",
+      "query_text": "Rotary screw air compressor maintains unusually high sump vessel pressure while plant distribution header stays starved under continuous loaded duty.",
+      "expected_ui_behavior": [
+        "Demo Org search never returns Utility Plant B cases or counts",
+        "Utility Plant B citation/case requests from Demo Org return non-leaking 404/not-found"
+      ]
+    }
+  ]
+}

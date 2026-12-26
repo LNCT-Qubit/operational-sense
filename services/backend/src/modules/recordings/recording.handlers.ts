@@ -1,3 +1,8 @@
+import { execFile } from 'node:child_process';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { promisify } from 'node:util';
 import { pipeStreamToResponse } from '../../http/stream';
 import { asyncHandler, type Handler, type HttpRequest } from '../../http/types';
 import { ApiError, badRequest, payloadTooLarge, unsupportedMediaType } from '../../http/errors';
@@ -75,12 +80,44 @@ export function stateView(s: CaptureState) {
   };
 }
 
-function optionalInt(req: HttpRequest, header: string, max: number): number | null {
-  const raw = headerOf(req, header);
-  if (raw === undefined || raw === '') return null;
-  const n = Number(raw);
-  if (!/^\d+$/.test(raw) || !Number.isSafeInteger(n) || n > max) throw badRequest('INVALID_HEADER', `${header} must be an integer between 0 and ${max}.`);
-  return n;
+const probeAudio = promisify(execFile);
+
+async function measureAudioDuration(body: Buffer): Promise<number> {
+  const directory = await mkdtemp(join(tmpdir(), 'opsense-audio-'));
+  try {
+    const file = join(directory, 'upload');
+    await writeFile(file, body, { mode: 0o600 });
+    const { stdout } = await probeAudio('ffprobe', [
+      '-v', 'error', '-protocol_whitelist', 'file',
+      '-format_whitelist', 'aac,amr,flac,matroska,webm,mov,mp4,m4a,3gp,3g2,mj2,mp3,ogg,wav',
+      '-select_streams', 'a:0', '-show_entries', 'stream=codec_type:packet=pts_time,duration_time',
+      '-of', 'json', file,
+    ], { timeout: 5000, maxBuffer: 512 * 1024 });
+    const info = JSON.parse(stdout);
+    const stream = info.streams?.[0];
+    let start = Infinity;
+    let end = -Infinity;
+    for (const packet of info.packets ?? []) {
+      const timestamp = Number(packet.pts_time);
+      if (!Number.isFinite(timestamp)) continue;
+      const duration = Number(packet.duration_time) || 0;
+      start = Math.min(start, timestamp);
+      end = Math.max(end, timestamp + duration);
+    }
+    const seconds = end - start;
+    if (stream?.codec_type !== 'audio' || !Number.isFinite(seconds) || seconds < 3 || seconds > 30) {
+      throw badRequest('INVALID_AUDIO_DURATION', 'Audio must be between 3 and 30 seconds.');
+    }
+    return Math.round(seconds * 1000);
+  } catch (error) {
+    if (error instanceof ApiError) throw error;
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+      throw new ApiError(503, 'AUDIO_PROBE_UNAVAILABLE', 'Audio duration verification is unavailable.');
+    }
+    throw badRequest('INVALID_AUDIO_DURATION', 'Could not verify the duration of the uploaded audio.');
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
 }
 
 function optionalDate(req: HttpRequest, header: string): string | null {
@@ -101,7 +138,6 @@ export function createRecordingHandlers(service: CaptureService, cfg: HandlerCon
     if (!key || !isUuid(key)) {
       throw badRequest('INVALID_IDEMPOTENCY_KEY', 'Send the client-generated recording id as an "Idempotency-Key" header (UUID).', [{ field: 'Idempotency-Key', issue: 'required UUID' }]);
     }
-    const durationMs = optionalInt(req, 'x-duration-ms', 60 * 60 * 1000);
     const recordedAt = optionalDate(req, 'x-recorded-at');
 
     // express.raw() only fills req.body with a Buffer when Content-Type is audio/*; otherwise body is {}.
@@ -116,6 +152,7 @@ export function createRecordingHandlers(service: CaptureService, cfg: HandlerCon
       throw unsupportedMediaType('Content-Type must be an audio/* type.');
     }
 
+    const durationMs = await measureAudioDuration(req.body);
     const { recording, created } = await service.upload(auth, {
       clientRecordingId: key.toLowerCase(), body: req.body, ext: check.ext, mime: check.mime, durationMs, recordedAt,
     });

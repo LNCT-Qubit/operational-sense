@@ -2,15 +2,11 @@
 
 Express + TypeScript backend for Operational Sense. This service includes public account registration and login, JWT-protected API routes, tenant-aware PostgreSQL persistence, and the recording/transcription/extraction pipeline.
 
-## Sprint 3 retrieval and review
-
-Use the authenticated search, citation, review queue and decision routes for Sprint 3. The [frontend contract](../../docs/06-api-and-integration/api-contracts/Sprint_3_API_Contract.md) documents requests and responses. The [backend handover](../../docs/sprint-3/SPRINT_3_BACKEND_HANDOVER.md) covers configuration, model indexing, the disposable integration test and outstanding release dependencies.
-
 ## Authentication 
 
 ### Implemented flow
 
-1. **Signup** — `POST /api/v1/auth/signup` accepts `name`, `email`, `password`, and `role` (`technician`). Review roles are provisioned by the organization. The organization is selected by backend configuration (`SIGNUP_ORG_NAME`); the client cannot choose an organization or privileged role.
+1. **Signup** — `POST /api/v1/auth/signup` accepts `name`, `email`, `password`, and `role: "technician"`. Backend configuration (`SIGNUP_ORG_NAME`) selects the organization.
 2. **Password storage** — passwords are hashed with bcrypt (`bcryptjs`, configurable `BCRYPT_ROUNDS`). Plaintext passwords and password hashes are never included in API responses.
 3. **Login** — `POST /api/v1/auth/login` accepts `email` and `password`. The backend finds the account under PostgreSQL RLS, compares the bcrypt hash, and issues an HS256 JWT. Invalid email, wrong password, and inactive account all return the same generic 401 response.
 4. **Authentication** — protected API routes require `Authorization: Bearer <token>`. The JWT verifier pins HS256, verifies the signature and expiry, and obtains user, organization, and role claims from the signed token.
@@ -77,7 +73,7 @@ npm --prefix apps/web run build
 
 Start the backend with `npm --prefix services/backend run dev`. Start the web app in another terminal with `npm --prefix apps/web run dev`. The Vite development server proxies `/api` to `http://localhost:3000` by default; set `VITE_DEV_API_TARGET` if the backend runs elsewhere.
 
-The unit suite covers public signup restrictions, role checks and AI failure handling. The disposable PostgreSQL suite exercises actual signup, bcrypt login, JWT-protected endpoints, evidence review and tenant isolation. See the [test report](../../docs/sprint-3/SPRINT_3_BACKEND_TEST_REPORT.md) for coverage and results.
+The backend test suite covers signup validation, bcrypt-hash handling through the hasher abstraction, login success/failure, JWT signing and verification, role middleware, and the HTTP login route. A live PostgreSQL environment is needed to verify the migrations and full database-backed signup/login flow end to end.
 
 ## Existing capture pipeline
 
@@ -126,9 +122,9 @@ plus the existing `TRANSCRIPTION_*` model settings.
 #### Run the whole prototype
 
 ```bash
-# 1. Database (see database/README.md): apply migrations 001-014 as migration owner, connect the app as opsense_app
+# 1. Database (see database/README.md): apply migrations 001-013 as admin, connect the app as opsense_app
 # 2. Transcription service (Terminal 1)
-cd services/ai-engine && pip install -r requirements.txt -r ../AI_Retrieval/requirements.txt
+cd services/ai-engine && pip install -r requirements.txt
 TRANSCRIPTION_AUDIO_ROOT=/abs/path/to/uploads python -m app.transcription.server
 # 3. Backend (Terminal 2): cp .env.example .env, fill DATABASE_URL, JWT_SECRET, UPLOAD_DIR (same path), GEMINI_*
 cd services/backend && npm ci && npm run dev
@@ -140,10 +136,23 @@ cd apps/web && npm ci && npm run dev
 
 ```bash
 cd services/backend
-npm test
-npm run test:postgres         # disposable PG16, Python HTTP adapter and authenticated API
+npm test                      # unit tests, no external services (Whisper and Gemini are mocked)
+npm run test:integration      # bridge test (needs python3) + live-DB tests, gated on US07_PG_URL / US07_PG_ADMIN_URL
+cd ../ai-engine && python -m unittest tests.transcription.test_server -v
+cd ../../apps/web && npm test # vitest
 ```
 
 Live Gemini check (needs a real key; not run in CI): with `GEMINI_API_KEY` and `GEMINI_MODEL` set,
 `node src/modules/extraction/extract-one.js "pump 3 vibrates at full load"` runs one real extraction, and `POST /recordings/:id/process?wait=true` runs the full chain.
 
+
+### Staging configuration
+
+- Install FFmpeg on the backend host so `ffprobe` can validate audio uploads. The backend measures the uploaded audio and accepts recordings from 3 to 30 seconds.
+- Set `NODE_ENV=production` or `staging` and configure matching internal tokens for transcription and retrieval. The unauthenticated DB viewer only accepts loopback PostgreSQL connections.
+- Set `sslmode=require` on the hosted database URL, or set `PG_SSL_CA` to the provider's PEM CA and omit URL SSL options. Use the application role. Check `/health/ready` after provisioning and keep the combined connection pools within the provider's limit.
+- `MAX_ATTACHMENT_BYTES` defaults to 10 MiB. Lower it if needed for staging. The database cap and in-memory API limit remain 10 MiB.
+
+### Shared upload storage rollout
+
+Before multiple backend instances share a database, choose a private object-storage bucket and provision separate, least-privilege credentials for the backend and transcription worker. Keep tenant and recording IDs in object keys and authorize the owning tenant before each download. Store stable object keys in PostgreSQL and retain a local read path during migration. Copy existing files, verify size and checksum before changing each stored location, and exercise upload, playback, processing, and deletion from different instances before switching writes. Use streaming or presigned uploads and range reads before raising the video size limit.
