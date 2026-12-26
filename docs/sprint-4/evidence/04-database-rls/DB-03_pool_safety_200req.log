@@ -1,0 +1,6 @@
+# DB-03 Connection-Pool Safety Verification Log
+# Role: opsense_app | Pool: max=1 | Interleaved concurrent requests: 200 (incl. 20 injected mid-tx rollbacks)
+
+{"phase":"A_SEQUENTIAL","status":"PASS","role":"opsense_app","poolMax":1,"demoOrgRows":65,"plantBRows":15,"emptyCtxRows":0}
+{"phase":"B_CONCURRENT_POOL_MAX_1","total":200,"demoOrgOk":80,"plantBOk":80,"emptyCtxOk":20,"injectedRollbackOk":20,"crossTenantLeaks":0,"unexpectedErrors":0,"uniqueBackendPids":1,"status":"PASS"}
+exit_code=0

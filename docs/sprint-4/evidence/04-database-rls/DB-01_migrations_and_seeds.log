@@ -1,0 +1,716 @@
+# DB-01 Migrations, Seeds, Indexes & Verification Log
+# Container: pgvector/pgvector:pg16 (disposable opsense-d5-final)
+
+## 1. migrate.sh Run 1 (Fresh 001..021)
+>> Mode: docker exec (opsense-d5-final, db=opsense, user=postgres)
+>> Applying 001_extensions.sql
+CREATE EXTENSION
+CREATE EXTENSION
+>> Recorded 001_extensions.sql in schema_migrations
+>> Applying 002_taxonomy_tables.sql
+BEGIN
+CREATE TABLE
+CREATE TABLE
+CREATE TABLE
+CREATE TABLE
+CREATE INDEX
+CREATE INDEX
+CREATE INDEX
+COMMIT
+>> Recorded 002_taxonomy_tables.sql in schema_migrations
+>> Applying 003_reference_tables.sql
+BEGIN
+CREATE TABLE
+CREATE TABLE
+CREATE TABLE
+CREATE TABLE
+CREATE INDEX
+CREATE INDEX
+CREATE INDEX
+CREATE INDEX
+COMMIT
+>> Recorded 003_reference_tables.sql in schema_migrations
+>> Applying 004_hierarchy_and_assets.sql
+BEGIN
+CREATE TABLE
+CREATE TABLE
+CREATE TABLE
+CREATE TABLE
+CREATE INDEX
+CREATE INDEX
+CREATE INDEX
+CREATE INDEX
+CREATE TABLE
+CREATE INDEX
+CREATE FUNCTION
+DROP TRIGGER
+NOTICE:  trigger "trg_prevent_asset_hierarchy_cycle" for relation "asset_node" does not exist, skipping
+CREATE TRIGGER
+CREATE INDEX
+CREATE INDEX
+COMMIT
+>> Recorded 004_hierarchy_and_assets.sql in schema_migrations
+>> Applying 005_cases.sql
+BEGIN
+CREATE TABLE
+CREATE TABLE
+CREATE TABLE
+CREATE TABLE
+CREATE TABLE
+CREATE TABLE
+CREATE TABLE
+CREATE TABLE
+CREATE TABLE
+CREATE INDEX
+CREATE INDEX
+CREATE INDEX
+CREATE INDEX
+CREATE INDEX
+CREATE INDEX
+CREATE INDEX
+CREATE INDEX
+CREATE INDEX
+CREATE INDEX
+CREATE INDEX
+CREATE INDEX
+CREATE INDEX
+CREATE INDEX
+CREATE INDEX
+COMMIT
+>> Recorded 005_cases.sql in schema_migrations
+>> Applying 006_historical_case_vector.sql
+BEGIN
+CREATE TABLE
+CREATE INDEX
+CREATE INDEX
+CREATE INDEX
+COMMIT
+>> Recorded 006_historical_case_vector.sql in schema_migrations
+>> Applying 007_row_level_security.sql
+BEGIN
+DO
+GRANT
+GRANT
+GRANT
+GRANT
+GRANT
+NOTICE:  policy "tenant_select" for relation "operational_case" does not exist, skipping
+NOTICE:  policy "tenant_insert" for relation "operational_case" does not exist, skipping
+NOTICE:  policy "tenant_update" for relation "operational_case" does not exist, skipping
+NOTICE:  policy "tenant_select" for relation "historical_case" does not exist, skipping
+NOTICE:  policy "tenant_insert" for relation "historical_case" does not exist, skipping
+NOTICE:  policy "tenant_update" for relation "historical_case" does not exist, skipping
+NOTICE:  policy "tenant_select" for relation "asset_node" does not exist, skipping
+NOTICE:  policy "tenant_insert" for relation "asset_node" does not exist, skipping
+NOTICE:  policy "tenant_update" for relation "asset_node" does not exist, skipping
+NOTICE:  policy "tenant_select" for relation "media_evidence" does not exist, skipping
+NOTICE:  policy "tenant_insert" for relation "media_evidence" does not exist, skipping
+NOTICE:  policy "tenant_update" for relation "media_evidence" does not exist, skipping
+NOTICE:  policy "tenant_select" for relation "audit_log" does not exist, skipping
+NOTICE:  policy "tenant_insert" for relation "audit_log" does not exist, skipping
+NOTICE:  policy "tenant_select" for relation "organization" does not exist, skipping
+NOTICE:  policy "tenant_select" for relation "troubleshooting_step" does not exist, skipping
+NOTICE:  policy "tenant_insert" for relation "troubleshooting_step" does not exist, skipping
+NOTICE:  policy "tenant_update" for relation "troubleshooting_step" does not exist, skipping
+NOTICE:  policy "tenant_select" for relation "case_failure_mapping" does not exist, skipping
+NOTICE:  policy "tenant_insert" for relation "case_failure_mapping" does not exist, skipping
+NOTICE:  policy "tenant_update" for relation "case_failure_mapping" does not exist, skipping
+NOTICE:  policy "tenant_select" for relation "case_source" does not exist, skipping
+NOTICE:  policy "tenant_insert" for relation "case_source" does not exist, skipping
+NOTICE:  policy "tenant_update" for relation "case_source" does not exist, skipping
+NOTICE:  policy "tenant_select" for relation "case_spare_part" does not exist, skipping
+NOTICE:  policy "tenant_insert" for relation "case_spare_part" does not exist, skipping
+NOTICE:  policy "tenant_update" for relation "case_spare_part" does not exist, skipping
+NOTICE:  policy "tenant_select" for relation "case_safety_procedure" does not exist, skipping
+NOTICE:  policy "tenant_insert" for relation "case_safety_procedure" does not exist, skipping
+NOTICE:  policy "tenant_update" for relation "case_safety_procedure" does not exist, skipping
+NOTICE:  policy "tenant_select" for relation "case_verification" does not exist, skipping
+NOTICE:  policy "tenant_insert" for relation "case_verification" does not exist, skipping
+NOTICE:  policy "tenant_update" for relation "case_verification" does not exist, skipping
+DO
+COMMIT
+>> Recorded 007_row_level_security.sql in schema_migrations
+>> Applying 008_extraction_drafts.sql
+BEGIN
+CREATE TABLE
+CREATE INDEX
+CREATE INDEX
+CREATE INDEX
+ALTER TABLE
+ALTER TABLE
+NOTICE:  policy "tenant_select" for relation "extraction_draft" does not exist, skipping
+DROP POLICY
+NOTICE:  policy "tenant_insert" for relation "extraction_draft" does not exist, skipping
+DROP POLICY
+DROP POLICY
+NOTICE:  policy "tenant_update" for relation "extraction_draft" does not exist, skipping
+CREATE POLICY
+CREATE POLICY
+CREATE POLICY
+GRANT
+COMMIT
+>> Recorded 008_extraction_drafts.sql in schema_migrations
+>> Applying 009_capture_pipeline.sql
+BEGIN
+CREATE TABLE
+CREATE INDEX
+CREATE INDEX
+CREATE TABLE
+CREATE INDEX
+ALTER TABLE
+DO
+ALTER TABLE
+DO
+CREATE INDEX
+CREATE INDEX
+ALTER TABLE
+ALTER TABLE
+ALTER TABLE
+ALTER TABLE
+DROP POLICY
+NOTICE:  policy "tenant_select" for relation "recording" does not exist, skipping
+NOTICE:  policy "tenant_insert" for relation "recording" does not exist, skipping
+DROP POLICY
+NOTICE:  policy "tenant_update" for relation "recording" does not exist, skipping
+DROP POLICY
+NOTICE:  policy "tenant_select" for relation "transcription" does not exist, skipping
+DROP POLICY
+NOTICE:  policy "tenant_insert" for relation "transcription" does not exist, skipping
+DROP POLICY
+CREATE POLICY
+CREATE POLICY
+CREATE POLICY
+CREATE POLICY
+CREATE POLICY
+GRANT
+GRANT
+COMMIT
+>> Recorded 009_capture_pipeline.sql in schema_migrations
+>> Applying 010_users.sql
+BEGIN
+CREATE TABLE
+CREATE INDEX
+CREATE INDEX
+ALTER TABLE
+ALTER TABLE
+DROP POLICY
+NOTICE:  policy "tenant_select" for relation "app_user" does not exist, skipping
+DROP POLICY
+NOTICE:  policy "tenant_insert" for relation "app_user" does not exist, skipping
+CREATE POLICY
+CREATE POLICY
+GRANT
+CREATE FUNCTION
+REVOKE
+GRANT
+INSERT 0 1
+COMMIT
+>> Recorded 010_users.sql in schema_migrations
+>> Applying 011_login_lookup.sql
+BEGIN
+CREATE FUNCTION
+REVOKE
+GRANT
+COMMIT
+>> Recorded 011_login_lookup.sql in schema_migrations
+>> Applying 012_m04_erd_completion.sql
+BEGIN
+ALTER TABLE
+CREATE INDEX
+ALTER TABLE
+ALTER TABLE
+ALTER TABLE
+DO
+CREATE TABLE
+CREATE INDEX
+CREATE INDEX
+CREATE TABLE
+CREATE INDEX
+CREATE INDEX
+CREATE TABLE
+CREATE INDEX
+CREATE INDEX
+CREATE INDEX
+CREATE INDEX
+NOTICE:  policy "tenant_select" for relation "asset_criticality_assessment" does not exist, skipping
+NOTICE:  policy "tenant_insert" for relation "asset_criticality_assessment" does not exist, skipping
+NOTICE:  policy "tenant_update" for relation "asset_criticality_assessment" does not exist, skipping
+NOTICE:  policy "tenant_select" for relation "criticality_factor_score" does not exist, skipping
+NOTICE:  policy "tenant_insert" for relation "criticality_factor_score" does not exist, skipping
+NOTICE:  policy "tenant_update" for relation "criticality_factor_score" does not exist, skipping
+NOTICE:  policy "tenant_select" for relation "fmea_assessment" does not exist, skipping
+NOTICE:  policy "tenant_insert" for relation "fmea_assessment" does not exist, skipping
+NOTICE:  policy "tenant_update" for relation "fmea_assessment" does not exist, skipping
+DO
+GRANT
+COMMIT
+>> Recorded 012_m04_erd_completion.sql in schema_migrations
+>> Applying 013_technician_drafts_and_attachments.sql
+BEGIN
+DO
+CREATE TABLE
+CREATE INDEX
+CREATE INDEX
+CREATE INDEX
+CREATE INDEX
+CREATE TABLE
+CREATE INDEX
+NOTICE:  policy "tenant_select" for relation "technician_draft" does not exist, skipping
+NOTICE:  policy "tenant_insert" for relation "technician_draft" does not exist, skipping
+NOTICE:  policy "tenant_update" for relation "technician_draft" does not exist, skipping
+NOTICE:  policy "tenant_select" for relation "draft_attachment" does not exist, skipping
+NOTICE:  policy "tenant_insert" for relation "draft_attachment" does not exist, skipping
+NOTICE:  policy "tenant_update" for relation "draft_attachment" does not exist, skipping
+DO
+GRANT
+COMMIT
+>> Recorded 013_technician_drafts_and_attachments.sql in schema_migrations
+>> Applying 014_embedding_metadata.sql
+BEGIN
+ALTER TABLE
+DO
+COMMIT
+>> Recorded 014_embedding_metadata.sql in schema_migrations
+>> Applying 015_sprint3_guided_and_verification.sql
+BEGIN
+ALTER TABLE
+DO
+CREATE INDEX
+ALTER TABLE
+DO
+NOTICE:  index "uq_case_verification_single_decision" does not exist, skipping
+DROP INDEX
+CREATE INDEX
+CREATE TABLE
+CREATE INDEX
+ALTER TABLE
+ALTER TABLE
+DROP POLICY
+NOTICE:  policy "tenant_select" for relation "guided_session_step" does not exist, skipping
+DROP POLICY
+NOTICE:  policy "tenant_insert" for relation "guided_session_step" does not exist, skipping
+DROP POLICY
+NOTICE:  policy "tenant_update" for relation "guided_session_step" does not exist, skipping
+CREATE POLICY
+CREATE POLICY
+CREATE POLICY
+REVOKE
+GRANT
+GRANT
+CREATE TABLE
+ALTER TABLE
+ALTER TABLE
+NOTICE:  policy "tenant_select" for relation "sprint4_eval_query" does not exist, skipping
+DROP POLICY
+CREATE POLICY
+REVOKE
+GRANT
+CREATE INDEX
+CREATE FUNCTION
+GRANT
+COMMIT
+>> Recorded 015_sprint3_guided_and_verification.sql in schema_migrations
+>> Applying 016_case_decision_history.sql
+BEGIN
+ALTER TABLE
+NOTICE:  constraint "chk_operational_case_status" of relation "operational_case" does not exist, skipping
+ALTER TABLE
+ALTER TABLE
+ALTER TABLE
+NOTICE:  constraint "chk_historical_case_status" of relation "historical_case" does not exist, skipping
+ALTER TABLE
+ALTER TABLE
+ALTER TABLE
+ALTER TABLE
+NOTICE:  constraint "chk_operational_case_risk_tier" of relation "operational_case" does not exist, skipping
+ALTER TABLE
+NOTICE:  constraint "chk_operational_case_required_approvals" of relation "operational_case" does not exist, skipping
+ALTER TABLE
+ALTER TABLE
+NOTICE:  constraint "chk_operational_case_approval_count" of relation "operational_case" does not exist, skipping
+ALTER TABLE
+ALTER TABLE
+ALTER TABLE
+NOTICE:  constraint "chk_operational_case_review_cycle" of relation "operational_case" does not exist, skipping
+ALTER TABLE
+UPDATE 0
+UPDATE 0
+NOTICE:  constraint "chk_case_dual_approval_tier3" of relation "operational_case" does not exist, skipping
+ALTER TABLE
+ALTER TABLE
+NOTICE:  constraint "chk_case_approval_count_bounds" of relation "operational_case" does not exist, skipping
+ALTER TABLE
+ALTER TABLE
+ALTER TABLE
+NOTICE:  constraint "chk_case_revoked_not_eligible" of relation "operational_case" does not exist, skipping
+ALTER TABLE
+CREATE FUNCTION
+NOTICE:  trigger "trg_operational_case_lifecycle" for relation "operational_case" does not exist, skipping
+DROP TRIGGER
+CREATE TRIGGER
+CREATE FUNCTION
+DROP TRIGGER
+NOTICE:  trigger "trg_operational_case_sync_historical_status" for relation "operational_case" does not exist, skipping
+CREATE TRIGGER
+CREATE INDEX
+CREATE TABLE
+ALTER TABLE
+NOTICE:  column "audio_transcript_reviewed" of relation "case_decision_history" already exists, skipping
+NOTICE:  column "outcome_validated" of relation "case_decision_history" already exists, skipping
+NOTICE:  column "safety_tier_checked" of relation "case_decision_history" already exists, skipping
+NOTICE:  column "review_duration_ms" of relation "case_decision_history" already exists, skipping
+NOTICE:  column "edited_fields_json" of relation "case_decision_history" already exists, skipping
+CREATE INDEX
+CREATE INDEX
+CREATE INDEX
+CREATE FUNCTION
+DROP TRIGGER
+NOTICE:  trigger "trg_case_decision_history_before_insert" for relation "case_decision_history" does not exist, skipping
+CREATE TRIGGER
+ALTER TABLE
+ALTER TABLE
+DROP POLICY
+NOTICE:  policy "tenant_select" for relation "case_decision_history" does not exist, skipping
+NOTICE:  policy "tenant_insert" for relation "case_decision_history" does not exist, skipping
+DROP POLICY
+NOTICE:  policy "tenant_update" for relation "case_decision_history" does not exist, skipping
+DROP POLICY
+NOTICE:  policy "tenant_delete" for relation "case_decision_history" does not exist, skipping
+DROP POLICY
+CREATE POLICY
+CREATE POLICY
+REVOKE
+GRANT
+COMMIT
+>> Recorded 016_case_decision_history.sql in schema_migrations
+>> Applying 017_case_decision_evidence.sql
+BEGIN
+DO
+DO
+ALTER TABLE
+ALTER TABLE
+NOTICE:  constraint "chk_media_evidence_size_limit" of relation "media_evidence" does not exist, skipping
+ALTER TABLE
+NOTICE:  constraint "chk_media_evidence_sha256" of relation "media_evidence" does not exist, skipping
+ALTER TABLE
+ALTER TABLE
+ALTER TABLE
+NOTICE:  constraint "chk_media_evidence_mime_allowlist" of relation "media_evidence" does not exist, skipping
+ALTER TABLE
+DO
+CREATE TABLE
+CREATE INDEX
+CREATE INDEX
+CREATE INDEX
+CREATE INDEX
+ALTER TABLE
+ALTER TABLE
+DROP POLICY
+NOTICE:  policy "tenant_select" for relation "case_decision_evidence" does not exist, skipping
+DROP POLICY
+NOTICE:  policy "tenant_insert" for relation "case_decision_evidence" does not exist, skipping
+DROP POLICY
+NOTICE:  policy "tenant_update" for relation "case_decision_evidence" does not exist, skipping
+NOTICE:  policy "tenant_delete" for relation "case_decision_evidence" does not exist, skipping
+DROP POLICY
+CREATE POLICY
+CREATE POLICY
+REVOKE
+GRANT
+COMMIT
+>> Recorded 017_case_decision_evidence.sql in schema_migrations
+>> Applying 018_hybrid_search_indexes.sql
+BEGIN
+CREATE INDEX
+ALTER TABLE
+CREATE INDEX
+CREATE INDEX
+COMMIT
+>> Recorded 018_hybrid_search_indexes.sql in schema_migrations
+>> Applying 019_tier3_strict_and_resubmission.sql
+BEGIN
+UPDATE 0
+ALTER TABLE
+NOTICE:  constraint "chk_operational_case_tier_approvals" of relation "operational_case" does not exist, skipping
+ALTER TABLE
+ALTER TABLE
+CREATE FUNCTION
+DROP TRIGGER
+CREATE TRIGGER
+COMMIT
+>> Recorded 019_tier3_strict_and_resubmission.sql in schema_migrations
+>> Applying 020_domain5_security_hardening.sql
+BEGIN
+CREATE FUNCTION
+DROP TRIGGER
+NOTICE:  trigger "trg_audit_log_append_only" for relation "public.audit_log" does not exist, skipping
+CREATE TRIGGER
+NOTICE:  trigger "trg_case_decision_history_append_only" for relation "public.case_decision_history" does not exist, skipping
+DROP TRIGGER
+CREATE TRIGGER
+DROP TRIGGER
+NOTICE:  trigger "trg_case_decision_evidence_append_only" for relation "public.case_decision_evidence" does not exist, skipping
+CREATE TRIGGER
+NOTICE:  trigger "trg_transcription_append_only" for relation "public.transcription" does not exist, skipping
+DROP TRIGGER
+CREATE TRIGGER
+DO
+NOTICE:  index "ix_hc_embedding_verified_hnsw" does not exist, skipping
+DROP INDEX
+DO
+NOTICE:  index "ix_guided_session_step_org_case" does not exist, skipping
+COMMIT
+>> Recorded 020_domain5_security_hardening.sql in schema_migrations
+>> Applying 021_sprint4_tier3_approval_and_provenance.sql
+BEGIN
+CREATE TABLE
+CREATE INDEX
+CREATE INDEX
+ALTER TABLE
+ALTER TABLE
+DROP POLICY
+NOTICE:  policy "tenant_select" for relation "guided_step_approval" does not exist, skipping
+DROP POLICY
+NOTICE:  policy "tenant_insert" for relation "guided_step_approval" does not exist, skipping
+NOTICE:  policy "tenant_update" for relation "guided_step_approval" does not exist, skipping
+DROP POLICY
+CREATE POLICY
+CREATE POLICY
+CREATE POLICY
+REVOKE
+GRANT
+ALTER TABLE
+CREATE INDEX
+ALTER TABLE
+COMMIT
+>> Recorded 021_sprint4_tier3_approval_and_provenance.sql in schema_migrations
+All migrations up to date.
+
+## 2. migrate.sh Run 2 (Idempotency)
+>> Mode: docker exec (opsense-d5-final, db=opsense, user=postgres)
+NOTICE:  relation "schema_migrations" already exists, skipping
+>> Skipping 001_extensions.sql (already applied)
+>> Skipping 002_taxonomy_tables.sql (already applied)
+>> Skipping 003_reference_tables.sql (already applied)
+>> Skipping 004_hierarchy_and_assets.sql (already applied)
+>> Skipping 005_cases.sql (already applied)
+>> Skipping 006_historical_case_vector.sql (already applied)
+>> Skipping 007_row_level_security.sql (already applied)
+>> Skipping 008_extraction_drafts.sql (already applied)
+>> Skipping 009_capture_pipeline.sql (already applied)
+>> Skipping 010_users.sql (already applied)
+>> Skipping 011_login_lookup.sql (already applied)
+>> Skipping 012_m04_erd_completion.sql (already applied)
+>> Skipping 013_technician_drafts_and_attachments.sql (already applied)
+>> Skipping 014_embedding_metadata.sql (already applied)
+>> Skipping 015_sprint3_guided_and_verification.sql (already applied)
+>> Skipping 016_case_decision_history.sql (already applied)
+>> Skipping 017_case_decision_evidence.sql (already applied)
+>> Skipping 018_hybrid_search_indexes.sql (already applied)
+>> Skipping 019_tier3_strict_and_resubmission.sql (already applied)
+>> Skipping 020_domain5_security_hardening.sql (already applied)
+>> Skipping 021_sprint4_tier3_approval_and_provenance.sql (already applied)
+All migrations up to date.
+
+## 3. seed.sh Run 1 (010/020/030)
+>> Mode: docker exec (opsense-d5-final, db=opsense, user=postgres)
+>> Seeding seeds/010_seed_reference_from_m06.sql
+BEGIN
+INSERT 0 3
+INSERT 0 30
+INSERT 0 21
+INSERT 0 23
+COMMIT
+>> Seeding seeds/020_seed_asset_hierarchy.sql
+BEGIN
+DO
+COMMIT
+>> Seeding seed_data/030_seed_kb_v2_adapted.sql
+BEGIN
+DO
+COMMIT
+Seed data loaded (3 file(s)).
+
+## 4. seed.sh Run 2 (Idempotency)
+>> Mode: docker exec (opsense-d5-final, db=opsense, user=postgres)
+>> Seeding seeds/010_seed_reference_from_m06.sql
+BEGIN
+INSERT 0 0
+INSERT 0 0
+INSERT 0 0
+INSERT 0 0
+COMMIT
+>> Seeding seeds/020_seed_asset_hierarchy.sql
+BEGIN
+DO
+COMMIT
+>> Seeding seed_data/030_seed_kb_v2_adapted.sql
+BEGIN
+DO
+COMMIT
+Seed data loaded (3 file(s)).
+
+## 5. Seeded Row Counts & Quorum Invariants
+         tbl          | count 
+----------------------+-------
+ schema_migrations    |    21
+ operational_case     |    80
+ historical_case      |    80
+ troubleshooting_step |   560
+ sprint4_eval_query   |    40
+(5 rows)
+
+ case_status |     retrieval_eligibility     | risk_tier | required_approvals | approval_count | cnt | has_verified_at 
+-------------+-------------------------------+-----------+--------------------+----------------+-----+-----------------
+ SUBMITTED   | demo_only_until_expert_review | TIER_1    |                  1 |              0 |  10 |               0
+ VERIFIED    | eligible                      | TIER_1    |                  1 |              1 |  70 |              70
+(2 rows)
+
+
+## 6. pg_indexes (HNSW & GIN on historical_case / operational_case)
+    tablename     |            indexname            |                                                                                                                                                                                                                      indexdef                                                                                                                                                                                                                      
+------------------+---------------------------------+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ historical_case  | idx_hc_embedding_verified_hnsw  | CREATE INDEX idx_hc_embedding_verified_hnsw ON public.historical_case USING hnsw (embedding vector_cosine_ops) WITH (m='16', ef_construction='64') WHERE ((status = 'VERIFIED'::text) AND (embedding IS NOT NULL))
+ operational_case | idx_case_fts                    | CREATE INDEX idx_case_fts ON public.operational_case USING gin (to_tsvector('simple'::regconfig, ((((((COALESCE(symptom_text, ''::text) || ' '::text) || COALESCE(symptom_structured, ''::text)) || ' '::text) || COALESCE(failure_effect, ''::text)) || ' '::text) || COALESCE(primary_suspected_cause, ''::text))))
+ operational_case | ix_case_fts_verified_gin        | CREATE INDEX ix_case_fts_verified_gin ON public.operational_case USING gin (to_tsvector('simple'::regconfig, ((((((COALESCE(symptom_text, ''::text) || ' '::text) || COALESCE(symptom_structured, ''::text)) || ' '::text) || COALESCE(failure_effect, ''::text)) || ' '::text) || COALESCE(primary_suspected_cause, ''::text)))) WHERE ((case_status = 'VERIFIED'::text) AND (retrieval_eligibility = 'eligible'::text) AND (deleted_at IS NULL))
+ operational_case | ix_case_search_tsv_verified_gin | CREATE INDEX ix_case_search_tsv_verified_gin ON public.operational_case USING gin (search_tsv) WHERE ((case_status = 'VERIFIED'::text) AND (retrieval_eligibility = 'eligible'::text) AND (deleted_at IS NULL))
+(4 rows)
+
+
+## 7. verify_sprint3_domain5.sql
+NOTICE:  PASS [RLS enabled+forced on case_decision_history, case_decision_evidence, guided_session_step, sprint4_eval_query]
+NOTICE:  PASS [opsense_app is neither superuser nor BYPASSRLS]
+NOTICE:  PASS [015+018 search indexes exist and are valid without duplicate HNSW/guided indexes (plus 006 idx_case_fts preserved)]
+NOTICE:  PASS [020 append-only BEFORE UPDATE OR DELETE triggers exist on all 4 immutable tables]
+NOTICE:  PASS [fail-closed empty org sees 0 operational_case]
+NOTICE:  PASS [fail-closed empty org sees 0 historical_case]
+NOTICE:  PASS [fail-closed empty org sees 0 case_decision_history]
+NOTICE:  PASS [fail-closed empty org sees 0 case_decision_evidence]
+NOTICE:  PASS [fail-closed empty org sees 0 media_evidence]
+NOTICE:  PASS [fail-closed empty org sees 0 sprint4_eval_query]
+NOTICE:  PASS [Org B sees 0 of Org A operational_case]
+NOTICE:  PASS [Org B sees 0 of Org A historical_case]
+NOTICE:  PASS [Org B sees 0 of Org A media_evidence]
+NOTICE:  PASS [Org B sees 0 of Org A sprint4_eval_query]
+NOTICE:  PASS [Org B sees only its own sprint4_eval_query row]
+NOTICE:  PASS [Org B UPDATE on Org A operational_case affects 0 rows]
+NOTICE:  PASS [Org B cannot link Org A media_evidence into Org B case_decision_evidence]: rejected with 23503
+NOTICE:  PASS [Org B cannot insert case_decision_history into Org A]: rejected with 42501
+NOTICE:  PASS [opsense_app UPDATE case_decision_history denied]: rejected with 42501
+NOTICE:  PASS [opsense_app DELETE case_decision_history denied]: rejected with 42501
+NOTICE:  PASS [opsense_app UPDATE case_decision_evidence denied]: rejected with 42501
+NOTICE:  PASS [opsense_app DELETE case_decision_evidence denied]: rejected with 42501
+NOTICE:  PASS [opsense_app UPDATE audit_log denied]: rejected with 42501
+NOTICE:  PASS [opsense_app DELETE audit_log denied]: rejected with 42501
+NOTICE:  PASS [opsense_app UPDATE transcription denied]: rejected with 42501
+NOTICE:  PASS [opsense_app DELETE transcription denied]: rejected with 42501
+NOTICE:  PASS [opsense_app DELETE operational_case denied]: rejected with 42501
+NOTICE:  PASS [UPDATE guided_session_step.tier denied for opsense_app]: rejected with 42501
+NOTICE:  PASS [UPDATE guided_session_step.requires_supervisor_approval denied for opsense_app]: rejected with 42501
+NOTICE:  PASS [opsense_app cannot SELECT from schema_migrations (020)]: rejected with 42501
+NOTICE:  PASS [guided_session_step permits technician result/measurement/note updates cleanly]
+NOTICE:  PASS [Self-approval blocked when reviewer_id = operational_case.created_by]: rejected with 23514
+NOTICE:  PASS [Negative review_duration_ms rejected on case_decision_history]: rejected with 23514
+NOTICE:  PASS [REJECTED decision with NULL comments fails]: rejected with 23514
+NOTICE:  PASS [REVOKED decision with blank comments fails]: rejected with 23514
+NOTICE:  PASS [review_stage 2 rejected when required_approvals = 1]: rejected with 23514
+NOTICE:  PASS [SUBMITTED -> VERIFIED fails when approval_count = 0 < required_approvals]: rejected with 23514
+NOTICE:  PASS [SUBMITTED -> REVOKED illegal transition fails]: rejected with 23514
+NOTICE:  PASS [Tier 1 single approval sets VERIFIED, stamps verified_at, promotes retrieval_eligibility, syncs historical_case & anti-rubber-stamp cols]
+NOTICE:  PASS [required_approvals = 2 on TIER_2 fails chk_operational_case_tier_approvals]: rejected with 23514
+NOTICE:  PASS [TIER_3 with required_approvals = 1 fails chk_operational_case_tier_approvals]: rejected with 23514
+NOTICE:  PASS [Updating TIER_2 to TIER_3 while keeping required_approvals = 1 fails chk_operational_case_tier_approvals]: rejected with 23514
+NOTICE:  PASS [Tier 3 Stage 1 moves case to UNDER_REVIEW with approval_count = 1 and syncs historical_case]
+NOTICE:  PASS [UNDER_REVIEW -> VERIFIED fails with only 1 of 2 approvals]: rejected with 23514
+NOTICE:  PASS [Same supervisor cannot approve Stage 2 in same review_cycle]: rejected with 23505
+NOTICE:  PASS [Different reviewer cannot duplicate Stage 1 approval in same review_cycle]: rejected with 23505
+NOTICE:  PASS [Tier 3 Stage 2 moves case to VERIFIED with approval_count = 2 and syncs historical_case]
+NOTICE:  PASS [media_evidence rejects > 10485760 bytes]: rejected with 23514
+NOTICE:  PASS [media_evidence rejects bad sha256]: rejected with 23514
+NOTICE:  PASS [media_evidence rejects disallowed MIME type]: rejected with 23514
+NOTICE:  PASS [recording rejects > 10485760 bytes]: rejected with 23514
+NOTICE:  PASS [draft_attachment rejects > 10485760 bytes]: rejected with 23514
+NOTICE:  PASS [case_decision_evidence rejects 0 evidence refs]: rejected with 23514
+NOTICE:  PASS [case_decision_evidence rejects 2 evidence refs]: rejected with 23514
+NOTICE:  PASS [case_decision_evidence accepted 1 media + 1 attachment + 1 recording link]
+NOTICE:  PASS [case_decision_evidence rejects duplicate media link for same decision]: rejected with 23505
+NOTICE:  PASS [chk_embedding_not_mock rejects mock model]: rejected with 23514
+NOTICE:  PASS [Verified hybrid search (<=> cosine + search_tsv) finds Case A2]
+NOTICE:  PASS [Unverified soft-delete marks deleted_at and retrieval_eligibility = excluded without illegal REVOKED transition]
+NOTICE:  PASS [Revocation forces excluded, stamps revoked_at, syncs historical_case, and drops Case A2 from hybrid search]
+NOTICE:  PASS [Direct REVOKED -> VERIFIED transition is prohibited]: rejected with 23514
+NOTICE:  PASS [REVOKED -> SUBMITTED fails if revoked_at is not cleared]: rejected with 23514
+NOTICE:  PASS [DRAFT -> SUBMITTED keeps review_cycle = 1, approval_count = 0, verified_at IS NULL, and retrieval_eligibility = excluded]
+NOTICE:  PASS [REJECTED forces retrieval_eligibility = excluded]
+NOTICE:  PASS [Direct REJECTED -> SUBMITTED is prohibited (must pass through DRAFT)]: rejected with 23514
+NOTICE:  PASS [REJECTED -> DRAFT rejects non-adjacent review_cycle increment]: rejected with 23514
+NOTICE:  PASS [REJECTED -> DRAFT rejects non-zero approval_count]: rejected with 23514
+NOTICE:  PASS [REJECTED -> DRAFT increments review_cycle (1 -> 2), resets approval_count = 0, clears verified_at, and sets excluded]
+NOTICE:  PASS [Decreasing review_cycle on any update is rejected]: rejected with 23514
+NOTICE:  PASS [DRAFT -> DRAFT cannot bump review_cycle]: rejected with 23514
+NOTICE:  PASS [DRAFT -> DRAFT cannot set non-zero approval_count]: rejected with 23514
+NOTICE:  PASS [DRAFT -> DRAFT edit preserves review_cycle = 2, approval_count = 0, and retrieval_eligibility = excluded]
+NOTICE:  PASS [DRAFT -> SUBMITTED keeps review_cycle = 2, approval_count = 0, verified_at IS NULL, and retrieval_eligibility = excluded]
+NOTICE:  PASS [Stale review_cycle = 1 decision rejected when case is in review_cycle = 2]: rejected with 23514
+NOTICE:  PASS [Cycle 2 approval transitions REJECTED -> DRAFT -> SUBMITTED -> VERIFIED with eligible status]
+NOTICE:  PASS [TIER_3 Stage 2 REJECTED -> DRAFT auto-resets approval_count (1 -> 0) and increments review_cycle (1 -> 2)]
+NOTICE:  PASS [owner UPDATE audit_log blocked by 020 trigger]: rejected with 42501
+NOTICE:  PASS [owner DELETE audit_log blocked by 020 trigger]: rejected with 42501
+NOTICE:  PASS [owner UPDATE case_decision_history blocked by 020 trigger]: rejected with 42501
+NOTICE:  PASS [owner DELETE case_decision_history blocked by 020 trigger]: rejected with 42501
+NOTICE:  PASS [owner UPDATE case_decision_evidence blocked by 020 trigger]: rejected with 42501
+NOTICE:  PASS [owner DELETE case_decision_evidence blocked by 020 trigger]: rejected with 42501
+NOTICE:  PASS [owner UPDATE transcription blocked by 020 trigger]: rejected with 42501
+NOTICE:  PASS [owner DELETE transcription blocked by 020 trigger]: rejected with 42501
+ ALL SPRINT 3 DOMAIN 5 DATABASE CHECKS PASSED
+ROLLBACK
+
+## 8. test_sprint3_schema_and_rls.sql
+NOTICE:  PASS T1 read Org B cases as Org A (expect 0): 0
+NOTICE:  PASS T2 insert case with own organization
+NOTICE:  PASS T3 insert with other organization rejected
+NOTICE:  PASS T4 update Org B row as Org A (expect 0): 0
+NOTICE:  PASS T5 moving a row to another organization rejected
+NOTICE:  PASS T6 delete on operational_case denied (42501)
+NOTICE:  PASS T7 Tier 3 step without supervisor approval rejected (23514)
+NOTICE:  PASS T8 duplicate step_number rejected (23505)
+NOTICE:  PASS T9 invalid case_status rejected (23514)
+NOTICE:  PASS T11 hierarchy cycle rejected (23514)
+NOTICE:  PASS T12a Org A reads Org B guided_session_step (expect 0): 0
+NOTICE:  PASS T12b Org A insert into Org B guided_session_step rejected (42501)
+NOTICE:  PASS T12c guided Tier 3 without requires_supervisor_approval rejected (23514)
+NOTICE:  PASS T12d DELETE on guided_session_step denied (42501)
+NOTICE:  PASS T13a APPROVED without full checklist rejected (23514)
+NOTICE:  PASS T13b REJECTED with <10 char reason rejected (23514)
+NOTICE:  PASS T13c second final decision rejected at DB level (23505)
+NOTICE:  PASS T14 invalid observed_outcome rejected (23514)
+NOTICE:  PASS T10 no tenant context fails closed (expect 0): 0
+NOTICE:  PASS T15a v2.0 seeded operational_case total (expect 80): 80
+NOTICE:  PASS T15b Demo Org cases (expect 65) & Plant B cases (expect 15): demo=65, plant_b=15
+NOTICE:  PASS T15c Verified eligible (expect 70) & SUBMITTED quarantined (expect 10): verified=70, submitted=10
+NOTICE:  PASS T15d Zero NULL subsystem_id on v2.0 seed cases (expect 0): 0
+NOTICE:  PASS T15e Seeded troubleshooting_step count (expect 560): 560
+NOTICE:  PASS T15f Seeded sprint4_eval_query count (expect 40): 40
+NOTICE:  PASS T15g Demo Org RLS visibility of Plant B CASE-COMP-022 (expect 0): 0
+ROLLBACK
+
+## 9. verify_pgvector.sql
+ extname | extversion 
+---------+------------
+ vector  | 0.8.7
+(1 row)
+
+   cosine_distance   
+---------------------
+ 0.00853986601633272
+(1 row)
+
+CREATE TABLE
+INSERT 0 3
+ id |       distance       
+----+----------------------
+  1 |                    0
+  3 | 0.006116251198662548
+  2 |                    1
+(3 rows)
+

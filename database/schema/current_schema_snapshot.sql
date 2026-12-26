@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict z4pTfJIK6ba7FRC3LREgeQIWcjczOL037rhw6SVhagUAcsajbQjKQNQYv08Kh8W
+\restrict 8f9Oc3Vd2xXCXaRvySN6RBl5C0jiZOEbnNf8JbW6ch8P4MjN5jdFVAyiAHxN7SY
 
 -- Dumped from database version 16.16 (Debian 16.16-1.pgdg12+1)
 -- Dumped by pg_dump version 16.16 (Debian 16.16-1.pgdg12+1)
@@ -916,6 +916,7 @@ CREATE TABLE public.guided_session_step (
     technician_notes text,
     performed_by uuid NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
+    approval_id uuid,
     CONSTRAINT chk_guided_tier3_requires_approval CHECK (((tier <> 3) OR (requires_supervisor_approval = true))),
     CONSTRAINT guided_session_step_procedure_text_check CHECK ((length(btrim(procedure_text)) > 0)),
     CONSTRAINT guided_session_step_recommended_check_check CHECK ((length(btrim(recommended_check)) > 0)),
@@ -925,6 +926,34 @@ CREATE TABLE public.guided_session_step (
 );
 
 ALTER TABLE ONLY public.guided_session_step FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: guided_step_approval; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.guided_step_approval (
+    approval_id uuid DEFAULT gen_random_uuid() NOT NULL,
+    organization_id uuid NOT NULL,
+    case_id uuid NOT NULL,
+    step_order integer NOT NULL,
+    requested_by uuid NOT NULL,
+    approved_by uuid,
+    decision text DEFAULT 'PENDING'::text NOT NULL,
+    decision_note text,
+    requested_at timestamp with time zone DEFAULT now() NOT NULL,
+    decided_at timestamp with time zone,
+    consumed_at timestamp with time zone,
+    expires_at timestamp with time zone DEFAULT (now() + '04:00:00'::interval) NOT NULL,
+    CONSTRAINT chk_gsa_approved_fields CHECK (((decision <> ALL (ARRAY['APPROVED'::text, 'CONSUMED'::text])) OR ((approved_by IS NOT NULL) AND (decided_at IS NOT NULL)))),
+    CONSTRAINT chk_gsa_consumed_fields CHECK (((decision <> 'CONSUMED'::text) OR (consumed_at IS NOT NULL))),
+    CONSTRAINT chk_gsa_expires_after_request CHECK ((expires_at > requested_at)),
+    CONSTRAINT chk_gsa_no_self_approval CHECK (((approved_by IS NULL) OR (approved_by <> requested_by))),
+    CONSTRAINT guided_step_approval_decision_check CHECK ((decision = ANY (ARRAY['PENDING'::text, 'APPROVED'::text, 'REJECTED'::text, 'CONSUMED'::text, 'EXPIRED'::text]))),
+    CONSTRAINT guided_step_approval_step_order_check CHECK ((step_order > 0))
+);
+
+ALTER TABLE ONLY public.guided_step_approval FORCE ROW LEVEL SECURITY;
 
 
 --
@@ -945,6 +974,7 @@ CREATE TABLE public.historical_case (
     embedding_text_sha256 text,
     embedding_text_version text,
     embedded_at timestamp with time zone,
+    embedding_model_revision text,
     CONSTRAINT chk_embedding_has_provenance CHECK (((embedding IS NULL) OR ((embedding_model IS NOT NULL) AND (embedding_dimension = public.vector_dims(embedding)) AND (embedding_text_sha256 IS NOT NULL)))),
     CONSTRAINT chk_embedding_not_mock CHECK (((embedding_model IS NULL) OR (embedding_model !~* '(mock|fake|hashing|test-only)'::text))),
     CONSTRAINT chk_historical_case_status CHECK ((status = ANY (ARRAY['DRAFT'::text, 'SUBMITTED'::text, 'UNDER_REVIEW'::text, 'VERIFIED'::text, 'REJECTED'::text, 'REVOKED'::text])))
@@ -1615,6 +1645,14 @@ ALTER TABLE ONLY public.guided_session_step
 
 
 --
+-- Name: guided_step_approval guided_step_approval_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.guided_step_approval
+    ADD CONSTRAINT guided_step_approval_pkey PRIMARY KEY (approval_id);
+
+
+--
 -- Name: historical_case historical_case_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -2024,6 +2062,13 @@ CREATE INDEX idx_fm_vocab_class ON public.failure_mode_vocabulary USING btree (e
 
 
 --
+-- Name: idx_gsa_org_case_step; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_gsa_org_case_step ON public.guided_step_approval USING btree (organization_id, case_id, step_order);
+
+
+--
 -- Name: idx_guided_step_org_case; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -2406,6 +2451,20 @@ CREATE UNIQUE INDEX uq_decision_evidence_recording ON public.case_decision_evide
 --
 
 CREATE UNIQUE INDEX uq_extraction_draft_live_per_transcription ON public.extraction_draft USING btree (transcription_id) WHERE ((transcription_id IS NOT NULL) AND (status <> 'REJECTED'::text));
+
+
+--
+-- Name: uq_gsa_one_active_grant; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX uq_gsa_one_active_grant ON public.guided_step_approval USING btree (organization_id, case_id, step_order) WHERE (decision = 'APPROVED'::text);
+
+
+--
+-- Name: uq_guided_session_step_approval_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX uq_guided_session_step_approval_id ON public.guided_session_step USING btree (approval_id) WHERE (approval_id IS NOT NULL);
 
 
 --
@@ -2792,6 +2851,14 @@ ALTER TABLE ONLY public.fmea_assessment
 
 
 --
+-- Name: guided_step_approval fk_gsa_org_case; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.guided_step_approval
+    ADD CONSTRAINT fk_gsa_org_case FOREIGN KEY (organization_id, case_id) REFERENCES public.operational_case(organization_id, case_id) ON DELETE RESTRICT;
+
+
+--
 -- Name: guided_session_step fk_guided_step_org_case; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -2872,11 +2939,51 @@ ALTER TABLE ONLY public.fmea_assessment
 
 
 --
+-- Name: guided_session_step guided_session_step_approval_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.guided_session_step
+    ADD CONSTRAINT guided_session_step_approval_id_fkey FOREIGN KEY (approval_id) REFERENCES public.guided_step_approval(approval_id) ON DELETE RESTRICT;
+
+
+--
 -- Name: guided_session_step guided_session_step_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.guided_session_step
     ADD CONSTRAINT guided_session_step_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organization(organization_id) ON DELETE RESTRICT;
+
+
+--
+-- Name: guided_step_approval guided_step_approval_approved_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.guided_step_approval
+    ADD CONSTRAINT guided_step_approval_approved_by_fkey FOREIGN KEY (approved_by) REFERENCES public.app_user(user_id) ON DELETE RESTRICT;
+
+
+--
+-- Name: guided_step_approval guided_step_approval_case_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.guided_step_approval
+    ADD CONSTRAINT guided_step_approval_case_id_fkey FOREIGN KEY (case_id) REFERENCES public.operational_case(case_id) ON DELETE RESTRICT;
+
+
+--
+-- Name: guided_step_approval guided_step_approval_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.guided_step_approval
+    ADD CONSTRAINT guided_step_approval_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organization(organization_id) ON DELETE RESTRICT;
+
+
+--
+-- Name: guided_step_approval guided_step_approval_requested_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.guided_step_approval
+    ADD CONSTRAINT guided_step_approval_requested_by_fkey FOREIGN KEY (requested_by) REFERENCES public.app_user(user_id) ON DELETE RESTRICT;
 
 
 --
@@ -3168,6 +3275,12 @@ ALTER TABLE public.fmea_assessment ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.guided_session_step ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: guided_step_approval; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.guided_step_approval ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: historical_case; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -3329,6 +3442,13 @@ CREATE POLICY tenant_insert ON public.fmea_assessment FOR INSERT WITH CHECK ((or
 --
 
 CREATE POLICY tenant_insert ON public.guided_session_step FOR INSERT WITH CHECK ((organization_id = (NULLIF(current_setting('app.current_org_id'::text, true), ''::text))::uuid));
+
+
+--
+-- Name: guided_step_approval tenant_insert; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY tenant_insert ON public.guided_step_approval FOR INSERT WITH CHECK ((organization_id = (NULLIF(current_setting('app.current_org_id'::text, true), ''::text))::uuid));
 
 
 --
@@ -3505,6 +3625,13 @@ CREATE POLICY tenant_select ON public.guided_session_step FOR SELECT USING ((org
 
 
 --
+-- Name: guided_step_approval tenant_select; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY tenant_select ON public.guided_step_approval FOR SELECT USING ((organization_id = (NULLIF(current_setting('app.current_org_id'::text, true), ''::text))::uuid));
+
+
+--
 -- Name: historical_case tenant_select; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -3674,6 +3801,13 @@ CREATE POLICY tenant_update ON public.guided_session_step FOR UPDATE USING ((org
 
 
 --
+-- Name: guided_step_approval tenant_update; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY tenant_update ON public.guided_step_approval FOR UPDATE USING ((organization_id = (NULLIF(current_setting('app.current_org_id'::text, true), ''::text))::uuid)) WITH CHECK ((organization_id = (NULLIF(current_setting('app.current_org_id'::text, true), ''::text))::uuid));
+
+
+--
 -- Name: historical_case tenant_update; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -3735,5 +3869,5 @@ ALTER TABLE public.troubleshooting_step ENABLE ROW LEVEL SECURITY;
 -- PostgreSQL database dump complete
 --
 
-\unrestrict z4pTfJIK6ba7FRC3LREgeQIWcjczOL037rhw6SVhagUAcsajbQjKQNQYv08Kh8W
+\unrestrict 8f9Oc3Vd2xXCXaRvySN6RBl5C0jiZOEbnNf8JbW6ch8P4MjN5jdFVAyiAHxN7SY
 

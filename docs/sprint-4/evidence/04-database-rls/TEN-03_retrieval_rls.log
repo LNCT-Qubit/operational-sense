@@ -1,0 +1,11 @@
+# TEN-03 Retrieval RLS Contract Verification Log
+# Role: opsense_app (organization_id omitted from WHERE)
+
+BEGIN
+NOTICE:  PASS [TEN-03 role check]: opsense_app (rolsuper=false, rolbypassrls=false)
+NOTICE:  PASS [TEN-03 Demo Org]: 2 hit(s) (0 Plant B, 0 SUBMITTED, 0 REVOKED, 0 soft-deleted, 0 NULL-embedding)
+NOTICE:  PASS [TEN-03 Plant B]: 1 hit(s) (0 Demo Org, 0 SUBMITTED, 0 NULL-embedding)
+NOTICE:  PASS [TEN-03 empty ctx]: 0 hit(s) (fail-closed)
+NOTICE:  ALL TEN-03 RETRIEVAL RLS CONTRACT CHECKS PASSED
+DO
+ROLLBACK

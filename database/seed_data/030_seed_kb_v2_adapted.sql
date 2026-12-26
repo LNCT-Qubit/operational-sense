@@ -227,7 +227,8 @@ BEGIN
         severity_proposed, primary_suspected_cause, alternative_causes, differential_diagnosis,
         corrective_action_text, required_spares_text, observed_outcome, confirmed_count, rejected_count,
         collision_cluster_id, case_origin, evidence_type, source_reliability,
-        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility
+        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility,
+        risk_tier, required_approvals, approval_count, verified_at
     )
     VALUES (
         'CASE-PUMP-001', v_plant_a_org_id, 'EQ-PUMP', v_sub_id, 'Bearing Assembly',
@@ -236,7 +237,8 @@ BEGIN
         'Medium-High', 'Grease contaminated by water/dust leading to spalling of DE bearing raceway (suspected, unconfirmed).', 'Misalignment; over/under-greasing; cavitation; looseness; bearing housing seal failure.', 'Misalignment: 2x running-speed and axial vibration; Cavitation: broadband high-frequency noise varying with suction conditions; Looseness: harmonics, phase differences; Seal failure: leakage visible. Diagnosis remains inconclusive if Tier 2 results lie within OEM/site baseline or point equally to two causes; then escalate to supervisor/OEM.',
         'Isolate (LOTO), drain/depressurise, remove coupling guard and coupling, replace DE bearing set, inspect shaft journal/housing fits, clean housing, refill with OEM-specified lubricant, re-align, reinstall guard. Requires supervisor approval and LOTO before work. Tools/expertise: qualified maintenance technician with OEM procedure.', 'Rolling element bearing set; bearing housing lip seals/isolators; lubricant per OEM; gaskets as required (part numbers/compatibility must come from OEM parts list)', 'RESOLVED', 31, 2,
         'COLL-PUMP-VIB', 'Original Seed (Normalized v2)', 'Synthetic Knowledge Base v2.0', 'D',
-        TRUE, TRUE, FALSE, 'VERIFIED', 'eligible'
+        TRUE, TRUE, FALSE, 'VERIFIED', 'eligible',
+        'TIER_1', 1, 1, NOW()
     )
     ON CONFLICT (organization_id, case_reference) DO UPDATE SET
         equipment_class_id = EXCLUDED.equipment_class_id,
@@ -267,6 +269,10 @@ BEGIN
         needs_depth_expansion = EXCLUDED.needs_depth_expansion,
         case_status = EXCLUDED.case_status,
         retrieval_eligibility = EXCLUDED.retrieval_eligibility,
+        risk_tier = EXCLUDED.risk_tier,
+        required_approvals = EXCLUDED.required_approvals,
+        approval_count = EXCLUDED.approval_count,
+        verified_at = COALESCE(operational_case.verified_at, NOW()),
         updated_at = NOW()
     RETURNING case_id INTO v_case_id;
 
@@ -466,7 +472,8 @@ BEGIN
         severity_proposed, primary_suspected_cause, alternative_causes, differential_diagnosis,
         corrective_action_text, required_spares_text, observed_outcome, confirmed_count, rejected_count,
         collision_cluster_id, case_origin, evidence_type, source_reliability,
-        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility
+        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility,
+        risk_tier, required_approvals, approval_count, verified_at
     )
     VALUES (
         'CASE-PUMP-003', v_plant_a_org_id, 'EQ-PUMP', v_sub_id, 'Drive Train & Shaft',
@@ -475,7 +482,8 @@ BEGIN
         'Medium', 'Angular/parallel shaft misalignment after motor replacement (suspected, unconfirmed).', 'Soft foot; pipe strain; coupling element wear; bearing damage; impeller imbalance.', 'Bearing defect: high-frequency content; Imbalance: 1x radial, no axial; Cavitation: broadband and pressure fluctuation. Diagnosis remains inconclusive if Tier 2 results lie within OEM/site baseline or point equally to two causes; then escalate to supervisor/OEM.',
         'LOTO and supervisor approval: isolate, remove guard, check soft foot, correct alignment with laser/dial indicator to OEM tolerance, recheck pipe strain, refit guard, verify vibration. Requires supervisor approval and LOTO before work. Tools/expertise: qualified maintenance technician with OEM procedure.', 'Shims; coupling element if worn; foundation bolt set (part numbers/compatibility must come from OEM parts list)', 'RESOLVED', 14, 1,
         'COLL-PUMP-VIB', 'Original Seed (Normalized v2)', 'Synthetic Knowledge Base v2.0', 'D',
-        TRUE, TRUE, FALSE, 'VERIFIED', 'eligible'
+        TRUE, TRUE, FALSE, 'VERIFIED', 'eligible',
+        'TIER_1', 1, 1, NOW()
     )
     ON CONFLICT (organization_id, case_reference) DO UPDATE SET
         equipment_class_id = EXCLUDED.equipment_class_id,
@@ -506,6 +514,10 @@ BEGIN
         needs_depth_expansion = EXCLUDED.needs_depth_expansion,
         case_status = EXCLUDED.case_status,
         retrieval_eligibility = EXCLUDED.retrieval_eligibility,
+        risk_tier = EXCLUDED.risk_tier,
+        required_approvals = EXCLUDED.required_approvals,
+        approval_count = EXCLUDED.approval_count,
+        verified_at = COALESCE(operational_case.verified_at, NOW()),
         updated_at = NOW()
     RETURNING case_id INTO v_case_id;
 
@@ -705,7 +717,8 @@ BEGIN
         severity_proposed, primary_suspected_cause, alternative_causes, differential_diagnosis,
         corrective_action_text, required_spares_text, observed_outcome, confirmed_count, rejected_count,
         collision_cluster_id, case_origin, evidence_type, source_reliability,
-        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility
+        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility,
+        risk_tier, required_approvals, approval_count, verified_at
     )
     VALUES (
         'CASE-PUMP-005', v_plant_a_org_id, 'EQ-PUMP', v_sub_id, 'Hydraulic End',
@@ -714,7 +727,8 @@ BEGIN
         'High', 'Restricted suction flow giving inadequate NPSH available (suspected, unconfirmed).', 'Strainer blockage; high fluid temperature; air entrainment; low-flow recirculation; bearing damage.', 'Bearing defect: discrete frequencies, no pressure swing; Recirculation: occurs at low flow; Air ingress: affected by gland/joint. Diagnosis remains inconclusive if Tier 2 results lie within OEM/site baseline or point equally to two causes; then escalate to supervisor/OEM.',
         'LOTO and supervisor approval: correct suction restriction, inspect impeller, replace if eroded, review NPSH margin per ANSI/HI 9.6.1. Requires supervisor approval and LOTO before work. Tools/expertise: qualified maintenance technician with OEM procedure.', 'Impeller; wear rings; gaskets (part numbers/compatibility must come from OEM parts list)', 'RESOLVED', 18, 1,
         'COLL-PUMP-VIB', 'Original Seed (Normalized v2)', 'Synthetic Knowledge Base v2.0', 'D',
-        TRUE, TRUE, FALSE, 'VERIFIED', 'eligible'
+        TRUE, TRUE, FALSE, 'VERIFIED', 'eligible',
+        'TIER_1', 1, 1, NOW()
     )
     ON CONFLICT (organization_id, case_reference) DO UPDATE SET
         equipment_class_id = EXCLUDED.equipment_class_id,
@@ -745,6 +759,10 @@ BEGIN
         needs_depth_expansion = EXCLUDED.needs_depth_expansion,
         case_status = EXCLUDED.case_status,
         retrieval_eligibility = EXCLUDED.retrieval_eligibility,
+        risk_tier = EXCLUDED.risk_tier,
+        required_approvals = EXCLUDED.required_approvals,
+        approval_count = EXCLUDED.approval_count,
+        verified_at = COALESCE(operational_case.verified_at, NOW()),
         updated_at = NOW()
     RETURNING case_id INTO v_case_id;
 
@@ -944,7 +962,8 @@ BEGIN
         severity_proposed, primary_suspected_cause, alternative_causes, differential_diagnosis,
         corrective_action_text, required_spares_text, observed_outcome, confirmed_count, rejected_count,
         collision_cluster_id, case_origin, evidence_type, source_reliability,
-        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility
+        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility,
+        risk_tier, required_approvals, approval_count, verified_at
     )
     VALUES (
         'CASE-PUMP-006', v_plant_a_org_id, 'EQ-PUMP', v_sub_id, 'Mechanical Seal',
@@ -953,7 +972,8 @@ BEGIN
         'Medium', 'Secondary sealing element (O-ring/elastomer) degraded by temperature or chemical incompatibility (suspected, unconfirmed).', 'Cracked seal face; sleeve damage; gasket leak; casing joint leak.', 'Face wear: leak mainly when running; Joint leak: leakage between flanges; Sleeve fretting: groove on sleeve at inspection. Diagnosis remains inconclusive if Tier 2 results lie within OEM/site baseline or point equally to two causes; then escalate to supervisor/OEM.',
         'LOTO and supervisor approval: isolate, depressurise, drain, replace seal with elastomer rated for fluid/temperature per OEM, leak-test. Requires supervisor approval and LOTO before work. Tools/expertise: qualified maintenance technician with OEM procedure.', 'O-rings/elastomers in compatible material; seal cartridge if damaged (part numbers/compatibility must come from OEM parts list)', 'RESOLVED', 18, 1,
         'COLL-PUMP-LEAK', 'Original Seed (Fixed v2)', 'Synthetic Knowledge Base v2.0', 'D',
-        TRUE, TRUE, FALSE, 'VERIFIED', 'eligible'
+        TRUE, TRUE, FALSE, 'VERIFIED', 'eligible',
+        'TIER_1', 1, 1, NOW()
     )
     ON CONFLICT (organization_id, case_reference) DO UPDATE SET
         equipment_class_id = EXCLUDED.equipment_class_id,
@@ -984,6 +1004,10 @@ BEGIN
         needs_depth_expansion = EXCLUDED.needs_depth_expansion,
         case_status = EXCLUDED.case_status,
         retrieval_eligibility = EXCLUDED.retrieval_eligibility,
+        risk_tier = EXCLUDED.risk_tier,
+        required_approvals = EXCLUDED.required_approvals,
+        approval_count = EXCLUDED.approval_count,
+        verified_at = COALESCE(operational_case.verified_at, NOW()),
         updated_at = NOW()
     RETURNING case_id INTO v_case_id;
 
@@ -1183,7 +1207,8 @@ BEGIN
         severity_proposed, primary_suspected_cause, alternative_causes, differential_diagnosis,
         corrective_action_text, required_spares_text, observed_outcome, confirmed_count, rejected_count,
         collision_cluster_id, case_origin, evidence_type, source_reliability,
-        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility
+        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility,
+        risk_tier, required_approvals, approval_count, verified_at
     )
     VALUES (
         'CASE-PUMP-008', v_plant_a_org_id, 'EQ-PUMP', v_sub_id, 'Suction & Priming',
@@ -1192,7 +1217,8 @@ BEGIN
         'High', 'Loss of pump prime (suspected, unconfirmed).', 'Closed suction valve; blocked strainer; wrong rotation; discharge valve closed.', 'Wrong rotation: flow weak but present; Blocked strainer: high vacuum; Closed discharge: pressure high. Diagnosis remains inconclusive if Tier 2 results lie within OEM/site baseline or point equally to two causes; then escalate to supervisor/OEM.',
         'LOTO and supervisor approval: stop, vent and prime, repair foot valve/suction joint, restart under supervision. Requires supervisor approval and LOTO before work. Tools/expertise: qualified maintenance technician with OEM procedure.', 'Foot valve; gaskets; priming accessories (part numbers/compatibility must come from OEM parts list)', 'RESOLVED', 4, 2,
         'COLL-PUMP-VIB', 'Original Seed (Normalized v2)', 'Synthetic Knowledge Base v2.0', 'D',
-        TRUE, TRUE, FALSE, 'VERIFIED', 'eligible'
+        TRUE, TRUE, FALSE, 'VERIFIED', 'eligible',
+        'TIER_1', 1, 1, NOW()
     )
     ON CONFLICT (organization_id, case_reference) DO UPDATE SET
         equipment_class_id = EXCLUDED.equipment_class_id,
@@ -1223,6 +1249,10 @@ BEGIN
         needs_depth_expansion = EXCLUDED.needs_depth_expansion,
         case_status = EXCLUDED.case_status,
         retrieval_eligibility = EXCLUDED.retrieval_eligibility,
+        risk_tier = EXCLUDED.risk_tier,
+        required_approvals = EXCLUDED.required_approvals,
+        approval_count = EXCLUDED.approval_count,
+        verified_at = COALESCE(operational_case.verified_at, NOW()),
         updated_at = NOW()
     RETURNING case_id INTO v_case_id;
 
@@ -1422,7 +1452,8 @@ BEGIN
         severity_proposed, primary_suspected_cause, alternative_causes, differential_diagnosis,
         corrective_action_text, required_spares_text, observed_outcome, confirmed_count, rejected_count,
         collision_cluster_id, case_origin, evidence_type, source_reliability,
-        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility
+        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility,
+        risk_tier, required_approvals, approval_count, verified_at
     )
     VALUES (
         'CASE-PUMP-009', v_plant_a_org_id, 'EQ-PUMP', v_sub_id, 'Bearing Assembly',
@@ -1431,7 +1462,8 @@ BEGIN
         'High', 'Failed housing lip seals/isolators admitting water and dust that contaminate lubricant (suspected, unconfirmed).', 'Misalignment; pipe strain; soft foot; over-greasing; wrong lubricant.', 'Misalignment: 2x and axial vibration; Looseness: harmonics; Lubricant error: no contamination. Diagnosis remains inconclusive if Tier 2 results lie within OEM/site baseline or point equally to two causes; then escalate to supervisor/OEM.',
         'LOTO and supervisor approval: replace bearings and housing seals/isolators, clean housing, check shaft finish and alignment, protect from washdown. Requires supervisor approval and LOTO before work. Tools/expertise: qualified maintenance technician with OEM procedure.', 'Bearing set; lip seals/isolators; shaft sleeve if scored (part numbers/compatibility must come from OEM parts list)', 'RESOLVED', 20, 3,
         'COLL-PUMP-LEAK', 'Original Seed (Normalized v2)', 'Synthetic Knowledge Base v2.0', 'D',
-        TRUE, TRUE, FALSE, 'VERIFIED', 'eligible'
+        TRUE, TRUE, FALSE, 'VERIFIED', 'eligible',
+        'TIER_1', 1, 1, NOW()
     )
     ON CONFLICT (organization_id, case_reference) DO UPDATE SET
         equipment_class_id = EXCLUDED.equipment_class_id,
@@ -1462,6 +1494,10 @@ BEGIN
         needs_depth_expansion = EXCLUDED.needs_depth_expansion,
         case_status = EXCLUDED.case_status,
         retrieval_eligibility = EXCLUDED.retrieval_eligibility,
+        risk_tier = EXCLUDED.risk_tier,
+        required_approvals = EXCLUDED.required_approvals,
+        approval_count = EXCLUDED.approval_count,
+        verified_at = COALESCE(operational_case.verified_at, NOW()),
         updated_at = NOW()
     RETURNING case_id INTO v_case_id;
 
@@ -1661,7 +1697,8 @@ BEGIN
         severity_proposed, primary_suspected_cause, alternative_causes, differential_diagnosis,
         corrective_action_text, required_spares_text, observed_outcome, confirmed_count, rejected_count,
         collision_cluster_id, case_origin, evidence_type, source_reliability,
-        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility
+        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility,
+        risk_tier, required_approvals, approval_count, verified_at
     )
     VALUES (
         'CASE-PUMP-010', v_plant_a_org_id, 'EQ-PUMP', v_sub_id, 'Hydraulic End',
@@ -1670,7 +1707,8 @@ BEGIN
         'Medium-High', 'Foreign material lodged in or near impeller, partially blocking vane passage (suspected, unconfirmed).', 'Cavitation; bearing damage; coupling looseness; wear ring rub.', 'Cavitation: broadband; Bearing: constant tonal; Coupling: torque-related. Diagnosis remains inconclusive if Tier 2 results lie within OEM/site baseline or point equally to two causes; then escalate to supervisor/OEM.',
         'LOTO and supervisor approval: open casing, remove debris, inspect impeller and wear rings, repair/replace, restore screens. Requires supervisor approval and LOTO before work. Tools/expertise: qualified maintenance technician with OEM procedure.', 'Impeller if damaged; wear rings; gaskets (part numbers/compatibility must come from OEM parts list)', 'RESOLVED', 25, 2,
         'COLL-PUMP-VIB', 'Original Seed (Fixed v2)', 'Synthetic Knowledge Base v2.0', 'D',
-        TRUE, TRUE, FALSE, 'VERIFIED', 'eligible'
+        TRUE, TRUE, FALSE, 'VERIFIED', 'eligible',
+        'TIER_1', 1, 1, NOW()
     )
     ON CONFLICT (organization_id, case_reference) DO UPDATE SET
         equipment_class_id = EXCLUDED.equipment_class_id,
@@ -1701,6 +1739,10 @@ BEGIN
         needs_depth_expansion = EXCLUDED.needs_depth_expansion,
         case_status = EXCLUDED.case_status,
         retrieval_eligibility = EXCLUDED.retrieval_eligibility,
+        risk_tier = EXCLUDED.risk_tier,
+        required_approvals = EXCLUDED.required_approvals,
+        approval_count = EXCLUDED.approval_count,
+        verified_at = COALESCE(operational_case.verified_at, NOW()),
         updated_at = NOW()
     RETURNING case_id INTO v_case_id;
 
@@ -1900,7 +1942,8 @@ BEGIN
         severity_proposed, primary_suspected_cause, alternative_causes, differential_diagnosis,
         corrective_action_text, required_spares_text, observed_outcome, confirmed_count, rejected_count,
         collision_cluster_id, case_origin, evidence_type, source_reliability,
-        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility
+        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility,
+        risk_tier, required_approvals, approval_count, verified_at
     )
     VALUES (
         'CASE-PUMP-011', v_plant_a_org_id, 'EQ-PUMP', v_sub_id, 'Hydraulic End',
@@ -1909,7 +1952,8 @@ BEGIN
         'Medium', 'Pump operating far right of its duty point (high-flow runout) (suspected, unconfirmed).', 'Internal rub; mechanical drag; motor fault; wrong impeller trim.', 'Mechanical drag: noise and vibration; Motor fault: unbalanced current. Diagnosis remains inconclusive if Tier 2 results lie within OEM/site baseline or point equally to two causes; then escalate to supervisor/OEM.',
         'LOTO and supervisor approval where intrusive: adjust system/throttle properly, check impeller trim, inspect for rub. Requires supervisor approval and LOTO before work. Tools/expertise: qualified maintenance technician with OEM procedure.', 'Impeller (if wrong trim); wear rings (part numbers/compatibility must come from OEM parts list)', 'RESOLVED', 28, 3,
         'COLL-PUMP-LOWP', 'Original Seed (Fixed v2)', 'Synthetic Knowledge Base v2.0', 'D',
-        TRUE, TRUE, FALSE, 'VERIFIED', 'eligible'
+        TRUE, TRUE, FALSE, 'VERIFIED', 'eligible',
+        'TIER_1', 1, 1, NOW()
     )
     ON CONFLICT (organization_id, case_reference) DO UPDATE SET
         equipment_class_id = EXCLUDED.equipment_class_id,
@@ -1940,6 +1984,10 @@ BEGIN
         needs_depth_expansion = EXCLUDED.needs_depth_expansion,
         case_status = EXCLUDED.case_status,
         retrieval_eligibility = EXCLUDED.retrieval_eligibility,
+        risk_tier = EXCLUDED.risk_tier,
+        required_approvals = EXCLUDED.required_approvals,
+        approval_count = EXCLUDED.approval_count,
+        verified_at = COALESCE(operational_case.verified_at, NOW()),
         updated_at = NOW()
     RETURNING case_id INTO v_case_id;
 
@@ -2139,7 +2187,8 @@ BEGIN
         severity_proposed, primary_suspected_cause, alternative_causes, differential_diagnosis,
         corrective_action_text, required_spares_text, observed_outcome, confirmed_count, rejected_count,
         collision_cluster_id, case_origin, evidence_type, source_reliability,
-        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility
+        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility,
+        risk_tier, required_approvals, approval_count, verified_at
     )
     VALUES (
         'CASE-PUMP-012', v_plant_a_org_id, 'EQ-PUMP', v_sub_id, 'Drive Train & Shaft',
@@ -2148,7 +2197,8 @@ BEGIN
         'High', 'Mechanical overload from abnormal operating conditions or mechanical binding (suspected, unconfirmed).', 'Single phasing; wrong relay setting; motor fault; high flow; seal drag.', 'Single phasing: current imbalance; Relay setting error: normal current; Flow runout: high flow. Diagnosis remains inconclusive if Tier 2 results lie within OEM/site baseline or point equally to two causes; then escalate to supervisor/OEM.',
         'LOTO and supervisor approval: locate binding source, inspect seal/bearing/impeller, verify settings with qualified electrician. Requires supervisor approval and LOTO before work. Tools/expertise: qualified maintenance technician with OEM procedure.', 'Bearing/seal as required (part numbers/compatibility must come from OEM parts list)', 'RESOLVED', 4, 2,
         'COLL-PUMP-VIB', 'Original Seed (Fixed v2)', 'Synthetic Knowledge Base v2.0', 'D',
-        TRUE, TRUE, FALSE, 'VERIFIED', 'eligible'
+        TRUE, TRUE, FALSE, 'VERIFIED', 'eligible',
+        'TIER_1', 1, 1, NOW()
     )
     ON CONFLICT (organization_id, case_reference) DO UPDATE SET
         equipment_class_id = EXCLUDED.equipment_class_id,
@@ -2179,6 +2229,10 @@ BEGIN
         needs_depth_expansion = EXCLUDED.needs_depth_expansion,
         case_status = EXCLUDED.case_status,
         retrieval_eligibility = EXCLUDED.retrieval_eligibility,
+        risk_tier = EXCLUDED.risk_tier,
+        required_approvals = EXCLUDED.required_approvals,
+        approval_count = EXCLUDED.approval_count,
+        verified_at = COALESCE(operational_case.verified_at, NOW()),
         updated_at = NOW()
     RETURNING case_id INTO v_case_id;
 
@@ -2378,7 +2432,8 @@ BEGIN
         severity_proposed, primary_suspected_cause, alternative_causes, differential_diagnosis,
         corrective_action_text, required_spares_text, observed_outcome, confirmed_count, rejected_count,
         collision_cluster_id, case_origin, evidence_type, source_reliability,
-        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility
+        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility,
+        risk_tier, required_approvals, approval_count, verified_at
     )
     VALUES (
         'CASE-PUMP-013', v_plant_a_org_id, 'EQ-PUMP', v_sub_id, 'Hydraulic End',
@@ -2387,7 +2442,8 @@ BEGIN
         'Medium', 'Wear-ring clearance increased by abrasive wear causing internal recirculation (suspected, unconfirmed).', 'Impeller erosion; strainer blockage; speed loss; air ingress.', 'Strainer: suction vacuum high; Impeller erosion: visible; Speed: slower. Diagnosis remains inconclusive if Tier 2 results lie within OEM/site baseline or point equally to two causes; then escalate to supervisor/OEM.',
         'LOTO and supervisor approval: open pump, measure ring clearances, replace rings (and impeller if needed) to OEM clearances. Requires supervisor approval and LOTO before work. Tools/expertise: qualified maintenance technician with OEM procedure.', 'Wear rings; impeller; gaskets (part numbers/compatibility must come from OEM parts list)', 'RESOLVED', 26, 3,
         'COLL-PUMP-LOWP', 'Original Seed (Fixed v2)', 'Synthetic Knowledge Base v2.0', 'D',
-        TRUE, TRUE, FALSE, 'VERIFIED', 'eligible'
+        TRUE, TRUE, FALSE, 'VERIFIED', 'eligible',
+        'TIER_1', 1, 1, NOW()
     )
     ON CONFLICT (organization_id, case_reference) DO UPDATE SET
         equipment_class_id = EXCLUDED.equipment_class_id,
@@ -2418,6 +2474,10 @@ BEGIN
         needs_depth_expansion = EXCLUDED.needs_depth_expansion,
         case_status = EXCLUDED.case_status,
         retrieval_eligibility = EXCLUDED.retrieval_eligibility,
+        risk_tier = EXCLUDED.risk_tier,
+        required_approvals = EXCLUDED.required_approvals,
+        approval_count = EXCLUDED.approval_count,
+        verified_at = COALESCE(operational_case.verified_at, NOW()),
         updated_at = NOW()
     RETURNING case_id INTO v_case_id;
 
@@ -2617,7 +2677,8 @@ BEGIN
         severity_proposed, primary_suspected_cause, alternative_causes, differential_diagnosis,
         corrective_action_text, required_spares_text, observed_outcome, confirmed_count, rejected_count,
         collision_cluster_id, case_origin, evidence_type, source_reliability,
-        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility
+        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility,
+        risk_tier, required_approvals, approval_count, verified_at
     )
     VALUES (
         'CASE-PUMP-014', v_plant_a_org_id, 'EQ-PUMP', v_sub_id, 'Drive Train & Shaft',
@@ -2626,7 +2687,8 @@ BEGIN
         'Medium', 'Flexible coupling element degraded or worn (suspected, unconfirmed).', 'Misalignment; loose hubs; keyway wear; bearing damage.', 'Misalignment: steady 1x/2x; Bearing: high frequency. Diagnosis remains inconclusive if Tier 2 results lie within OEM/site baseline or point equally to two causes; then escalate to supervisor/OEM.',
         'LOTO and supervisor approval: remove guard, inspect hubs/element, replace element and check keys, align, refit. Requires supervisor approval and LOTO before work. Tools/expertise: qualified maintenance technician with OEM procedure.', 'Coupling element; keys; hub bolts (part numbers/compatibility must come from OEM parts list)', 'RESOLVED', 25, 2,
         'COLL-PUMP-VIB', 'Original Seed (Fixed v2)', 'Synthetic Knowledge Base v2.0', 'D',
-        TRUE, TRUE, FALSE, 'VERIFIED', 'eligible'
+        TRUE, TRUE, FALSE, 'VERIFIED', 'eligible',
+        'TIER_1', 1, 1, NOW()
     )
     ON CONFLICT (organization_id, case_reference) DO UPDATE SET
         equipment_class_id = EXCLUDED.equipment_class_id,
@@ -2657,6 +2719,10 @@ BEGIN
         needs_depth_expansion = EXCLUDED.needs_depth_expansion,
         case_status = EXCLUDED.case_status,
         retrieval_eligibility = EXCLUDED.retrieval_eligibility,
+        risk_tier = EXCLUDED.risk_tier,
+        required_approvals = EXCLUDED.required_approvals,
+        approval_count = EXCLUDED.approval_count,
+        verified_at = COALESCE(operational_case.verified_at, NOW()),
         updated_at = NOW()
     RETURNING case_id INTO v_case_id;
 
@@ -2856,7 +2922,8 @@ BEGIN
         severity_proposed, primary_suspected_cause, alternative_causes, differential_diagnosis,
         corrective_action_text, required_spares_text, observed_outcome, confirmed_count, rejected_count,
         collision_cluster_id, case_origin, evidence_type, source_reliability,
-        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility
+        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility,
+        risk_tier, required_approvals, approval_count, verified_at
     )
     VALUES (
         'CASE-PUMP-015', v_plant_a_org_id, 'EQ-PUMP', v_sub_id, 'Hydraulic End',
@@ -2865,7 +2932,8 @@ BEGIN
         'Medium-High', 'Low-flow internal recirculation causing radial loads and shaft deflection (suspected, unconfirmed).', 'Cavitation; misalignment; bearing wear.', 'Cavitation: depends on suction; Misalignment: independent of flow. Diagnosis remains inconclusive if Tier 2 results lie within OEM/site baseline or point equally to two causes; then escalate to supervisor/OEM.',
         'LOTO and supervisor approval for intrusive checks: add bypass/minimum-flow, check impeller/shaft. Requires supervisor approval and LOTO before work. Tools/expertise: qualified maintenance technician with OEM procedure.', 'Seal; bearings; shaft if damaged (part numbers/compatibility must come from OEM parts list)', 'RESOLVED', 25, 2,
         'COLL-PUMP-LEAK', 'Original Seed (Fixed v2)', 'Synthetic Knowledge Base v2.0', 'D',
-        TRUE, TRUE, FALSE, 'VERIFIED', 'eligible'
+        TRUE, TRUE, FALSE, 'VERIFIED', 'eligible',
+        'TIER_1', 1, 1, NOW()
     )
     ON CONFLICT (organization_id, case_reference) DO UPDATE SET
         equipment_class_id = EXCLUDED.equipment_class_id,
@@ -2896,6 +2964,10 @@ BEGIN
         needs_depth_expansion = EXCLUDED.needs_depth_expansion,
         case_status = EXCLUDED.case_status,
         retrieval_eligibility = EXCLUDED.retrieval_eligibility,
+        risk_tier = EXCLUDED.risk_tier,
+        required_approvals = EXCLUDED.required_approvals,
+        approval_count = EXCLUDED.approval_count,
+        verified_at = COALESCE(operational_case.verified_at, NOW()),
         updated_at = NOW()
     RETURNING case_id INTO v_case_id;
 
@@ -3095,7 +3167,8 @@ BEGIN
         severity_proposed, primary_suspected_cause, alternative_causes, differential_diagnosis,
         corrective_action_text, required_spares_text, observed_outcome, confirmed_count, rejected_count,
         collision_cluster_id, case_origin, evidence_type, source_reliability,
-        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility
+        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility,
+        risk_tier, required_approvals, approval_count, verified_at
     )
     VALUES (
         'CASE-PUMP-016', v_plant_a_org_id, 'EQ-PUMP', v_sub_id, 'Suction & Priming',
@@ -3104,7 +3177,8 @@ BEGIN
         'Medium', 'Air ingress via suction joint or gland seal interface (suspected, unconfirmed).', 'Cavitation; blocked strainer; vortexing.', 'Cavitation: crackling; Prime loss: no flow. Diagnosis remains inconclusive if Tier 2 results lie within OEM/site baseline or point equally to two causes; then escalate to supervisor/OEM.',
         'LOTO and supervisor approval: replace joint gaskets/gland, retighten, vent. Requires supervisor approval and LOTO before work. Tools/expertise: qualified maintenance technician with OEM procedure.', 'Gaskets; gland packing/seal (part numbers/compatibility must come from OEM parts list)', NULL, 0, 0,
         'COLL-PUMP-LOWP', 'Original Seed (Fixed v2)', 'Synthetic Knowledge Base v2.0', 'D',
-        TRUE, TRUE, FALSE, 'SUBMITTED', 'demo_only_until_expert_review'
+        TRUE, TRUE, FALSE, 'SUBMITTED', 'demo_only_until_expert_review',
+        'TIER_1', 1, 0, NULL
     )
     ON CONFLICT (organization_id, case_reference) DO UPDATE SET
         equipment_class_id = EXCLUDED.equipment_class_id,
@@ -3135,6 +3209,10 @@ BEGIN
         needs_depth_expansion = EXCLUDED.needs_depth_expansion,
         case_status = EXCLUDED.case_status,
         retrieval_eligibility = EXCLUDED.retrieval_eligibility,
+        risk_tier = EXCLUDED.risk_tier,
+        required_approvals = EXCLUDED.required_approvals,
+        approval_count = EXCLUDED.approval_count,
+        verified_at = NULL,
         updated_at = NOW()
     RETURNING case_id INTO v_case_id;
 
@@ -3326,7 +3404,8 @@ BEGIN
         severity_proposed, primary_suspected_cause, alternative_causes, differential_diagnosis,
         corrective_action_text, required_spares_text, observed_outcome, confirmed_count, rejected_count,
         collision_cluster_id, case_origin, evidence_type, source_reliability,
-        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility
+        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility,
+        risk_tier, required_approvals, approval_count, verified_at
     )
     VALUES (
         'CASE-PUMP-017', v_plant_a_org_id, 'EQ-PUMP', v_sub_id, 'Drive Train & Shaft',
@@ -3335,7 +3414,8 @@ BEGIN
         'Critical', 'Pump shaft fatigue fracture (suspected, unconfirmed).', 'Coupling failure; impeller loose; loss of prime.', 'Coupling failure: shaft intact; Prime loss: shaft turns. Diagnosis remains inconclusive if Tier 2 results lie within OEM/site baseline or point equally to two causes; then escalate to supervisor/OEM.',
         'LOTO and supervisor approval: dismantle, replace shaft, inspect bearings/seals/impeller, correct root cause (misalignment/recirculation). Requires supervisor approval and LOTO before work. Tools/expertise: qualified maintenance technician with OEM procedure.', 'Shaft; bearings; seal; impeller key (part numbers/compatibility must come from OEM parts list)', 'RESOLVED', 12, 1,
         'COLL-PUMP-VIB', 'Original Seed (Fixed v2)', 'Synthetic Knowledge Base v2.0', 'D',
-        TRUE, TRUE, FALSE, 'VERIFIED', 'eligible'
+        TRUE, TRUE, FALSE, 'VERIFIED', 'eligible',
+        'TIER_1', 1, 1, NOW()
     )
     ON CONFLICT (organization_id, case_reference) DO UPDATE SET
         equipment_class_id = EXCLUDED.equipment_class_id,
@@ -3366,6 +3446,10 @@ BEGIN
         needs_depth_expansion = EXCLUDED.needs_depth_expansion,
         case_status = EXCLUDED.case_status,
         retrieval_eligibility = EXCLUDED.retrieval_eligibility,
+        risk_tier = EXCLUDED.risk_tier,
+        required_approvals = EXCLUDED.required_approvals,
+        approval_count = EXCLUDED.approval_count,
+        verified_at = COALESCE(operational_case.verified_at, NOW()),
         updated_at = NOW()
     RETURNING case_id INTO v_case_id;
 
@@ -3565,7 +3649,8 @@ BEGIN
         severity_proposed, primary_suspected_cause, alternative_causes, differential_diagnosis,
         corrective_action_text, required_spares_text, observed_outcome, confirmed_count, rejected_count,
         collision_cluster_id, case_origin, evidence_type, source_reliability,
-        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility
+        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility,
+        risk_tier, required_approvals, approval_count, verified_at
     )
     VALUES (
         'CASE-MOT-002', v_plant_a_org_id, 'EQ-MOTOR', v_sub_id, 'Bearing Assembly',
@@ -3574,7 +3659,8 @@ BEGIN
         'Medium-High', 'Over-greasing with incompatible grease (suspected, unconfirmed).', 'Misalignment; bearing wear; electrical discharge damage; cooling issue.', 'Misalignment: 1x/2x; EDM: fluting; Lubrication-starved: dry grease. Diagnosis remains inconclusive if Tier 2 results lie within OEM/site baseline or point equally to two causes; then escalate to supervisor/OEM.',
         'LOTO and supervisor approval: purge old grease, inspect/replace bearing, refill correct grease and quantity per OEM. Requires supervisor approval and LOTO before work. Tools/expertise: qualified maintenance technician with OEM procedure.', 'Bearings; grease per OEM (part numbers/compatibility must come from OEM parts list)', 'RESOLVED', 28, 3,
         'COLL-MOT-VIB', 'Original Seed (Normalized v2)', 'Synthetic Knowledge Base v2.0', 'D',
-        TRUE, TRUE, FALSE, 'VERIFIED', 'eligible'
+        TRUE, TRUE, FALSE, 'VERIFIED', 'eligible',
+        'TIER_1', 1, 1, NOW()
     )
     ON CONFLICT (organization_id, case_reference) DO UPDATE SET
         equipment_class_id = EXCLUDED.equipment_class_id,
@@ -3605,6 +3691,10 @@ BEGIN
         needs_depth_expansion = EXCLUDED.needs_depth_expansion,
         case_status = EXCLUDED.case_status,
         retrieval_eligibility = EXCLUDED.retrieval_eligibility,
+        risk_tier = EXCLUDED.risk_tier,
+        required_approvals = EXCLUDED.required_approvals,
+        approval_count = EXCLUDED.approval_count,
+        verified_at = COALESCE(operational_case.verified_at, NOW()),
         updated_at = NOW()
     RETURNING case_id INTO v_case_id;
 
@@ -3804,7 +3894,8 @@ BEGIN
         severity_proposed, primary_suspected_cause, alternative_causes, differential_diagnosis,
         corrective_action_text, required_spares_text, observed_outcome, confirmed_count, rejected_count,
         collision_cluster_id, case_origin, evidence_type, source_reliability,
-        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility
+        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility,
+        risk_tier, required_approvals, approval_count, verified_at
     )
     VALUES (
         'CASE-MOT-003', v_plant_a_org_id, 'EQ-MOTOR', v_sub_id, 'Cooling & Mechanical Mount',
@@ -3813,7 +3904,8 @@ BEGIN
         'Medium-High', 'Blocked cooling air passages (suspected, unconfirmed).', 'Overload; voltage problem; fan damage; high ambient.', 'Overload: high current; Voltage fault: current/voltage abnormal. Diagnosis remains inconclusive if Tier 2 results lie within OEM/site baseline or point equally to two causes; then escalate to supervisor/OEM.',
         'LOTO and supervisor approval: clean fins/cowl, inspect fan, restore airflow. Requires supervisor approval and LOTO before work. Tools/expertise: qualified maintenance technician with OEM procedure.', 'Fan/cowl if damaged (part numbers/compatibility must come from OEM parts list)', 'RESOLVED', 16, 1,
         'COLL-MOT-HEAT', 'Original Seed (Normalized v2)', 'Synthetic Knowledge Base v2.0', 'D',
-        TRUE, TRUE, FALSE, 'VERIFIED', 'eligible'
+        TRUE, TRUE, FALSE, 'VERIFIED', 'eligible',
+        'TIER_1', 1, 1, NOW()
     )
     ON CONFLICT (organization_id, case_reference) DO UPDATE SET
         equipment_class_id = EXCLUDED.equipment_class_id,
@@ -3844,6 +3936,10 @@ BEGIN
         needs_depth_expansion = EXCLUDED.needs_depth_expansion,
         case_status = EXCLUDED.case_status,
         retrieval_eligibility = EXCLUDED.retrieval_eligibility,
+        risk_tier = EXCLUDED.risk_tier,
+        required_approvals = EXCLUDED.required_approvals,
+        approval_count = EXCLUDED.approval_count,
+        verified_at = COALESCE(operational_case.verified_at, NOW()),
         updated_at = NOW()
     RETURNING case_id INTO v_case_id;
 
@@ -4043,7 +4139,8 @@ BEGIN
         severity_proposed, primary_suspected_cause, alternative_causes, differential_diagnosis,
         corrective_action_text, required_spares_text, observed_outcome, confirmed_count, rejected_count,
         collision_cluster_id, case_origin, evidence_type, source_reliability,
-        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility
+        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility,
+        risk_tier, required_approvals, approval_count, verified_at
     )
     VALUES (
         'CASE-MOT-004', v_plant_a_org_id, 'EQ-MOTOR', v_sub_id, 'Power Supply, Starter & Controls',
@@ -4052,7 +4149,8 @@ BEGIN
         'Medium', 'Overload relay tripped by sustained overcurrent or setting issue (suspected, unconfirmed).', 'Supply fault; jammed load; winding fault; control circuit fault.', 'Single-phasing: unbalanced; Jam: high current/hum. Diagnosis remains inconclusive if Tier 2 results lie within OEM/site baseline or point equally to two causes; then escalate to supervisor/OEM.',
         'LOTO and supervisor approval: check for jam, verify relay setting with electrician, repair root cause. Requires supervisor approval and LOTO before work. Tools/expertise: qualified maintenance technician with OEM procedure.', 'Overload relay if faulty (part numbers/compatibility must come from OEM parts list)', 'RESOLVED', 8, 3,
         'COLL-MOT-HEAT', 'Original Seed (Fixed v2)', 'Synthetic Knowledge Base v2.0', 'D',
-        TRUE, TRUE, FALSE, 'VERIFIED', 'eligible'
+        TRUE, TRUE, FALSE, 'VERIFIED', 'eligible',
+        'TIER_1', 1, 1, NOW()
     )
     ON CONFLICT (organization_id, case_reference) DO UPDATE SET
         equipment_class_id = EXCLUDED.equipment_class_id,
@@ -4083,6 +4181,10 @@ BEGIN
         needs_depth_expansion = EXCLUDED.needs_depth_expansion,
         case_status = EXCLUDED.case_status,
         retrieval_eligibility = EXCLUDED.retrieval_eligibility,
+        risk_tier = EXCLUDED.risk_tier,
+        required_approvals = EXCLUDED.required_approvals,
+        approval_count = EXCLUDED.approval_count,
+        verified_at = COALESCE(operational_case.verified_at, NOW()),
         updated_at = NOW()
     RETURNING case_id INTO v_case_id;
 
@@ -4282,7 +4384,8 @@ BEGIN
         severity_proposed, primary_suspected_cause, alternative_causes, differential_diagnosis,
         corrective_action_text, required_spares_text, observed_outcome, confirmed_count, rejected_count,
         collision_cluster_id, case_origin, evidence_type, source_reliability,
-        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility
+        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility,
+        risk_tier, required_approvals, approval_count, verified_at
     )
     VALUES (
         'CASE-MOT-005', v_plant_a_org_id, 'EQ-MOTOR', v_sub_id, 'Rotor & Air Gap',
@@ -4291,7 +4394,8 @@ BEGIN
         'Medium', 'Rotor imbalance (suspected, unconfirmed).', 'Soft foot; misalignment; bearing damage; bent shaft.', 'Misalignment: axial; Looseness: harmonics. Diagnosis remains inconclusive if Tier 2 results lie within OEM/site baseline or point equally to two causes; then escalate to supervisor/OEM.',
         'LOTO and supervisor approval: balance rotor (qualified shop), inspect shaft. Requires supervisor approval and LOTO before work. Tools/expertise: qualified maintenance technician with OEM procedure.', 'Balance weights; bearings (part numbers/compatibility must come from OEM parts list)', 'RESOLVED', 17, 2,
         'COLL-MOT-VIB', 'Original Seed (Normalized v2)', 'Synthetic Knowledge Base v2.0', 'D',
-        TRUE, TRUE, FALSE, 'VERIFIED', 'eligible'
+        TRUE, TRUE, FALSE, 'VERIFIED', 'eligible',
+        'TIER_1', 1, 1, NOW()
     )
     ON CONFLICT (organization_id, case_reference) DO UPDATE SET
         equipment_class_id = EXCLUDED.equipment_class_id,
@@ -4322,6 +4426,10 @@ BEGIN
         needs_depth_expansion = EXCLUDED.needs_depth_expansion,
         case_status = EXCLUDED.case_status,
         retrieval_eligibility = EXCLUDED.retrieval_eligibility,
+        risk_tier = EXCLUDED.risk_tier,
+        required_approvals = EXCLUDED.required_approvals,
+        approval_count = EXCLUDED.approval_count,
+        verified_at = COALESCE(operational_case.verified_at, NOW()),
         updated_at = NOW()
     RETURNING case_id INTO v_case_id;
 
@@ -4521,7 +4629,8 @@ BEGIN
         severity_proposed, primary_suspected_cause, alternative_causes, differential_diagnosis,
         corrective_action_text, required_spares_text, observed_outcome, confirmed_count, rejected_count,
         collision_cluster_id, case_origin, evidence_type, source_reliability,
-        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility
+        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility,
+        risk_tier, required_approvals, approval_count, verified_at
     )
     VALUES (
         'CASE-MOT-007', v_plant_a_org_id, 'EQ-MOTOR', v_sub_id, 'Power Supply, Starter & Controls',
@@ -4530,7 +4639,8 @@ BEGIN
         'High', 'Excessive driven-equipment load (suspected, unconfirmed).', 'Voltage drop; mechanical binding; bearing issue; wrong setting.', 'Voltage low: current high with low volts; Drag: noise. Diagnosis remains inconclusive if Tier 2 results lie within OEM/site baseline or point equally to two causes; then escalate to supervisor/OEM.',
         'LOTO and supervisor approval: reduce load/repair driven equipment, verify protection. Requires supervisor approval and LOTO before work. Tools/expertise: qualified maintenance technician with OEM procedure.', 'As required (part numbers/compatibility must come from OEM parts list)', 'RESOLVED', 14, 2,
         'COLL-MOT-HEAT', 'Original Seed (Fixed v2)', 'Synthetic Knowledge Base v2.0', 'D',
-        TRUE, TRUE, FALSE, 'VERIFIED', 'eligible'
+        TRUE, TRUE, FALSE, 'VERIFIED', 'eligible',
+        'TIER_1', 1, 1, NOW()
     )
     ON CONFLICT (organization_id, case_reference) DO UPDATE SET
         equipment_class_id = EXCLUDED.equipment_class_id,
@@ -4561,6 +4671,10 @@ BEGIN
         needs_depth_expansion = EXCLUDED.needs_depth_expansion,
         case_status = EXCLUDED.case_status,
         retrieval_eligibility = EXCLUDED.retrieval_eligibility,
+        risk_tier = EXCLUDED.risk_tier,
+        required_approvals = EXCLUDED.required_approvals,
+        approval_count = EXCLUDED.approval_count,
+        verified_at = COALESCE(operational_case.verified_at, NOW()),
         updated_at = NOW()
     RETURNING case_id INTO v_case_id;
 
@@ -4760,7 +4874,8 @@ BEGIN
         severity_proposed, primary_suspected_cause, alternative_causes, differential_diagnosis,
         corrective_action_text, required_spares_text, observed_outcome, confirmed_count, rejected_count,
         collision_cluster_id, case_origin, evidence_type, source_reliability,
-        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility
+        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility,
+        risk_tier, required_approvals, approval_count, verified_at
     )
     VALUES (
         'CASE-MOT-008', v_plant_a_org_id, 'EQ-MOTOR', v_sub_id, 'Power Supply, Starter & Controls',
@@ -4769,7 +4884,8 @@ BEGIN
         'High', 'Loss of one supply phase (single-phasing) (suspected, unconfirmed).', 'Locked rotor; winding open; contactor fault.', 'Locked rotor: all phases high current. Diagnosis remains inconclusive if Tier 2 results lie within OEM/site baseline or point equally to two causes; then escalate to supervisor/OEM.',
         'LOTO and supervisor approval: repair supply, replace fuse/contactor, test. Requires supervisor approval and LOTO before work. Tools/expertise: qualified maintenance technician with OEM procedure.', 'Fuse; contactor (part numbers/compatibility must come from OEM parts list)', 'RESOLVED', 32, 3,
         'COLL-MOT-HEAT', 'Original Seed (Normalized v2)', 'Synthetic Knowledge Base v2.0', 'D',
-        TRUE, TRUE, FALSE, 'VERIFIED', 'eligible'
+        TRUE, TRUE, FALSE, 'VERIFIED', 'eligible',
+        'TIER_1', 1, 1, NOW()
     )
     ON CONFLICT (organization_id, case_reference) DO UPDATE SET
         equipment_class_id = EXCLUDED.equipment_class_id,
@@ -4800,6 +4916,10 @@ BEGIN
         needs_depth_expansion = EXCLUDED.needs_depth_expansion,
         case_status = EXCLUDED.case_status,
         retrieval_eligibility = EXCLUDED.retrieval_eligibility,
+        risk_tier = EXCLUDED.risk_tier,
+        required_approvals = EXCLUDED.required_approvals,
+        approval_count = EXCLUDED.approval_count,
+        verified_at = COALESCE(operational_case.verified_at, NOW()),
         updated_at = NOW()
     RETURNING case_id INTO v_case_id;
 
@@ -4999,7 +5119,8 @@ BEGIN
         severity_proposed, primary_suspected_cause, alternative_causes, differential_diagnosis,
         corrective_action_text, required_spares_text, observed_outcome, confirmed_count, rejected_count,
         collision_cluster_id, case_origin, evidence_type, source_reliability,
-        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility
+        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility,
+        risk_tier, required_approvals, approval_count, verified_at
     )
     VALUES (
         'CASE-MOT-009', v_plant_a_org_id, 'EQ-MOTOR', v_sub_id, 'Stator & Windings',
@@ -5008,7 +5129,8 @@ BEGIN
         'Medium', 'Moisture ingress into windings (suspected, unconfirmed).', 'Contamination; ageing; cable fault.', 'Contamination: surface; Ageing: persistent. Diagnosis remains inconclusive if Tier 2 results lie within OEM/site baseline or point equally to two causes; then escalate to supervisor/OEM.',
         'LOTO and supervisor approval: dry out and retest; repair seals. Requires supervisor approval and LOTO before work. Tools/expertise: qualified maintenance technician with OEM procedure.', 'Seals; heater (part numbers/compatibility must come from OEM parts list)', 'RESOLVED', 11, 1,
         'COLL-MOT-HEAT', 'Original Seed (Normalized v2)', 'Synthetic Knowledge Base v2.0', 'D',
-        TRUE, TRUE, FALSE, 'VERIFIED', 'eligible'
+        TRUE, TRUE, FALSE, 'VERIFIED', 'eligible',
+        'TIER_1', 1, 1, NOW()
     )
     ON CONFLICT (organization_id, case_reference) DO UPDATE SET
         equipment_class_id = EXCLUDED.equipment_class_id,
@@ -5039,6 +5161,10 @@ BEGIN
         needs_depth_expansion = EXCLUDED.needs_depth_expansion,
         case_status = EXCLUDED.case_status,
         retrieval_eligibility = EXCLUDED.retrieval_eligibility,
+        risk_tier = EXCLUDED.risk_tier,
+        required_approvals = EXCLUDED.required_approvals,
+        approval_count = EXCLUDED.approval_count,
+        verified_at = COALESCE(operational_case.verified_at, NOW()),
         updated_at = NOW()
     RETURNING case_id INTO v_case_id;
 
@@ -5238,7 +5364,8 @@ BEGIN
         severity_proposed, primary_suspected_cause, alternative_causes, differential_diagnosis,
         corrective_action_text, required_spares_text, observed_outcome, confirmed_count, rejected_count,
         collision_cluster_id, case_origin, evidence_type, source_reliability,
-        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility
+        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility,
+        risk_tier, required_approvals, approval_count, verified_at
     )
     VALUES (
         'CASE-MOT-010', v_plant_a_org_id, 'EQ-MOTOR', v_sub_id, 'Power Supply, Starter & Controls',
@@ -5247,7 +5374,8 @@ BEGIN
         'Medium', 'Faulty speed feedback signal (suspected, unconfirmed).', 'Drive tuning; load variation; loose terminals.', 'Load variation: speed follows load. Diagnosis remains inconclusive if Tier 2 results lie within OEM/site baseline or point equally to two causes; then escalate to supervisor/OEM.',
         'LOTO and supervisor approval: replace encoder/cable, tune per OEM. Requires supervisor approval and LOTO before work. Tools/expertise: qualified maintenance technician with OEM procedure.', 'Encoder; cable (part numbers/compatibility must come from OEM parts list)', 'RESOLVED', 3, 1,
         'COLL-MOT-HEAT', 'Original Seed (Fixed v2)', 'Synthetic Knowledge Base v2.0', 'D',
-        TRUE, TRUE, FALSE, 'VERIFIED', 'eligible'
+        TRUE, TRUE, FALSE, 'VERIFIED', 'eligible',
+        'TIER_1', 1, 1, NOW()
     )
     ON CONFLICT (organization_id, case_reference) DO UPDATE SET
         equipment_class_id = EXCLUDED.equipment_class_id,
@@ -5278,6 +5406,10 @@ BEGIN
         needs_depth_expansion = EXCLUDED.needs_depth_expansion,
         case_status = EXCLUDED.case_status,
         retrieval_eligibility = EXCLUDED.retrieval_eligibility,
+        risk_tier = EXCLUDED.risk_tier,
+        required_approvals = EXCLUDED.required_approvals,
+        approval_count = EXCLUDED.approval_count,
+        verified_at = COALESCE(operational_case.verified_at, NOW()),
         updated_at = NOW()
     RETURNING case_id INTO v_case_id;
 
@@ -5477,7 +5609,8 @@ BEGIN
         severity_proposed, primary_suspected_cause, alternative_causes, differential_diagnosis,
         corrective_action_text, required_spares_text, observed_outcome, confirmed_count, rejected_count,
         collision_cluster_id, case_origin, evidence_type, source_reliability,
-        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility
+        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility,
+        risk_tier, required_approvals, approval_count, verified_at
     )
     VALUES (
         'CASE-MOT-011', v_plant_a_org_id, 'EQ-MOTOR', v_sub_id, 'Power Supply, Starter & Controls',
@@ -5486,7 +5619,8 @@ BEGIN
         'Medium-High', 'Loose electrical connection (suspected, unconfirmed).', 'Supply imbalance; winding fault.', 'Supply voltage unbalance: voltage spread >1% at MCC feeder; Stator turn-to-turn short: phase current unbalance persists with cool terminal box and abnormal winding resistance/megger; Mechanical overload: all three phase currents rise symmetrically. Escalate to electrical supervisor if Tier 2 shows balanced supply but high-resistance signature.',
         'With full electrical LOTO, zero-energy verification, and supervisor approval: open terminal box, inspect lugs/studs for arcing or pitting, cut back oxidized copper conductor, crimp OEM-rated lugs, torque terminal nuts to manufacturer specification, verify winding phase resistance balance, and perform thermal re-check under load.', 'Lugs; hardware (part numbers/compatibility must come from OEM parts list)', 'RESOLVED', 16, 3,
         'COLL-MOT-VIB', 'Original Seed (Fixed v2)', 'Synthetic Knowledge Base v2.0', 'D',
-        TRUE, TRUE, FALSE, 'VERIFIED', 'eligible'
+        TRUE, TRUE, FALSE, 'VERIFIED', 'eligible',
+        'TIER_1', 1, 1, NOW()
     )
     ON CONFLICT (organization_id, case_reference) DO UPDATE SET
         equipment_class_id = EXCLUDED.equipment_class_id,
@@ -5517,6 +5651,10 @@ BEGIN
         needs_depth_expansion = EXCLUDED.needs_depth_expansion,
         case_status = EXCLUDED.case_status,
         retrieval_eligibility = EXCLUDED.retrieval_eligibility,
+        risk_tier = EXCLUDED.risk_tier,
+        required_approvals = EXCLUDED.required_approvals,
+        approval_count = EXCLUDED.approval_count,
+        verified_at = COALESCE(operational_case.verified_at, NOW()),
         updated_at = NOW()
     RETURNING case_id INTO v_case_id;
 
@@ -5716,7 +5854,8 @@ BEGIN
         severity_proposed, primary_suspected_cause, alternative_causes, differential_diagnosis,
         corrective_action_text, required_spares_text, observed_outcome, confirmed_count, rejected_count,
         collision_cluster_id, case_origin, evidence_type, source_reliability,
-        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility
+        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility,
+        risk_tier, required_approvals, approval_count, verified_at
     )
     VALUES (
         'CASE-MOT-012', v_plant_a_org_id, 'EQ-MOTOR', v_sub_id, 'Cooling & Mechanical Mount',
@@ -5725,7 +5864,8 @@ BEGIN
         'Medium', 'Damaged cooling fan (suspected, unconfirmed).', 'Foreign object; bearing noise; rub.', 'Bearing defect: continuous high-frequency tonal grinding at bearing housing with elevated bearing temp; Rotor-stator rub: heavy metallic scrape accompanied by sharp current spikes and 2x line-frequency vibration; Loose cowl bolts: external rattle stops visually at fastener flange. Escalate if vibration persists after cowl inspection.',
         'With full LOTO and supervisor approval: remove NDE fan cowl, inspect fan blades, retaining circlip, and shaft keyway; replace cracked/broken cooling fan with OEM-balanced part, straighten or replace dented cowl, verify blade-to-cowl clearance, reinstall securely, and confirm vibration/airflow on controlled restart.', 'Fan; cowl (part numbers/compatibility must come from OEM parts list)', 'RESOLVED', 24, 3,
         'COLL-MOT-VIB', 'Original Seed (Fixed v2)', 'Synthetic Knowledge Base v2.0', 'D',
-        TRUE, TRUE, FALSE, 'VERIFIED', 'eligible'
+        TRUE, TRUE, FALSE, 'VERIFIED', 'eligible',
+        'TIER_1', 1, 1, NOW()
     )
     ON CONFLICT (organization_id, case_reference) DO UPDATE SET
         equipment_class_id = EXCLUDED.equipment_class_id,
@@ -5756,6 +5896,10 @@ BEGIN
         needs_depth_expansion = EXCLUDED.needs_depth_expansion,
         case_status = EXCLUDED.case_status,
         retrieval_eligibility = EXCLUDED.retrieval_eligibility,
+        risk_tier = EXCLUDED.risk_tier,
+        required_approvals = EXCLUDED.required_approvals,
+        approval_count = EXCLUDED.approval_count,
+        verified_at = COALESCE(operational_case.verified_at, NOW()),
         updated_at = NOW()
     RETURNING case_id INTO v_case_id;
 
@@ -5955,7 +6099,8 @@ BEGIN
         severity_proposed, primary_suspected_cause, alternative_causes, differential_diagnosis,
         corrective_action_text, required_spares_text, observed_outcome, confirmed_count, rejected_count,
         collision_cluster_id, case_origin, evidence_type, source_reliability,
-        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility
+        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility,
+        risk_tier, required_approvals, approval_count, verified_at
     )
     VALUES (
         'CASE-MOT-014', v_plant_a_org_id, 'EQ-MOTOR', v_sub_id, 'Rotor & Air Gap',
@@ -5964,7 +6109,8 @@ BEGIN
         'High', 'Air-gap eccentricity/rotor-stator rub (suspected, unconfirmed).', 'Bearing wear; looseness; magnetic imbalance.', 'Looseness: harmonics. Diagnosis remains inconclusive if Tier 2 results lie within OEM/site baseline or point equally to two causes; then escalate to supervisor/OEM.',
         'LOTO and supervisor approval: replace bearings, check air gap. Requires supervisor approval and LOTO before work. Tools/expertise: qualified maintenance technician with OEM procedure.', 'Bearings (part numbers/compatibility must come from OEM parts list)', 'RESOLVED', 3, 1,
         'COLL-MOT-VIB', 'Original Seed (Fixed v2)', 'Synthetic Knowledge Base v2.0', 'D',
-        TRUE, TRUE, FALSE, 'VERIFIED', 'eligible'
+        TRUE, TRUE, FALSE, 'VERIFIED', 'eligible',
+        'TIER_1', 1, 1, NOW()
     )
     ON CONFLICT (organization_id, case_reference) DO UPDATE SET
         equipment_class_id = EXCLUDED.equipment_class_id,
@@ -5995,6 +6141,10 @@ BEGIN
         needs_depth_expansion = EXCLUDED.needs_depth_expansion,
         case_status = EXCLUDED.case_status,
         retrieval_eligibility = EXCLUDED.retrieval_eligibility,
+        risk_tier = EXCLUDED.risk_tier,
+        required_approvals = EXCLUDED.required_approvals,
+        approval_count = EXCLUDED.approval_count,
+        verified_at = COALESCE(operational_case.verified_at, NOW()),
         updated_at = NOW()
     RETURNING case_id INTO v_case_id;
 
@@ -6194,7 +6344,8 @@ BEGIN
         severity_proposed, primary_suspected_cause, alternative_causes, differential_diagnosis,
         corrective_action_text, required_spares_text, observed_outcome, confirmed_count, rejected_count,
         collision_cluster_id, case_origin, evidence_type, source_reliability,
-        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility
+        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility,
+        risk_tier, required_approvals, approval_count, verified_at
     )
     VALUES (
         'CASE-MOT-015', v_plant_a_org_id, 'EQ-MOTOR', v_sub_id, 'Rotor & Air Gap',
@@ -6203,7 +6354,8 @@ BEGIN
         'High', 'Broken rotor bar (suspected, unconfirmed).', 'Loose rotor core; supply issue.', 'Mechanical rotor imbalance: steady 1x radial vibration with NO current needle swing or pole-pass sidebands; Supply voltage unbalance: voltage mismatch at MCC without slip-frequency current modulation; Driven load pulsation: pulsation frequency matches pump/compressor cycle rather than motor pole-pass frequency.',
         'With full LOTO and supervisor approval: isolate and remove motor to qualified rewind/repair shop for rotor bar growler/inspection test; repair or replace rotor assembly, dynamically balance rotor to ISO 1940 grade, inspect stator bore for secondary rub damage, reinstall, align, and verify MCSA/vibration on test run.', 'Rotor (part numbers/compatibility must come from OEM parts list)', 'RESOLVED', 5, 1,
         'COLL-MOT-VIB', 'Original Seed (Fixed v2)', 'Synthetic Knowledge Base v2.0', 'D',
-        TRUE, TRUE, FALSE, 'VERIFIED', 'eligible'
+        TRUE, TRUE, FALSE, 'VERIFIED', 'eligible',
+        'TIER_1', 1, 1, NOW()
     )
     ON CONFLICT (organization_id, case_reference) DO UPDATE SET
         equipment_class_id = EXCLUDED.equipment_class_id,
@@ -6234,6 +6386,10 @@ BEGIN
         needs_depth_expansion = EXCLUDED.needs_depth_expansion,
         case_status = EXCLUDED.case_status,
         retrieval_eligibility = EXCLUDED.retrieval_eligibility,
+        risk_tier = EXCLUDED.risk_tier,
+        required_approvals = EXCLUDED.required_approvals,
+        approval_count = EXCLUDED.approval_count,
+        verified_at = COALESCE(operational_case.verified_at, NOW()),
         updated_at = NOW()
     RETURNING case_id INTO v_case_id;
 
@@ -6433,7 +6589,8 @@ BEGIN
         severity_proposed, primary_suspected_cause, alternative_causes, differential_diagnosis,
         corrective_action_text, required_spares_text, observed_outcome, confirmed_count, rejected_count,
         collision_cluster_id, case_origin, evidence_type, source_reliability,
-        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility
+        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility,
+        risk_tier, required_approvals, approval_count, verified_at
     )
     VALUES (
         'CASE-MOT-016', v_plant_a_org_id, 'EQ-MOTOR', v_sub_id, 'Bearing Assembly',
@@ -6442,7 +6599,8 @@ BEGIN
         'High', 'Bearing EDM fluting from inverter shaft currents (suspected, unconfirmed).', 'Lubrication; wear.', 'Lubrication: no pattern. Diagnosis remains inconclusive if Tier 2 results lie within OEM/site baseline or point equally to two causes; then escalate to supervisor/OEM.',
         'LOTO and supervisor approval: replace bearings, add shaft grounding/insulated bearing. Requires supervisor approval and LOTO before work. Tools/expertise: qualified maintenance technician with OEM procedure.', 'Insulated bearing; grounding ring (part numbers/compatibility must come from OEM parts list)', NULL, 0, 0,
         'COLL-MOT-VIB', 'Original Seed (Fixed v2)', 'Synthetic Knowledge Base v2.0', 'D',
-        TRUE, TRUE, FALSE, 'SUBMITTED', 'demo_only_until_expert_review'
+        TRUE, TRUE, FALSE, 'SUBMITTED', 'demo_only_until_expert_review',
+        'TIER_1', 1, 0, NULL
     )
     ON CONFLICT (organization_id, case_reference) DO UPDATE SET
         equipment_class_id = EXCLUDED.equipment_class_id,
@@ -6473,6 +6631,10 @@ BEGIN
         needs_depth_expansion = EXCLUDED.needs_depth_expansion,
         case_status = EXCLUDED.case_status,
         retrieval_eligibility = EXCLUDED.retrieval_eligibility,
+        risk_tier = EXCLUDED.risk_tier,
+        required_approvals = EXCLUDED.required_approvals,
+        approval_count = EXCLUDED.approval_count,
+        verified_at = NULL,
         updated_at = NOW()
     RETURNING case_id INTO v_case_id;
 
@@ -6664,7 +6826,8 @@ BEGIN
         severity_proposed, primary_suspected_cause, alternative_causes, differential_diagnosis,
         corrective_action_text, required_spares_text, observed_outcome, confirmed_count, rejected_count,
         collision_cluster_id, case_origin, evidence_type, source_reliability,
-        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility
+        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility,
+        risk_tier, required_approvals, approval_count, verified_at
     )
     VALUES (
         'CASE-MOT-017', v_plant_a_org_id, 'EQ-MOTOR', v_sub_id, 'Cooling & Mechanical Mount',
@@ -6673,7 +6836,8 @@ BEGIN
         'Medium', 'Shaft misalignment (suspected, unconfirmed).', 'Soft foot; coupling wear.', 'Imbalance: radial only. Diagnosis remains inconclusive if Tier 2 results lie within OEM/site baseline or point equally to two causes; then escalate to supervisor/OEM.',
         'LOTO and supervisor approval: realign to OEM tolerance. Requires supervisor approval and LOTO before work. Tools/expertise: qualified maintenance technician with OEM procedure.', 'Shims (part numbers/compatibility must come from OEM parts list)', 'RESOLVED', 33, 2,
         'COLL-MOT-VIB', 'Original Seed (Fixed v2)', 'Synthetic Knowledge Base v2.0', 'D',
-        TRUE, TRUE, FALSE, 'VERIFIED', 'eligible'
+        TRUE, TRUE, FALSE, 'VERIFIED', 'eligible',
+        'TIER_1', 1, 1, NOW()
     )
     ON CONFLICT (organization_id, case_reference) DO UPDATE SET
         equipment_class_id = EXCLUDED.equipment_class_id,
@@ -6704,6 +6868,10 @@ BEGIN
         needs_depth_expansion = EXCLUDED.needs_depth_expansion,
         case_status = EXCLUDED.case_status,
         retrieval_eligibility = EXCLUDED.retrieval_eligibility,
+        risk_tier = EXCLUDED.risk_tier,
+        required_approvals = EXCLUDED.required_approvals,
+        approval_count = EXCLUDED.approval_count,
+        verified_at = COALESCE(operational_case.verified_at, NOW()),
         updated_at = NOW()
     RETURNING case_id INTO v_case_id;
 
@@ -6903,7 +7071,8 @@ BEGIN
         severity_proposed, primary_suspected_cause, alternative_causes, differential_diagnosis,
         corrective_action_text, required_spares_text, observed_outcome, confirmed_count, rejected_count,
         collision_cluster_id, case_origin, evidence_type, source_reliability,
-        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility
+        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility,
+        risk_tier, required_approvals, approval_count, verified_at
     )
     VALUES (
         'CASE-COMP-001', v_plant_a_org_id, 'EQ-COMP', v_sub_id, 'Air-Oil Separation & Intake',
@@ -6912,7 +7081,8 @@ BEGIN
         'Medium-High', 'Separator element clogged beyond service life (suspected, unconfirmed).', 'Intake filter restriction; inlet valve fault; air-end wear; MPV fault.', 'Intake restriction: vacuum high; Inlet valve: partially open. Diagnosis remains inconclusive if Tier 2 results lie within OEM/site baseline or point equally to two causes; then escalate to supervisor/OEM.',
         'LOTO, depressurise, supervisor approval: replace separator element and oil as per OEM, restore. Requires supervisor approval and LOTO before work. Tools/expertise: qualified maintenance technician with OEM procedure.', 'Separator element; oil; gaskets (part numbers/compatibility must come from OEM parts list)', 'RESOLVED', 8, 2,
         'COLL-COMP-LOWP', 'Original Seed (Normalized v2)', 'Synthetic Knowledge Base v2.0', 'D',
-        TRUE, TRUE, FALSE, 'VERIFIED', 'eligible'
+        TRUE, TRUE, FALSE, 'VERIFIED', 'eligible',
+        'TIER_1', 1, 1, NOW()
     )
     ON CONFLICT (organization_id, case_reference) DO UPDATE SET
         equipment_class_id = EXCLUDED.equipment_class_id,
@@ -6943,6 +7113,10 @@ BEGIN
         needs_depth_expansion = EXCLUDED.needs_depth_expansion,
         case_status = EXCLUDED.case_status,
         retrieval_eligibility = EXCLUDED.retrieval_eligibility,
+        risk_tier = EXCLUDED.risk_tier,
+        required_approvals = EXCLUDED.required_approvals,
+        approval_count = EXCLUDED.approval_count,
+        verified_at = COALESCE(operational_case.verified_at, NOW()),
         updated_at = NOW()
     RETURNING case_id INTO v_case_id;
 
@@ -7142,7 +7316,8 @@ BEGIN
         severity_proposed, primary_suspected_cause, alternative_causes, differential_diagnosis,
         corrective_action_text, required_spares_text, observed_outcome, confirmed_count, rejected_count,
         collision_cluster_id, case_origin, evidence_type, source_reliability,
-        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility
+        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility,
+        risk_tier, required_approvals, approval_count, verified_at
     )
     VALUES (
         'CASE-COMP-002', v_plant_a_org_id, 'EQ-COMP', v_sub_id, 'Cooling & Oil System',
@@ -7151,7 +7326,8 @@ BEGIN
         'High', 'Oil cooler fins blocked by dust and blocked ventilation louvre (suspected, unconfirmed).', 'Thermostatic valve; low oil; fan fault.', 'Thermostatic bypass valve stuck open to bypass: cooler body stays cool (low inlet/outlet temp) while airend discharge overheats rapidly regardless of ambient temp; Low oil level/degraded oil: low sight-glass level or dark varnished oil; Cooling fan motor/belt slip: low discharge airflow velocity at exhaust hood.',
         'With full LOTO, depressurization, zero-energy verification, and supervisor approval: remove cooler access panels, clean oil cooler/aftercooler fins using OEM-approved low-pressure compressed air or non-corrosive fin cleaner (never high-pressure washer that bends fins), clear room ventilation louvres, inspect oil condition, and monitor discharge temperature under full load.', 'None typically (part numbers/compatibility must come from OEM parts list)', 'RESOLVED', 26, 3,
         'COLL-COMP-HEAT', 'Original Seed (Fixed v2)', 'Synthetic Knowledge Base v2.0', 'D',
-        TRUE, TRUE, FALSE, 'VERIFIED', 'eligible'
+        TRUE, TRUE, FALSE, 'VERIFIED', 'eligible',
+        'TIER_1', 1, 1, NOW()
     )
     ON CONFLICT (organization_id, case_reference) DO UPDATE SET
         equipment_class_id = EXCLUDED.equipment_class_id,
@@ -7182,6 +7358,10 @@ BEGIN
         needs_depth_expansion = EXCLUDED.needs_depth_expansion,
         case_status = EXCLUDED.case_status,
         retrieval_eligibility = EXCLUDED.retrieval_eligibility,
+        risk_tier = EXCLUDED.risk_tier,
+        required_approvals = EXCLUDED.required_approvals,
+        approval_count = EXCLUDED.approval_count,
+        verified_at = COALESCE(operational_case.verified_at, NOW()),
         updated_at = NOW()
     RETURNING case_id INTO v_case_id;
 
@@ -7381,7 +7561,8 @@ BEGIN
         severity_proposed, primary_suspected_cause, alternative_causes, differential_diagnosis,
         corrective_action_text, required_spares_text, observed_outcome, confirmed_count, rejected_count,
         collision_cluster_id, case_origin, evidence_type, source_reliability,
-        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility
+        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility,
+        risk_tier, required_approvals, approval_count, verified_at
     )
     VALUES (
         'CASE-COMP-005', v_plant_a_org_id, 'EQ-COMP', v_sub_id, 'Air-Oil Separation & Intake',
@@ -7390,7 +7571,8 @@ BEGIN
         'Medium-High', 'Degraded/damaged separator element or overfill allowing carryover (suspected, unconfirmed). Mapping ambiguous.', 'Scavenge line blocked; overfilled oil; MPV fault.', 'Clogging case 001: high ΔP. Diagnosis remains inconclusive if Tier 2 results lie within OEM/site baseline or point equally to two causes; then escalate to supervisor/OEM.',
         'LOTO, supervisor approval: replace element, check scavenge line, set oil level. Requires supervisor approval and LOTO before work. Tools/expertise: qualified maintenance technician with OEM procedure.', 'Separator element; oil (part numbers/compatibility must come from OEM parts list)', 'RESOLVED', 14, 1,
         'COLL-COMP-LOWP', 'Original Seed (Fixed v2)', 'Synthetic Knowledge Base v2.0', 'D',
-        TRUE, TRUE, FALSE, 'VERIFIED', 'eligible'
+        TRUE, TRUE, FALSE, 'VERIFIED', 'eligible',
+        'TIER_1', 1, 1, NOW()
     )
     ON CONFLICT (organization_id, case_reference) DO UPDATE SET
         equipment_class_id = EXCLUDED.equipment_class_id,
@@ -7421,6 +7603,10 @@ BEGIN
         needs_depth_expansion = EXCLUDED.needs_depth_expansion,
         case_status = EXCLUDED.case_status,
         retrieval_eligibility = EXCLUDED.retrieval_eligibility,
+        risk_tier = EXCLUDED.risk_tier,
+        required_approvals = EXCLUDED.required_approvals,
+        approval_count = EXCLUDED.approval_count,
+        verified_at = COALESCE(operational_case.verified_at, NOW()),
         updated_at = NOW()
     RETURNING case_id INTO v_case_id;
 
@@ -7620,7 +7806,8 @@ BEGIN
         severity_proposed, primary_suspected_cause, alternative_causes, differential_diagnosis,
         corrective_action_text, required_spares_text, observed_outcome, confirmed_count, rejected_count,
         collision_cluster_id, case_origin, evidence_type, source_reliability,
-        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility
+        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility,
+        risk_tier, required_approvals, approval_count, verified_at
     )
     VALUES (
         'CASE-COMP-006', v_plant_a_org_id, 'EQ-COMP', v_sub_id, 'Capacity & Pressure Controls',
@@ -7629,7 +7816,8 @@ BEGIN
         'Low-Medium', 'Incorrect control differential settings (suspected, unconfirmed).', 'Leaks; small receiver; solenoid issue.', 'Blocked inline filter or oil separator: compressor hits unload pressure locally while plant receiver remains low; Pressure sensor drift: controller reading disagrees with mechanical reference gauge; Massive plant air leak: pressure drops immediately after unload regardless of wide pressure band.',
         'With supervisor approval: adjust controller load/unload pressure differential and minimum run-time timer to OEM guidelines (preventing short-cycling motor/oil carryover stress), verify downstream receiver isolation valves are fully open, and monitor cycle frequency over 1-hour production run.', 'None (part numbers/compatibility must come from OEM parts list)', 'RESOLVED', 13, 3,
         'COLL-COMP-LOWP', 'Original Seed (Fixed v2)', 'Synthetic Knowledge Base v2.0', 'D',
-        TRUE, TRUE, FALSE, 'VERIFIED', 'eligible'
+        TRUE, TRUE, FALSE, 'VERIFIED', 'eligible',
+        'TIER_1', 1, 1, NOW()
     )
     ON CONFLICT (organization_id, case_reference) DO UPDATE SET
         equipment_class_id = EXCLUDED.equipment_class_id,
@@ -7660,6 +7848,10 @@ BEGIN
         needs_depth_expansion = EXCLUDED.needs_depth_expansion,
         case_status = EXCLUDED.case_status,
         retrieval_eligibility = EXCLUDED.retrieval_eligibility,
+        risk_tier = EXCLUDED.risk_tier,
+        required_approvals = EXCLUDED.required_approvals,
+        approval_count = EXCLUDED.approval_count,
+        verified_at = COALESCE(operational_case.verified_at, NOW()),
         updated_at = NOW()
     RETURNING case_id INTO v_case_id;
 
@@ -7859,7 +8051,8 @@ BEGIN
         severity_proposed, primary_suspected_cause, alternative_causes, differential_diagnosis,
         corrective_action_text, required_spares_text, observed_outcome, confirmed_count, rejected_count,
         collision_cluster_id, case_origin, evidence_type, source_reliability,
-        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility
+        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility,
+        risk_tier, required_approvals, approval_count, verified_at
     )
     VALUES (
         'CASE-COMP-007', v_plant_a_org_id, 'EQ-COMP', v_sub_id, 'Air End & Drive Assembly',
@@ -7868,7 +8061,8 @@ BEGIN
         'Medium', 'Loose mounting bolts (suspected, unconfirmed).', 'Coupling; air-end bearing; imbalance.', 'Airend bearing failure: high-frequency broadband noise/acceleration and rising airend temperature; Worn drive coupling: sharp knock on start/unload with rubber dust inside coupling guard; Rotor misalignment: strong 2x axial vibration across motor-to-airend coupling.',
         'With LOTO, depressurization, and supervisor approval: inspect and replace deteriorated anti-vibration pads, shim any soft foot, torque all skid and airend/motor mounting bolts to OEM specification with thread-lock/washers as specified, verify flexible pipe connector relief, and re-measure vibration under load.', 'Bolts; pads (part numbers/compatibility must come from OEM parts list)', 'RESOLVED', 30, 3,
         'COLL-COMP-VIB', 'Original Seed (Fixed v2)', 'Synthetic Knowledge Base v2.0', 'D',
-        TRUE, TRUE, FALSE, 'VERIFIED', 'eligible'
+        TRUE, TRUE, FALSE, 'VERIFIED', 'eligible',
+        'TIER_1', 1, 1, NOW()
     )
     ON CONFLICT (organization_id, case_reference) DO UPDATE SET
         equipment_class_id = EXCLUDED.equipment_class_id,
@@ -7899,6 +8093,10 @@ BEGIN
         needs_depth_expansion = EXCLUDED.needs_depth_expansion,
         case_status = EXCLUDED.case_status,
         retrieval_eligibility = EXCLUDED.retrieval_eligibility,
+        risk_tier = EXCLUDED.risk_tier,
+        required_approvals = EXCLUDED.required_approvals,
+        approval_count = EXCLUDED.approval_count,
+        verified_at = COALESCE(operational_case.verified_at, NOW()),
         updated_at = NOW()
     RETURNING case_id INTO v_case_id;
 
@@ -8098,7 +8296,8 @@ BEGIN
         severity_proposed, primary_suspected_cause, alternative_causes, differential_diagnosis,
         corrective_action_text, required_spares_text, observed_outcome, confirmed_count, rejected_count,
         collision_cluster_id, case_origin, evidence_type, source_reliability,
-        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility
+        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility,
+        risk_tier, required_approvals, approval_count, verified_at
     )
     VALUES (
         'CASE-COMP-008', v_plant_a_org_id, 'EQ-COMP', v_sub_id, 'Capacity & Pressure Controls',
@@ -8107,7 +8306,8 @@ BEGIN
         'High', 'Inlet/unloader valve failing to open (suspected, unconfirmed).', 'Solenoid; intake filter; separator.', 'Filter: indicator red. Diagnosis remains inconclusive if Tier 2 results lie within OEM/site baseline or point equally to two causes; then escalate to supervisor/OEM.',
         'LOTO, supervisor approval: clean/replace valve kit. Requires supervisor approval and LOTO before work. Tools/expertise: qualified maintenance technician with OEM procedure.', 'Valve kit (part numbers/compatibility must come from OEM parts list)', 'RESOLVED', 26, 1,
         'COLL-COMP-LOWP', 'Original Seed (Normalized v2)', 'Synthetic Knowledge Base v2.0', 'D',
-        TRUE, TRUE, FALSE, 'VERIFIED', 'eligible'
+        TRUE, TRUE, FALSE, 'VERIFIED', 'eligible',
+        'TIER_1', 1, 1, NOW()
     )
     ON CONFLICT (organization_id, case_reference) DO UPDATE SET
         equipment_class_id = EXCLUDED.equipment_class_id,
@@ -8138,6 +8338,10 @@ BEGIN
         needs_depth_expansion = EXCLUDED.needs_depth_expansion,
         case_status = EXCLUDED.case_status,
         retrieval_eligibility = EXCLUDED.retrieval_eligibility,
+        risk_tier = EXCLUDED.risk_tier,
+        required_approvals = EXCLUDED.required_approvals,
+        approval_count = EXCLUDED.approval_count,
+        verified_at = COALESCE(operational_case.verified_at, NOW()),
         updated_at = NOW()
     RETURNING case_id INTO v_case_id;
 
@@ -8337,7 +8541,8 @@ BEGIN
         severity_proposed, primary_suspected_cause, alternative_causes, differential_diagnosis,
         corrective_action_text, required_spares_text, observed_outcome, confirmed_count, rejected_count,
         collision_cluster_id, case_origin, evidence_type, source_reliability,
-        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility
+        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility,
+        risk_tier, required_approvals, approval_count, verified_at
     )
     VALUES (
         'CASE-COMP-009', v_plant_a_org_id, 'EQ-COMP', v_sub_id, 'Condensate Management',
@@ -8346,7 +8551,8 @@ BEGIN
         'Medium', 'Blocked automatic condensate drain (suspected, unconfirmed).', 'Dryer fault; high humidity.', 'Refrigerated dryer failure: auto-drain discharges normally, but dryer evaporator temp is high and downstream dewpoint rises; High oil carryover: discharge fluid is emulsified milky oil rather than clear/rusty water; Undersized separator: water passes only during peak humid shift despite working drain.',
         'With LOTO, complete receiver/line depressurization, and supervisor approval: isolate drain line, dismantle and clean upstream Y-strainer and drain valve orifice/diaphragm, replace failed zero-loss or timer drain assembly with OEM unit, verify manual/auto discharge cycle, and check downstream filter elements.', 'Drain valve (part numbers/compatibility must come from OEM parts list)', 'RESOLVED', 22, 1,
         'COLL-COMP-MOIST', 'Original Seed (Fixed v2)', 'Synthetic Knowledge Base v2.0', 'D',
-        TRUE, TRUE, FALSE, 'VERIFIED', 'eligible'
+        TRUE, TRUE, FALSE, 'VERIFIED', 'eligible',
+        'TIER_1', 1, 1, NOW()
     )
     ON CONFLICT (organization_id, case_reference) DO UPDATE SET
         equipment_class_id = EXCLUDED.equipment_class_id,
@@ -8377,6 +8583,10 @@ BEGIN
         needs_depth_expansion = EXCLUDED.needs_depth_expansion,
         case_status = EXCLUDED.case_status,
         retrieval_eligibility = EXCLUDED.retrieval_eligibility,
+        risk_tier = EXCLUDED.risk_tier,
+        required_approvals = EXCLUDED.required_approvals,
+        approval_count = EXCLUDED.approval_count,
+        verified_at = COALESCE(operational_case.verified_at, NOW()),
         updated_at = NOW()
     RETURNING case_id INTO v_case_id;
 
@@ -8576,7 +8786,8 @@ BEGIN
         severity_proposed, primary_suspected_cause, alternative_causes, differential_diagnosis,
         corrective_action_text, required_spares_text, observed_outcome, confirmed_count, rejected_count,
         collision_cluster_id, case_origin, evidence_type, source_reliability,
-        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility
+        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility,
+        risk_tier, required_approvals, approval_count, verified_at
     )
     VALUES (
         'CASE-COMP-010', v_plant_a_org_id, 'EQ-COMP', v_sub_id, 'Air End & Drive Assembly',
@@ -8585,7 +8796,8 @@ BEGIN
         'Medium', 'Worn drive coupling (suspected, unconfirmed).', 'Misalignment; motor issue.', 'Shaft misalignment: persistent high 2x axial vibration even at steady load without startup clunk; Airend bearing failure: continuous grinding noise and high-frequency acceleration; Loose mounting bolts: frame rattle with multi-harmonic vertical vibration across skid.',
         'With full LOTO, depressurization, and supervisor approval: remove coupling guard, inspect coupling hubs, keys, and worn elastomer spider/element; replace elastomer insert (or full coupling if hubs are hammered), verify motor-to-airend alignment to OEM tolerance, reinstall guard, and confirm quiet startup.', 'Coupling element (part numbers/compatibility must come from OEM parts list)', 'RESOLVED', 4, 2,
         'COLL-COMP-VIB', 'Original Seed (Fixed v2)', 'Synthetic Knowledge Base v2.0', 'D',
-        TRUE, TRUE, FALSE, 'VERIFIED', 'eligible'
+        TRUE, TRUE, FALSE, 'VERIFIED', 'eligible',
+        'TIER_1', 1, 1, NOW()
     )
     ON CONFLICT (organization_id, case_reference) DO UPDATE SET
         equipment_class_id = EXCLUDED.equipment_class_id,
@@ -8616,6 +8828,10 @@ BEGIN
         needs_depth_expansion = EXCLUDED.needs_depth_expansion,
         case_status = EXCLUDED.case_status,
         retrieval_eligibility = EXCLUDED.retrieval_eligibility,
+        risk_tier = EXCLUDED.risk_tier,
+        required_approvals = EXCLUDED.required_approvals,
+        approval_count = EXCLUDED.approval_count,
+        verified_at = COALESCE(operational_case.verified_at, NOW()),
         updated_at = NOW()
     RETURNING case_id INTO v_case_id;
 
@@ -8815,7 +9031,8 @@ BEGIN
         severity_proposed, primary_suspected_cause, alternative_causes, differential_diagnosis,
         corrective_action_text, required_spares_text, observed_outcome, confirmed_count, rejected_count,
         collision_cluster_id, case_origin, evidence_type, source_reliability,
-        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility
+        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility,
+        risk_tier, required_approvals, approval_count, verified_at
     )
     VALUES (
         'CASE-COMP-011', v_plant_a_org_id, 'EQ-COMP', v_sub_id, 'Air-Oil Separation & Intake',
@@ -8824,7 +9041,8 @@ BEGIN
         'Medium', 'MPV leakage/sticking (suspected, unconfirmed).', 'Leaks; separator.', 'Downstream plant air leak: line pressure drops even with compressor discharge isolation valve closed; Clogged oil separator element: sump pressure stays VERY HIGH while line pressure stays low; Unloader/inlet valve leak: sump pressure rises excessively during unload instead of bleeding down.',
         'With full LOTO, complete zero-pressure verification of both separator vessel and downstream isolation, and supervisor approval: remove MPV bonnet (caution: strong spring tension), inspect piston, spring, and PTFE/Viton check seal, install OEM MPV overhaul kit, reassemble, and verify minimum sump pressure and check-valve hold on unload.', 'MPV kit (part numbers/compatibility must come from OEM parts list)', 'RESOLVED', 28, 1,
         'COLL-COMP-LOWP', 'Original Seed (Fixed v2)', 'Synthetic Knowledge Base v2.0', 'D',
-        TRUE, TRUE, FALSE, 'VERIFIED', 'eligible'
+        TRUE, TRUE, FALSE, 'VERIFIED', 'eligible',
+        'TIER_1', 1, 1, NOW()
     )
     ON CONFLICT (organization_id, case_reference) DO UPDATE SET
         equipment_class_id = EXCLUDED.equipment_class_id,
@@ -8855,6 +9073,10 @@ BEGIN
         needs_depth_expansion = EXCLUDED.needs_depth_expansion,
         case_status = EXCLUDED.case_status,
         retrieval_eligibility = EXCLUDED.retrieval_eligibility,
+        risk_tier = EXCLUDED.risk_tier,
+        required_approvals = EXCLUDED.required_approvals,
+        approval_count = EXCLUDED.approval_count,
+        verified_at = COALESCE(operational_case.verified_at, NOW()),
         updated_at = NOW()
     RETURNING case_id INTO v_case_id;
 
@@ -9054,7 +9276,8 @@ BEGIN
         severity_proposed, primary_suspected_cause, alternative_causes, differential_diagnosis,
         corrective_action_text, required_spares_text, observed_outcome, confirmed_count, rejected_count,
         collision_cluster_id, case_origin, evidence_type, source_reliability,
-        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility
+        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility,
+        risk_tier, required_approvals, approval_count, verified_at
     )
     VALUES (
         'CASE-COMP-012', v_plant_a_org_id, 'EQ-COMP', v_sub_id, 'Air End & Drive Assembly',
@@ -9063,7 +9286,8 @@ BEGIN
         'High', 'Air-end bearing failure (suspected, unconfirmed).', 'Coupling; looseness.', 'Loose mounting bolts: low-frequency 1x/2x structural harmonics and frame rattle with normal oil/temp; Worn drive coupling: clunk on startup/unload with rubber dust in guard; Rotor wear without bearing failure: reduced air delivery and higher specific energy without sharp grinding or high-frequency gE spikes.',
         'With full LOTO, depressurization, and mandatory supervisor & OEM specialist approval: immediately schedule controlled shutdown to prevent catastrophic rotor seizure; take oil wear-debris sample, remove airend for OEM-certified bearing replacement and rotor clearance re-shimming, flush entire oil circuit, replace oil/separator/filter, and baseline vibration on restart.', 'Bearings; seals (part numbers/compatibility must come from OEM parts list)', 'RESOLVED', 4, 2,
         'COLL-COMP-HEAT', 'Original Seed (Fixed v2)', 'Synthetic Knowledge Base v2.0', 'D',
-        TRUE, TRUE, FALSE, 'VERIFIED', 'eligible'
+        TRUE, TRUE, FALSE, 'VERIFIED', 'eligible',
+        'TIER_1', 1, 1, NOW()
     )
     ON CONFLICT (organization_id, case_reference) DO UPDATE SET
         equipment_class_id = EXCLUDED.equipment_class_id,
@@ -9094,6 +9318,10 @@ BEGIN
         needs_depth_expansion = EXCLUDED.needs_depth_expansion,
         case_status = EXCLUDED.case_status,
         retrieval_eligibility = EXCLUDED.retrieval_eligibility,
+        risk_tier = EXCLUDED.risk_tier,
+        required_approvals = EXCLUDED.required_approvals,
+        approval_count = EXCLUDED.approval_count,
+        verified_at = COALESCE(operational_case.verified_at, NOW()),
         updated_at = NOW()
     RETURNING case_id INTO v_case_id;
 
@@ -9293,7 +9521,8 @@ BEGIN
         severity_proposed, primary_suspected_cause, alternative_causes, differential_diagnosis,
         corrective_action_text, required_spares_text, observed_outcome, confirmed_count, rejected_count,
         collision_cluster_id, case_origin, evidence_type, source_reliability,
-        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility
+        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility,
+        risk_tier, required_approvals, approval_count, verified_at
     )
     VALUES (
         'CASE-COMP-013', v_plant_a_org_id, 'EQ-COMP', v_sub_id, 'Air End & Drive Assembly',
@@ -9302,7 +9531,8 @@ BEGIN
         'Medium-High', 'Rotor wear/clearance increase (suspected, unconfirmed).', 'Intake; separator; MPV.', 'Clogged intake air filter: red vacuum indicator and low motor amps; Clogged oil separator element: high differential pressure across separator tank; Stuck partial inlet valve: physical linkage/piston not reaching full-open stop; Downstream air leak: receiver fill test passes normally when plant isolation valve is closed.',
         'With full LOTO, depressurization, and supervisor approval: verify external intake/unloader/MPV/separator systems first; if FAD loss is confirmed internal, remove airend for OEM overhaul or exchange-unit replacement, flush oil system, replace oil and filters, and verify restored FAD and specific energy.', 'Airend (part numbers/compatibility must come from OEM parts list)', 'RESOLVED', 24, 1,
         'COLL-COMP-HEAT', 'Original Seed (Fixed v2)', 'Synthetic Knowledge Base v2.0', 'D',
-        TRUE, TRUE, FALSE, 'VERIFIED', 'eligible'
+        TRUE, TRUE, FALSE, 'VERIFIED', 'eligible',
+        'TIER_1', 1, 1, NOW()
     )
     ON CONFLICT (organization_id, case_reference) DO UPDATE SET
         equipment_class_id = EXCLUDED.equipment_class_id,
@@ -9333,6 +9563,10 @@ BEGIN
         needs_depth_expansion = EXCLUDED.needs_depth_expansion,
         case_status = EXCLUDED.case_status,
         retrieval_eligibility = EXCLUDED.retrieval_eligibility,
+        risk_tier = EXCLUDED.risk_tier,
+        required_approvals = EXCLUDED.required_approvals,
+        approval_count = EXCLUDED.approval_count,
+        verified_at = COALESCE(operational_case.verified_at, NOW()),
         updated_at = NOW()
     RETURNING case_id INTO v_case_id;
 
@@ -9532,7 +9766,8 @@ BEGIN
         severity_proposed, primary_suspected_cause, alternative_causes, differential_diagnosis,
         corrective_action_text, required_spares_text, observed_outcome, confirmed_count, rejected_count,
         collision_cluster_id, case_origin, evidence_type, source_reliability,
-        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility
+        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility,
+        risk_tier, required_approvals, approval_count, verified_at
     )
     VALUES (
         'CASE-COMP-014', v_plant_a_org_id, 'EQ-COMP', v_sub_id, 'Cooling & Oil System',
@@ -9541,7 +9776,8 @@ BEGIN
         'Medium', 'Thermostatic valve sticking (suspected, unconfirmed).', 'Cooler fouling.', 'Oil cooler fouling: cooler inlet AND cooler body are BOTH very hot with small ΔT across cooler; Low oil level / clogged oil filter: high temperature accompanied by low oil pressure/sight-glass level; Temperature sensor drift: controller reading disagrees with handheld IR check on discharge pipe.',
         'With full LOTO, complete depressurization, cool-down below 50°C, and supervisor approval: remove thermostatic bypass valve housing, inspect wax element, spring, and seat for varnish or scoring, install OEM thermostatic valve rebuild kit, verify oil filter cleanliness, refill OEM lubricant, and confirm stable cooler engagement temperature.', 'Thermostatic element (part numbers/compatibility must come from OEM parts list)', 'RESOLVED', 8, 1,
         'COLL-COMP-HEAT', 'Original Seed (Fixed v2)', 'Synthetic Knowledge Base v2.0', 'D',
-        TRUE, TRUE, FALSE, 'VERIFIED', 'eligible'
+        TRUE, TRUE, FALSE, 'VERIFIED', 'eligible',
+        'TIER_1', 1, 1, NOW()
     )
     ON CONFLICT (organization_id, case_reference) DO UPDATE SET
         equipment_class_id = EXCLUDED.equipment_class_id,
@@ -9572,6 +9808,10 @@ BEGIN
         needs_depth_expansion = EXCLUDED.needs_depth_expansion,
         case_status = EXCLUDED.case_status,
         retrieval_eligibility = EXCLUDED.retrieval_eligibility,
+        risk_tier = EXCLUDED.risk_tier,
+        required_approvals = EXCLUDED.required_approvals,
+        approval_count = EXCLUDED.approval_count,
+        verified_at = COALESCE(operational_case.verified_at, NOW()),
         updated_at = NOW()
     RETURNING case_id INTO v_case_id;
 
@@ -9771,7 +10011,8 @@ BEGIN
         severity_proposed, primary_suspected_cause, alternative_causes, differential_diagnosis,
         corrective_action_text, required_spares_text, observed_outcome, confirmed_count, rejected_count,
         collision_cluster_id, case_origin, evidence_type, source_reliability,
-        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility
+        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility,
+        risk_tier, required_approvals, approval_count, verified_at
     )
     VALUES (
         'CASE-COMP-015', v_plant_a_org_id, 'EQ-COMP', v_sub_id, 'Capacity & Pressure Controls',
@@ -9780,7 +10021,8 @@ BEGIN
         'Medium', 'Solenoid valve failure (suspected, unconfirmed).', 'Controller; valve.', 'Stuck mechanical inlet/unloader valve: solenoid clicks and pilot pressure shifts normally, but inlet piston fails to move; Pressure sensor drift: controller never commands LOAD because displayed pressure reads falsely high; PLC output relay fault: zero voltage arrives at solenoid coil despite LOAD command.',
         'With full LOTO, depressurization, and supervisor approval: isolate electrical and pneumatic supply, remove failed load/unload solenoid valve or burned coil, clean pilot air orifice/strainer, install OEM replacement solenoid valve, restore power, and test crisp load/unload switching across full pressure band.', 'Solenoid coil/valve (part numbers/compatibility must come from OEM parts list)', NULL, 0, 0,
         'COLL-COMP-LOWP', 'Original Seed (Fixed v2)', 'Synthetic Knowledge Base v2.0', 'D',
-        TRUE, TRUE, FALSE, 'SUBMITTED', 'demo_only_until_expert_review'
+        TRUE, TRUE, FALSE, 'SUBMITTED', 'demo_only_until_expert_review',
+        'TIER_1', 1, 0, NULL
     )
     ON CONFLICT (organization_id, case_reference) DO UPDATE SET
         equipment_class_id = EXCLUDED.equipment_class_id,
@@ -9811,6 +10053,10 @@ BEGIN
         needs_depth_expansion = EXCLUDED.needs_depth_expansion,
         case_status = EXCLUDED.case_status,
         retrieval_eligibility = EXCLUDED.retrieval_eligibility,
+        risk_tier = EXCLUDED.risk_tier,
+        required_approvals = EXCLUDED.required_approvals,
+        approval_count = EXCLUDED.approval_count,
+        verified_at = NULL,
         updated_at = NOW()
     RETURNING case_id INTO v_case_id;
 
@@ -10002,7 +10248,8 @@ BEGIN
         severity_proposed, primary_suspected_cause, alternative_causes, differential_diagnosis,
         corrective_action_text, required_spares_text, observed_outcome, confirmed_count, rejected_count,
         collision_cluster_id, case_origin, evidence_type, source_reliability,
-        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility
+        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility,
+        risk_tier, required_approvals, approval_count, verified_at
     )
     VALUES (
         'CASE-COMP-016', v_plant_a_org_id, 'EQ-COMP', v_sub_id, 'Capacity & Pressure Controls',
@@ -10011,7 +10258,8 @@ BEGIN
         'Medium', 'Pressure sensor drift/malfunction (suspected, unconfirmed).', 'Wiring; controller.', 'True pressure band misconfiguration: controller and mechanical reference gauge AGREE closely, but setpoints are too narrow; Clogged oil separator: sump gauge reads genuinely higher than receiver gauge; Real downstream leak: both digital and mechanical gauges show identical rapid pressure drop.',
         'With full LOTO, complete zero-pressure isolation, and supervisor approval: depressurize impulse line, replace drifted pressure transmitter with OEM-calibrated transducer (matching pressure range and output signal), check shielded cable grounding, perform zero/span verification against calibrated reference gauge, and confirm stable load/unload control.', 'Pressure transmitter (part numbers/compatibility must come from OEM parts list)', NULL, 0, 0,
         'COLL-COMP-LOWP', 'Original Seed (Fixed v2)', 'Synthetic Knowledge Base v2.0', 'D',
-        TRUE, TRUE, FALSE, 'SUBMITTED', 'demo_only_until_expert_review'
+        TRUE, TRUE, FALSE, 'SUBMITTED', 'demo_only_until_expert_review',
+        'TIER_1', 1, 0, NULL
     )
     ON CONFLICT (organization_id, case_reference) DO UPDATE SET
         equipment_class_id = EXCLUDED.equipment_class_id,
@@ -10042,6 +10290,10 @@ BEGIN
         needs_depth_expansion = EXCLUDED.needs_depth_expansion,
         case_status = EXCLUDED.case_status,
         retrieval_eligibility = EXCLUDED.retrieval_eligibility,
+        risk_tier = EXCLUDED.risk_tier,
+        required_approvals = EXCLUDED.required_approvals,
+        approval_count = EXCLUDED.approval_count,
+        verified_at = NULL,
         updated_at = NOW()
     RETURNING case_id INTO v_case_id;
 
@@ -10233,7 +10485,8 @@ BEGIN
         severity_proposed, primary_suspected_cause, alternative_causes, differential_diagnosis,
         corrective_action_text, required_spares_text, observed_outcome, confirmed_count, rejected_count,
         collision_cluster_id, case_origin, evidence_type, source_reliability,
-        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility
+        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility,
+        risk_tier, required_approvals, approval_count, verified_at
     )
     VALUES (
         'CASE-PUMP-018', v_plant_a_org_id, 'EQ-PUMP', v_sub_id, 'Bearing Assembly',
@@ -10242,7 +10495,8 @@ BEGIN
         'Medium', 'Excessive grease volume causing churning friction and trapped heat inside bearing cavity (suspected, unconfirmed).', 'Wrong grease viscosity/incompatible thickener; blocked grease relief port; bearing raceway wear; coupling misalignment.', 'Bearing spalling/wear: harsh grinding noise and high-frequency bearing-defect vibration spikes regardless of recent greasing; Misalignment: strong 2x axial vibration at coupling end; Low lubrication: dry metallic whine with empty/dry relief port.',
         'With LOTO and supervisor approval: remove grease relief plug, purge excess grease per OEM vent procedure (or flush housing if incompatible grease was mixed), inspect lip seals for blowout, refill exact measured OEM quantity, and verify temperature returns to baseline.', 'OEM-specified grease; replacement lip seal if blown out', 'RESOLVED', 14, 2,
         'COLL-PUMP-VIB', 'New v2 Cluster/Collision Case', 'Synthetic Knowledge Base v2.0', 'D',
-        TRUE, TRUE, FALSE, 'VERIFIED', 'eligible'
+        TRUE, TRUE, FALSE, 'VERIFIED', 'eligible',
+        'TIER_1', 1, 1, NOW()
     )
     ON CONFLICT (organization_id, case_reference) DO UPDATE SET
         equipment_class_id = EXCLUDED.equipment_class_id,
@@ -10273,6 +10527,10 @@ BEGIN
         needs_depth_expansion = EXCLUDED.needs_depth_expansion,
         case_status = EXCLUDED.case_status,
         retrieval_eligibility = EXCLUDED.retrieval_eligibility,
+        risk_tier = EXCLUDED.risk_tier,
+        required_approvals = EXCLUDED.required_approvals,
+        approval_count = EXCLUDED.approval_count,
+        verified_at = COALESCE(operational_case.verified_at, NOW()),
         updated_at = NOW()
     RETURNING case_id INTO v_case_id;
 
@@ -10472,7 +10730,8 @@ BEGIN
         severity_proposed, primary_suspected_cause, alternative_causes, differential_diagnosis,
         corrective_action_text, required_spares_text, observed_outcome, confirmed_count, rejected_count,
         collision_cluster_id, case_origin, evidence_type, source_reliability,
-        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility
+        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility,
+        risk_tier, required_approvals, approval_count, verified_at
     )
     VALUES (
         'CASE-PUMP-020', v_plant_a_org_id, 'EQ-PUMP', v_sub_id, 'Mechanical Seal',
@@ -10481,7 +10740,8 @@ BEGIN
         'High', 'Blocked seal flush line orifice/Y-strainer starving mechanical seal faces of cooling flow (suspected, unconfirmed).', 'Closed flush isolation valve; worn seal faces; process fluid flashing due to low suction pressure; misaligned gland plate.', 'Dry-run seal face wear: flush flow is normal/cool but leak is steady stream; Static O-ring leak: leaks even when pump is stopped and gland is cool; Casing gasket leak: seepage originates at casing bolt flange, not shaft sleeve.',
         'With LOTO, depressurization, chemical PPE, and supervisor approval: isolate and clean flush Y-strainer and flow restriction orifice, verify flush valve operation, inspect mechanical seal faces for heat checking/cracking (replace cartridge if damaged), restore verified flush flow before restart.', 'Flush strainer screen; mechanical seal cartridge if heat-checked; gaskets', 'RESOLVED', 19, 3,
         'COLL-PUMP-LEAK', 'New v2 Cluster/Collision Case', 'Synthetic Knowledge Base v2.0', 'D',
-        TRUE, TRUE, FALSE, 'VERIFIED', 'eligible'
+        TRUE, TRUE, FALSE, 'VERIFIED', 'eligible',
+        'TIER_1', 1, 1, NOW()
     )
     ON CONFLICT (organization_id, case_reference) DO UPDATE SET
         equipment_class_id = EXCLUDED.equipment_class_id,
@@ -10512,6 +10772,10 @@ BEGIN
         needs_depth_expansion = EXCLUDED.needs_depth_expansion,
         case_status = EXCLUDED.case_status,
         retrieval_eligibility = EXCLUDED.retrieval_eligibility,
+        risk_tier = EXCLUDED.risk_tier,
+        required_approvals = EXCLUDED.required_approvals,
+        approval_count = EXCLUDED.approval_count,
+        verified_at = COALESCE(operational_case.verified_at, NOW()),
         updated_at = NOW()
     RETURNING case_id INTO v_case_id;
 
@@ -10711,7 +10975,8 @@ BEGIN
         severity_proposed, primary_suspected_cause, alternative_causes, differential_diagnosis,
         corrective_action_text, required_spares_text, observed_outcome, confirmed_count, rejected_count,
         collision_cluster_id, case_origin, evidence_type, source_reliability,
-        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility
+        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility,
+        risk_tier, required_approvals, approval_count, verified_at
     )
     VALUES (
         'CASE-PUMP-021', v_plant_a_org_id, 'EQ-PUMP', v_sub_id, 'Mechanical Seal',
@@ -10720,7 +10985,8 @@ BEGIN
         'Low-Medium', 'Compressed/degraded casing O-ring or uneven flange bolt torque causing static joint leakage (suspected, unconfirmed).', 'Mechanical seal leak tracking down housing; cracked casing volute; pipe nozzle strain distorting flange.', 'Mechanical seal face leak: fluid exits directly along rotating shaft sleeve/gland plate; Suction flange air ingress: pulls air inward under vacuum rather than spraying outward; Bearing housing leak: fluid is lubricating oil/grease, not process water.',
         'With LOTO, depressurization, draining, and supervisor approval: dismantle casing joint, inspect flange faces for pitting or distortion, install new OEM casing gasket/O-ring, cross-torque casing bolts to specification, hydro-check for zero weep, and restart.', 'OEM casing gasket / O-ring kit; stainless flange bolts if corroded', 'RESOLVED', 22, 1,
         'COLL-PUMP-LEAK', 'New v2 Cluster/Collision Case', 'Synthetic Knowledge Base v2.0', 'D',
-        TRUE, TRUE, FALSE, 'VERIFIED', 'eligible'
+        TRUE, TRUE, FALSE, 'VERIFIED', 'eligible',
+        'TIER_1', 1, 1, NOW()
     )
     ON CONFLICT (organization_id, case_reference) DO UPDATE SET
         equipment_class_id = EXCLUDED.equipment_class_id,
@@ -10751,6 +11017,10 @@ BEGIN
         needs_depth_expansion = EXCLUDED.needs_depth_expansion,
         case_status = EXCLUDED.case_status,
         retrieval_eligibility = EXCLUDED.retrieval_eligibility,
+        risk_tier = EXCLUDED.risk_tier,
+        required_approvals = EXCLUDED.required_approvals,
+        approval_count = EXCLUDED.approval_count,
+        verified_at = COALESCE(operational_case.verified_at, NOW()),
         updated_at = NOW()
     RETURNING case_id INTO v_case_id;
 
@@ -10950,7 +11220,8 @@ BEGIN
         severity_proposed, primary_suspected_cause, alternative_causes, differential_diagnosis,
         corrective_action_text, required_spares_text, observed_outcome, confirmed_count, rejected_count,
         collision_cluster_id, case_origin, evidence_type, source_reliability,
-        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility
+        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility,
+        risk_tier, required_approvals, approval_count, verified_at
     )
     VALUES (
         'CASE-PUMP-023', v_plant_a_org_id, 'EQ-PUMP', v_sub_id, 'Hydraulic End',
@@ -10959,7 +11230,8 @@ BEGIN
         'High', 'Insufficient NPSH available due to combined elevated fluid vapor pressure and low suction static head (suspected, unconfirmed).', 'Partially closed suction isolation valve; clogged suction strainer; bearing wear; air entrainment vortex in feed tank.', 'Bearing wear: vibration and grinding persist steadily even when tank is full/cool and suction gauge is steady; Coupling misalignment: strong 2x axial vibration unaffected by tank level; Strainer blockage: suction vacuum stays high even at full tank level.',
         'With supervisor approval: raise feed tank operating level setpoint, lower suction fluid temperature or verify cooling return, inspect suction strainer if ΔP remains high, and schedule LOTO impeller inspection for vane pitting damage.', 'Impeller (if severely pitted); casing gasket', 'RESOLVED', 27, 4,
         'COLL-PUMP-VIB', 'New v2 Cluster/Collision Case', 'Synthetic Knowledge Base v2.0', 'D',
-        TRUE, TRUE, FALSE, 'VERIFIED', 'eligible'
+        TRUE, TRUE, FALSE, 'VERIFIED', 'eligible',
+        'TIER_1', 1, 1, NOW()
     )
     ON CONFLICT (organization_id, case_reference) DO UPDATE SET
         equipment_class_id = EXCLUDED.equipment_class_id,
@@ -10990,6 +11262,10 @@ BEGIN
         needs_depth_expansion = EXCLUDED.needs_depth_expansion,
         case_status = EXCLUDED.case_status,
         retrieval_eligibility = EXCLUDED.retrieval_eligibility,
+        risk_tier = EXCLUDED.risk_tier,
+        required_approvals = EXCLUDED.required_approvals,
+        approval_count = EXCLUDED.approval_count,
+        verified_at = COALESCE(operational_case.verified_at, NOW()),
         updated_at = NOW()
     RETURNING case_id INTO v_case_id;
 
@@ -11189,7 +11465,8 @@ BEGIN
         severity_proposed, primary_suspected_cause, alternative_causes, differential_diagnosis,
         corrective_action_text, required_spares_text, observed_outcome, confirmed_count, rejected_count,
         collision_cluster_id, case_origin, evidence_type, source_reliability,
-        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility
+        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility,
+        risk_tier, required_approvals, approval_count, verified_at
     )
     VALUES (
         'CASE-PUMP-024', v_plant_a_org_id, 'EQ-PUMP', v_sub_id, 'Hydraulic End',
@@ -11198,7 +11475,8 @@ BEGIN
         'Medium', 'Swapped motor supply phases causing pump impeller to spin in reverse direction (suspected, unconfirmed).', 'Closed discharge check valve; severe air lock in casing; sheared impeller key; worn wear rings.', 'Loss of prime / air lock: discharge gauge reads near zero with churning air sound; Strainer blockage: suction gauge pulls deep vacuum; Impeller wear rings: gradual degradation over months, never sudden step-change after electrical work.',
         'With full electrical LOTO and supervisor approval: swap any two incoming motor power phases at MCC/terminal box, verify threaded impeller nut did not back off during reverse spin, bump-test to confirm shaft direction matches casing arrow, and verify full rated discharge pressure.', 'None (unless impeller nut/key loosened during reverse run)', 'RESOLVED', 31, 2,
         'COLL-PUMP-LOWP', 'New v2 Cluster/Collision Case', 'Synthetic Knowledge Base v2.0', 'D',
-        TRUE, TRUE, FALSE, 'VERIFIED', 'eligible'
+        TRUE, TRUE, FALSE, 'VERIFIED', 'eligible',
+        'TIER_1', 1, 1, NOW()
     )
     ON CONFLICT (organization_id, case_reference) DO UPDATE SET
         equipment_class_id = EXCLUDED.equipment_class_id,
@@ -11229,6 +11507,10 @@ BEGIN
         needs_depth_expansion = EXCLUDED.needs_depth_expansion,
         case_status = EXCLUDED.case_status,
         retrieval_eligibility = EXCLUDED.retrieval_eligibility,
+        risk_tier = EXCLUDED.risk_tier,
+        required_approvals = EXCLUDED.required_approvals,
+        approval_count = EXCLUDED.approval_count,
+        verified_at = COALESCE(operational_case.verified_at, NOW()),
         updated_at = NOW()
     RETURNING case_id INTO v_case_id;
 
@@ -11428,7 +11710,8 @@ BEGIN
         severity_proposed, primary_suspected_cause, alternative_causes, differential_diagnosis,
         corrective_action_text, required_spares_text, observed_outcome, confirmed_count, rejected_count,
         collision_cluster_id, case_origin, evidence_type, source_reliability,
-        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility
+        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility,
+        risk_tier, required_approvals, approval_count, verified_at
     )
     VALUES (
         'CASE-PUMP-025', v_plant_a_org_id, 'EQ-PUMP', v_sub_id, 'Drive Train & Shaft',
@@ -11437,7 +11720,8 @@ BEGIN
         'Medium', 'Loose pump hold-down bolts, deteriorated grout, or cracked baseplate weld causing structural looseness (suspected, unconfirmed).', 'Coupling misalignment; impeller imbalance; pipe strain; worn bearing.', 'Bearing wear: elevated bearing housing temperature and high-frequency grinding; Cavitation: suction gauge chatter and gravel noise; Misalignment: strong 2x axial vibration localized across coupling.',
         'With LOTO and supervisor approval: inspect grout and baseplate integrity, check and correct soft foot with stainless shims, torque all anchor and foot bolts to OEM specification, verify laser shaft alignment after tightening, and re-check vibration baseline.', 'Stainless steel shim pack; anchor bolts/nuts; non-shrink grout if cracked', 'RESOLVED', 18, 3,
         'COLL-PUMP-VIB', 'New v2 Cluster/Collision Case', 'Synthetic Knowledge Base v2.0', 'D',
-        TRUE, TRUE, FALSE, 'VERIFIED', 'eligible'
+        TRUE, TRUE, FALSE, 'VERIFIED', 'eligible',
+        'TIER_1', 1, 1, NOW()
     )
     ON CONFLICT (organization_id, case_reference) DO UPDATE SET
         equipment_class_id = EXCLUDED.equipment_class_id,
@@ -11468,6 +11752,10 @@ BEGIN
         needs_depth_expansion = EXCLUDED.needs_depth_expansion,
         case_status = EXCLUDED.case_status,
         retrieval_eligibility = EXCLUDED.retrieval_eligibility,
+        risk_tier = EXCLUDED.risk_tier,
+        required_approvals = EXCLUDED.required_approvals,
+        approval_count = EXCLUDED.approval_count,
+        verified_at = COALESCE(operational_case.verified_at, NOW()),
         updated_at = NOW()
     RETURNING case_id INTO v_case_id;
 
@@ -11667,7 +11955,8 @@ BEGIN
         severity_proposed, primary_suspected_cause, alternative_causes, differential_diagnosis,
         corrective_action_text, required_spares_text, observed_outcome, confirmed_count, rejected_count,
         collision_cluster_id, case_origin, evidence_type, source_reliability,
-        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility
+        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility,
+        risk_tier, required_approvals, approval_count, verified_at
     )
     VALUES (
         'CASE-PUMP-026', v_plant_a_org_id, 'EQ-PUMP', v_sub_id, 'Suction & Priming',
@@ -11676,7 +11965,8 @@ BEGIN
         'Medium-High', 'Insufficient suction pipe submergence creating free-surface air-entraining vortex in sump tank (suspected, unconfirmed).', 'Leaking suction flange gasket; worn gland packing pulling air; partially clogged suction strainer; cavitation.', 'Strainer blockage: steady high suction vacuum without rhythmic air-gulping cycles; Vapor cavitation: high-frequency crackling that worsens with hot water rather than visible sump swirl; Suction flange leak: persists even when sump level is high.',
         'With supervisor approval: raise sump low-level pump-stop setpoint immediately to restore safe submergence; during scheduled LOTO outage, install anti-vortex baffle plate or extend suction bellmouth submergence per ANSI/HI guidelines.', 'Anti-vortex baffle plate (scheduled fabrication)', 'RESOLVED', 12, 2,
         'COLL-PUMP-LOWP', 'New v2 Cluster/Collision Case', 'Synthetic Knowledge Base v2.0', 'D',
-        TRUE, TRUE, FALSE, 'VERIFIED', 'eligible'
+        TRUE, TRUE, FALSE, 'VERIFIED', 'eligible',
+        'TIER_1', 1, 1, NOW()
     )
     ON CONFLICT (organization_id, case_reference) DO UPDATE SET
         equipment_class_id = EXCLUDED.equipment_class_id,
@@ -11707,6 +11997,10 @@ BEGIN
         needs_depth_expansion = EXCLUDED.needs_depth_expansion,
         case_status = EXCLUDED.case_status,
         retrieval_eligibility = EXCLUDED.retrieval_eligibility,
+        risk_tier = EXCLUDED.risk_tier,
+        required_approvals = EXCLUDED.required_approvals,
+        approval_count = EXCLUDED.approval_count,
+        verified_at = COALESCE(operational_case.verified_at, NOW()),
         updated_at = NOW()
     RETURNING case_id INTO v_case_id;
 
@@ -11906,7 +12200,8 @@ BEGIN
         severity_proposed, primary_suspected_cause, alternative_causes, differential_diagnosis,
         corrective_action_text, required_spares_text, observed_outcome, confirmed_count, rejected_count,
         collision_cluster_id, case_origin, evidence_type, source_reliability,
-        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility
+        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility,
+        risk_tier, required_approvals, approval_count, verified_at
     )
     VALUES (
         'CASE-PUMP-027', v_plant_a_org_id, 'EQ-PUMP', v_sub_id, 'Suction & Priming',
@@ -11915,7 +12210,8 @@ BEGIN
         'Medium-High', 'Partially seized/fouled suction foot valve failing to seat closed on stop and restricting full opening during run (suspected, unconfirmed).', 'Blocked inline suction strainer; leaking suction pipe flange; worn impeller wear rings; gas evolution.', 'Inline strainer blockage only: high running vacuum, but suction column holds prime overnight when pump is off; Impeller wear: low discharge pressure WITHOUT high suction vacuum; Reverse rotation: sudden low head after electrical work without prime loss.',
         'With LOTO, isolation, and supervisor approval: pull suction lift pipe / open foot-valve strainer housing, clear trapped debris, replace corroded foot valve or install resilient-seated swing check valve, re-prime casing thoroughly, and verify prime retention and suction vacuum.', 'Replacement foot valve & strainer basket; suction flange gasket', NULL, 0, 0,
         'COLL-PUMP-LOWP', 'New v2 Cluster/Collision Case', 'Synthetic Knowledge Base v2.0', 'D',
-        TRUE, TRUE, FALSE, 'SUBMITTED', 'demo_only_until_expert_review'
+        TRUE, TRUE, FALSE, 'SUBMITTED', 'demo_only_until_expert_review',
+        'TIER_1', 1, 0, NULL
     )
     ON CONFLICT (organization_id, case_reference) DO UPDATE SET
         equipment_class_id = EXCLUDED.equipment_class_id,
@@ -11946,6 +12242,10 @@ BEGIN
         needs_depth_expansion = EXCLUDED.needs_depth_expansion,
         case_status = EXCLUDED.case_status,
         retrieval_eligibility = EXCLUDED.retrieval_eligibility,
+        risk_tier = EXCLUDED.risk_tier,
+        required_approvals = EXCLUDED.required_approvals,
+        approval_count = EXCLUDED.approval_count,
+        verified_at = NULL,
         updated_at = NOW()
     RETURNING case_id INTO v_case_id;
 
@@ -12137,7 +12437,8 @@ BEGIN
         severity_proposed, primary_suspected_cause, alternative_causes, differential_diagnosis,
         corrective_action_text, required_spares_text, observed_outcome, confirmed_count, rejected_count,
         collision_cluster_id, case_origin, evidence_type, source_reliability,
-        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility
+        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility,
+        risk_tier, required_approvals, approval_count, verified_at
     )
     VALUES (
         'CASE-MOT-018', v_plant_a_org_id, 'EQ-MOTOR', v_sub_id, 'Bearing Assembly',
@@ -12146,7 +12447,8 @@ BEGIN
         'High', 'Degraded/contaminated DE bearing grease causing raceway fatigue and spalling (suspected, unconfirmed).', 'Shaft misalignment; rotor imbalance; VFD shaft-current fluting; belt over-tension.', 'Broken rotor bar: rhythmic current needle swing and slip-frequency beat noise; Rotor imbalance: 1x radial vibration with normal bearing temp; Soft foot: high vertical harmonics at motor feet with cool bearing housing.',
         'With full electrical LOTO and supervisor approval: decouple motor, pull DE and NDE bearings as a matched set, inspect shaft journals and endshield fits, pack OEM-specified polyurea/lithium-complex grease, reinstall, laser-align coupling, and baseline vibration.', 'Matched DE/NDE C3 motor bearings; shaft seals; OEM electric-motor grease', 'RESOLVED', 29, 3,
         'COLL-MOT-VIB', 'New v2 Cluster/Collision Case', 'Synthetic Knowledge Base v2.0', 'D',
-        TRUE, TRUE, FALSE, 'VERIFIED', 'eligible'
+        TRUE, TRUE, FALSE, 'VERIFIED', 'eligible',
+        'TIER_1', 1, 1, NOW()
     )
     ON CONFLICT (organization_id, case_reference) DO UPDATE SET
         equipment_class_id = EXCLUDED.equipment_class_id,
@@ -12177,6 +12479,10 @@ BEGIN
         needs_depth_expansion = EXCLUDED.needs_depth_expansion,
         case_status = EXCLUDED.case_status,
         retrieval_eligibility = EXCLUDED.retrieval_eligibility,
+        risk_tier = EXCLUDED.risk_tier,
+        required_approvals = EXCLUDED.required_approvals,
+        approval_count = EXCLUDED.approval_count,
+        verified_at = COALESCE(operational_case.verified_at, NOW()),
         updated_at = NOW()
     RETURNING case_id INTO v_case_id;
 
@@ -12376,7 +12682,8 @@ BEGIN
         severity_proposed, primary_suspected_cause, alternative_causes, differential_diagnosis,
         corrective_action_text, required_spares_text, observed_outcome, confirmed_count, rejected_count,
         collision_cluster_id, case_origin, evidence_type, source_reliability,
-        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility
+        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility,
+        risk_tier, required_approvals, approval_count, verified_at
     )
     VALUES (
         'CASE-MOT-019', v_plant_a_org_id, 'EQ-MOTOR', v_sub_id, 'Bearing Assembly',
@@ -12385,7 +12692,8 @@ BEGIN
         'Medium', 'Over-tensioned V-belts or misaligned sheaves imposing excessive radial overhang load on DE bearing (suspected, unconfirmed).', 'Defective DE bearing; bent motor shaft; unbalanced blower sheave; loose slide-rail bolts.', 'Electrical phase imbalance: stator frame overheats uniformly and phase currents diverge; Cooling blockage: stator core hotter than DE bearing; Rotor imbalance: vibration occurs independently of belt change.',
         'With full LOTO and supervisor approval: open belt guard, verify sheave alignment with laser/straightedge, adjust slide-base to OEM belt-deflection tension, inspect DE bearing smoothness by hand rotation, replace guard, and confirm DE temperature drops to baseline.', 'Matched V-belt set (if worn/glazed)', 'RESOLVED', 16, 2,
         'COLL-MOT-VIB', 'New v2 Cluster/Collision Case', 'Synthetic Knowledge Base v2.0', 'D',
-        TRUE, TRUE, FALSE, 'VERIFIED', 'eligible'
+        TRUE, TRUE, FALSE, 'VERIFIED', 'eligible',
+        'TIER_1', 1, 1, NOW()
     )
     ON CONFLICT (organization_id, case_reference) DO UPDATE SET
         equipment_class_id = EXCLUDED.equipment_class_id,
@@ -12416,6 +12724,10 @@ BEGIN
         needs_depth_expansion = EXCLUDED.needs_depth_expansion,
         case_status = EXCLUDED.case_status,
         retrieval_eligibility = EXCLUDED.retrieval_eligibility,
+        risk_tier = EXCLUDED.risk_tier,
+        required_approvals = EXCLUDED.required_approvals,
+        approval_count = EXCLUDED.approval_count,
+        verified_at = COALESCE(operational_case.verified_at, NOW()),
         updated_at = NOW()
     RETURNING case_id INTO v_case_id;
 
@@ -12615,7 +12927,8 @@ BEGIN
         severity_proposed, primary_suspected_cause, alternative_causes, differential_diagnosis,
         corrective_action_text, required_spares_text, observed_outcome, confirmed_count, rejected_count,
         collision_cluster_id, case_origin, evidence_type, source_reliability,
-        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility
+        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility,
+        risk_tier, required_approvals, approval_count, verified_at
     )
     VALUES (
         'CASE-MOT-020', v_plant_a_org_id, 'EQ-MOTOR', v_sub_id, 'Stator & Windings',
@@ -12624,7 +12937,8 @@ BEGIN
         'Critical', 'Inter-turn stator winding insulation short circuit causing circulating fault current and localized coil overheating (suspected, unconfirmed).', 'Loose terminal box lug; supply voltage unbalance; blocked cooling fins; rotor bar defect.', 'Loose terminal lug (CASE-MOT-011): terminal box is localized hot spot with lug discoloration; Cooling blockage: all three phase currents stay balanced; Supply voltage unbalance: voltage spread >2% measured at MCC incoming terminals.',
         'With full electrical LOTO and mandatory supervisor approval: lock out motor immediately to prevent phase-to-ground arc fault, perform formal surge/megger/resistance testing, remove motor for OEM rewind or spare motor swap, verify alignment and baseline currents on restart.', 'Spare IE3 motor assembly or qualified stator rewind', 'RESOLVED', 11, 1,
         'COLL-MOT-HEAT', 'New v2 Cluster/Collision Case', 'Synthetic Knowledge Base v2.0', 'D',
-        TRUE, TRUE, FALSE, 'VERIFIED', 'eligible'
+        TRUE, TRUE, FALSE, 'VERIFIED', 'eligible',
+        'TIER_1', 1, 1, NOW()
     )
     ON CONFLICT (organization_id, case_reference) DO UPDATE SET
         equipment_class_id = EXCLUDED.equipment_class_id,
@@ -12655,6 +12969,10 @@ BEGIN
         needs_depth_expansion = EXCLUDED.needs_depth_expansion,
         case_status = EXCLUDED.case_status,
         retrieval_eligibility = EXCLUDED.retrieval_eligibility,
+        risk_tier = EXCLUDED.risk_tier,
+        required_approvals = EXCLUDED.required_approvals,
+        approval_count = EXCLUDED.approval_count,
+        verified_at = COALESCE(operational_case.verified_at, NOW()),
         updated_at = NOW()
     RETURNING case_id INTO v_case_id;
 
@@ -12854,7 +13172,8 @@ BEGIN
         severity_proposed, primary_suspected_cause, alternative_causes, differential_diagnosis,
         corrective_action_text, required_spares_text, observed_outcome, confirmed_count, rejected_count,
         collision_cluster_id, case_origin, evidence_type, source_reliability,
-        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility
+        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility,
+        risk_tier, required_approvals, approval_count, verified_at
     )
     VALUES (
         'CASE-MOT-021', v_plant_a_org_id, 'EQ-MOTOR', v_sub_id, 'Stator & Windings',
@@ -12863,7 +13182,8 @@ BEGIN
         'High', 'Condensation moisture absorbed into stator winding end-turns lowering insulation resistance to ground (suspected, unconfirmed).', 'Damaged feeder cable insulation in wet trench; shorted terminal block moisture; permanent ground fault in stator slot.', 'Mechanical seized rotor: trips thermal/instantaneous overcurrent (50/51) rather than earth-fault (50N/51N), and IR megger reads high; Single-phasing: motor hums loudly without earth-fault relay pickup; Feeder cable fault: motor passes Megger when disconnected at terminal box.',
         'With full electrical LOTO and supervisor approval: do NOT force-start wet motor; drain condensate, clean and bake-dry stator windings in qualified drying oven (or controlled low-voltage heating) until IR & PI meet IEEE 43 acceptance criteria, repair space heater/breather drain, and re-test before restart.', 'Terminal box gasket; anti-condensation space heater if failed; drain plug', 'RESOLVED', 21, 2,
         'COLL-MOT-HEAT', 'New v2 Cluster/Collision Case', 'Synthetic Knowledge Base v2.0', 'D',
-        TRUE, TRUE, FALSE, 'VERIFIED', 'eligible'
+        TRUE, TRUE, FALSE, 'VERIFIED', 'eligible',
+        'TIER_1', 1, 1, NOW()
     )
     ON CONFLICT (organization_id, case_reference) DO UPDATE SET
         equipment_class_id = EXCLUDED.equipment_class_id,
@@ -12894,6 +13214,10 @@ BEGIN
         needs_depth_expansion = EXCLUDED.needs_depth_expansion,
         case_status = EXCLUDED.case_status,
         retrieval_eligibility = EXCLUDED.retrieval_eligibility,
+        risk_tier = EXCLUDED.risk_tier,
+        required_approvals = EXCLUDED.required_approvals,
+        approval_count = EXCLUDED.approval_count,
+        verified_at = COALESCE(operational_case.verified_at, NOW()),
         updated_at = NOW()
     RETURNING case_id INTO v_case_id;
 
@@ -13093,7 +13417,8 @@ BEGIN
         severity_proposed, primary_suspected_cause, alternative_causes, differential_diagnosis,
         corrective_action_text, required_spares_text, observed_outcome, confirmed_count, rejected_count,
         collision_cluster_id, case_origin, evidence_type, source_reliability,
-        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility
+        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility,
+        risk_tier, required_approvals, approval_count, verified_at
     )
     VALUES (
         'CASE-MOT-023', v_plant_a_org_id, 'EQ-MOTOR', v_sub_id, 'Rotor & Air Gap',
@@ -13102,7 +13427,8 @@ BEGIN
         'High', 'Bent rotor shaft or eccentric coupling hub bore causing persistent 1x radial and axial vibration (suspected, unconfirmed).', 'Rotor imbalance; coupling misalignment; soft foot; broken rotor bar.', 'Pure rotor imbalance: dominant 1x RADIAL vibration with very low axial amplitude; Coupling misalignment: strong 2x axial peak rather than 1x axial; Broken rotor bar: slip-frequency current modulation.',
         'With full LOTO and supervisor approval: decouple motor, measure shaft extension TIR; if hub is eccentric replace coupling hub; if shaft is bent remove motor for rotor shaft straightening/replacement and dynamic balancing before reinstalling and laser-aligning.', 'Replacement coupling hub or spare rotor/motor assembly', 'RESOLVED', 8, 2,
         'COLL-MOT-VIB', 'New v2 Cluster/Collision Case', 'Synthetic Knowledge Base v2.0', 'D',
-        TRUE, TRUE, FALSE, 'VERIFIED', 'eligible'
+        TRUE, TRUE, FALSE, 'VERIFIED', 'eligible',
+        'TIER_1', 1, 1, NOW()
     )
     ON CONFLICT (organization_id, case_reference) DO UPDATE SET
         equipment_class_id = EXCLUDED.equipment_class_id,
@@ -13133,6 +13459,10 @@ BEGIN
         needs_depth_expansion = EXCLUDED.needs_depth_expansion,
         case_status = EXCLUDED.case_status,
         retrieval_eligibility = EXCLUDED.retrieval_eligibility,
+        risk_tier = EXCLUDED.risk_tier,
+        required_approvals = EXCLUDED.required_approvals,
+        approval_count = EXCLUDED.approval_count,
+        verified_at = COALESCE(operational_case.verified_at, NOW()),
         updated_at = NOW()
     RETURNING case_id INTO v_case_id;
 
@@ -13332,7 +13662,8 @@ BEGIN
         severity_proposed, primary_suspected_cause, alternative_causes, differential_diagnosis,
         corrective_action_text, required_spares_text, observed_outcome, confirmed_count, rejected_count,
         collision_cluster_id, case_origin, evidence_type, source_reliability,
-        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility
+        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility,
+        risk_tier, required_approvals, approval_count, verified_at
     )
     VALUES (
         'CASE-MOT-025', v_plant_a_org_id, 'EQ-MOTOR', v_sub_id, 'Cooling & Mechanical Mount',
@@ -13341,7 +13672,8 @@ BEGIN
         'Medium', 'Blocked fan cowl intake grille and packed stator cooling fins preventing convective heat removal (suspected, unconfirmed).', 'Slipped cooling fan hub; broken fan blades; high ambient temperature; electrical overload.', 'Sustained mechanical overload (CASE-MOT-022): phase currents exceed nameplate FLA even with clean fins; Damaged fan blade (CASE-MOT-012): scraping/rattle inside cowl; Bearing failure: hot spot confined to DE/NDE housing.',
         'With full LOTO and supervisor approval: remove NDE fan cowl, brush and vacuum/blow out stator cooling ribs and intake mesh (wearing dust PPE), verify cooling fan blades and hub tightness, refit cowl, and confirm frame temperature drops to normal baseline.', 'None (consumable cleaning brushes/compressed air)', 'RESOLVED', 34, 1,
         'COLL-MOT-HEAT', 'New v2 Cluster/Collision Case', 'Synthetic Knowledge Base v2.0', 'D',
-        TRUE, TRUE, FALSE, 'VERIFIED', 'eligible'
+        TRUE, TRUE, FALSE, 'VERIFIED', 'eligible',
+        'TIER_1', 1, 1, NOW()
     )
     ON CONFLICT (organization_id, case_reference) DO UPDATE SET
         equipment_class_id = EXCLUDED.equipment_class_id,
@@ -13372,6 +13704,10 @@ BEGIN
         needs_depth_expansion = EXCLUDED.needs_depth_expansion,
         case_status = EXCLUDED.case_status,
         retrieval_eligibility = EXCLUDED.retrieval_eligibility,
+        risk_tier = EXCLUDED.risk_tier,
+        required_approvals = EXCLUDED.required_approvals,
+        approval_count = EXCLUDED.approval_count,
+        verified_at = COALESCE(operational_case.verified_at, NOW()),
         updated_at = NOW()
     RETURNING case_id INTO v_case_id;
 
@@ -13571,7 +13907,8 @@ BEGIN
         severity_proposed, primary_suspected_cause, alternative_causes, differential_diagnosis,
         corrective_action_text, required_spares_text, observed_outcome, confirmed_count, rejected_count,
         collision_cluster_id, case_origin, evidence_type, source_reliability,
-        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility
+        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility,
+        risk_tier, required_approvals, approval_count, verified_at
     )
     VALUES (
         'CASE-MOT-026', v_plant_a_org_id, 'EQ-MOTOR', v_sub_id, 'Cooling & Mechanical Mount',
@@ -13580,7 +13917,8 @@ BEGIN
         'Medium', 'Unshimmed soft foot twisting motor frame and distorting air gap and alignment when hold-down bolts are torqued (suspected, unconfirmed).', 'Shaft misalignment; rotor imbalance; loose anchor bolts; defective spare bearing.', 'Bearing defect: high-frequency bearing-tone spikes and rising heat; Rotor imbalance: unaffected by foot bolt torque; Broken rotor bar: slip-frequency current oscillation.',
         'With full LOTO and supervisor approval: measure soft foot at all four corners with dial indicator, replace stacked/corroded shims with clean step-shimmed stainless pack (<0.05 mm lift), torque hold-down bolts evenly, perform full laser shaft alignment, and confirm low vibration.', 'Pre-cut stainless steel shim kit', 'RESOLVED', 20, 2,
         'COLL-MOT-VIB', 'New v2 Cluster/Collision Case', 'Synthetic Knowledge Base v2.0', 'D',
-        TRUE, TRUE, FALSE, 'VERIFIED', 'eligible'
+        TRUE, TRUE, FALSE, 'VERIFIED', 'eligible',
+        'TIER_1', 1, 1, NOW()
     )
     ON CONFLICT (organization_id, case_reference) DO UPDATE SET
         equipment_class_id = EXCLUDED.equipment_class_id,
@@ -13611,6 +13949,10 @@ BEGIN
         needs_depth_expansion = EXCLUDED.needs_depth_expansion,
         case_status = EXCLUDED.case_status,
         retrieval_eligibility = EXCLUDED.retrieval_eligibility,
+        risk_tier = EXCLUDED.risk_tier,
+        required_approvals = EXCLUDED.required_approvals,
+        approval_count = EXCLUDED.approval_count,
+        verified_at = COALESCE(operational_case.verified_at, NOW()),
         updated_at = NOW()
     RETURNING case_id INTO v_case_id;
 
@@ -13810,7 +14152,8 @@ BEGIN
         severity_proposed, primary_suspected_cause, alternative_causes, differential_diagnosis,
         corrective_action_text, required_spares_text, observed_outcome, confirmed_count, rejected_count,
         collision_cluster_id, case_origin, evidence_type, source_reliability,
-        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility
+        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility,
+        risk_tier, required_approvals, approval_count, verified_at
     )
     VALUES (
         'CASE-MOT-027', v_plant_a_org_id, 'EQ-MOTOR', v_sub_id, 'Power Supply, Starter & Controls',
@@ -13819,7 +14162,8 @@ BEGIN
         'High', 'Burned/pitted single pole inside MCC main contactor introducing high voltage drop on one phase (suspected, unconfirmed).', 'Loose motor terminal lug; blown fuse (full single-phasing); stator winding short; control coil under-voltage.', 'Loose motor terminal box lug (CASE-MOT-011): voltage at MCC contactor output is balanced while motor terminal box is hot; Stator turn-to-turn short: both MCC incoming AND outgoing voltages are balanced; Blown fuse: motor fails to start and hums loudly.',
         'With full upstream electrical LOTO, zero-energy verification, and supervisor approval: replace pitted main contactor (or OEM contact kit), torque incoming/outgoing power lugs, verify coil control voltage, and confirm balanced phase voltages and currents under load.', 'OEM 3-pole power contactor / contact kit', NULL, 0, 0,
         'COLL-MOT-HEAT', 'New v2 Cluster/Collision Case', 'Synthetic Knowledge Base v2.0', 'D',
-        TRUE, TRUE, FALSE, 'SUBMITTED', 'demo_only_until_expert_review'
+        TRUE, TRUE, FALSE, 'SUBMITTED', 'demo_only_until_expert_review',
+        'TIER_1', 1, 0, NULL
     )
     ON CONFLICT (organization_id, case_reference) DO UPDATE SET
         equipment_class_id = EXCLUDED.equipment_class_id,
@@ -13850,6 +14194,10 @@ BEGIN
         needs_depth_expansion = EXCLUDED.needs_depth_expansion,
         case_status = EXCLUDED.case_status,
         retrieval_eligibility = EXCLUDED.retrieval_eligibility,
+        risk_tier = EXCLUDED.risk_tier,
+        required_approvals = EXCLUDED.required_approvals,
+        approval_count = EXCLUDED.approval_count,
+        verified_at = NULL,
         updated_at = NOW()
     RETURNING case_id INTO v_case_id;
 
@@ -14041,7 +14389,8 @@ BEGIN
         severity_proposed, primary_suspected_cause, alternative_causes, differential_diagnosis,
         corrective_action_text, required_spares_text, observed_outcome, confirmed_count, rejected_count,
         collision_cluster_id, case_origin, evidence_type, source_reliability,
-        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility
+        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility,
+        risk_tier, required_approvals, approval_count, verified_at
     )
     VALUES (
         'CASE-COMP-017', v_plant_a_org_id, 'EQ-COMP', v_sub_id, 'Air End & Drive Assembly',
@@ -14050,7 +14399,8 @@ BEGIN
         'Medium', 'Loose, glazed, or misaligned drive V-belts slipping on airend pulley under load torque (suspected, unconfirmed).', 'Worn flexible coupling (direct-drive units); seizing airend bearing; stuck unloader causing high starting torque.', 'Airend bearing failure (CASE-COMP-012): continuous metallic grinding and high-frequency bearing vibration without rubber belt dust; Loose mounting bolts: structural frame rattle at 1x/2x harmonics; Clogged air filter: red vacuum indicator without screeching.',
         'With full LOTO, depressurization, and supervisor approval: remove belt guard, inspect pulley grooves for wear, install matched OEM V-belt set, align sheaves with laser/straightedge, tension to OEM specification, verify airend rotates freely by hand, refit guard, and test load pickup.', 'Matched OEM V-belt set; pulley bushing if worn', 'RESOLVED', 24, 2,
         'COLL-COMP-VIB', 'New v2 Cluster/Collision Case', 'Synthetic Knowledge Base v2.0', 'D',
-        TRUE, TRUE, FALSE, 'VERIFIED', 'eligible'
+        TRUE, TRUE, FALSE, 'VERIFIED', 'eligible',
+        'TIER_1', 1, 1, NOW()
     )
     ON CONFLICT (organization_id, case_reference) DO UPDATE SET
         equipment_class_id = EXCLUDED.equipment_class_id,
@@ -14081,6 +14431,10 @@ BEGIN
         needs_depth_expansion = EXCLUDED.needs_depth_expansion,
         case_status = EXCLUDED.case_status,
         retrieval_eligibility = EXCLUDED.retrieval_eligibility,
+        risk_tier = EXCLUDED.risk_tier,
+        required_approvals = EXCLUDED.required_approvals,
+        approval_count = EXCLUDED.approval_count,
+        verified_at = COALESCE(operational_case.verified_at, NOW()),
         updated_at = NOW()
     RETURNING case_id INTO v_case_id;
 
@@ -14280,7 +14634,8 @@ BEGIN
         severity_proposed, primary_suspected_cause, alternative_causes, differential_diagnosis,
         corrective_action_text, required_spares_text, observed_outcome, confirmed_count, rejected_count,
         collision_cluster_id, case_origin, evidence_type, source_reliability,
-        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility
+        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility,
+        risk_tier, required_approvals, approval_count, verified_at
     )
     VALUES (
         'CASE-COMP-019', v_plant_a_org_id, 'EQ-COMP', v_sub_id, 'Cooling & Oil System',
@@ -14289,7 +14644,8 @@ BEGIN
         'High', 'Low circulating lubricant volume and/or restricted spin-on oil filter starving airend of cooling oil injection (suspected, unconfirmed).', 'Thermostatic bypass valve stuck bypassing cooler; oil cooler internal varnish fouling; undetected external or separator oil leak.', 'Oil cooler external fouling (CASE-COMP-002): cooler fins visibly clogged and sight glass level normal; Thermostatic valve stuck (CASE-COMP-014): cooler body stays cold while oil level is normal; High room ambient: intake air temperature >45°C.',
         'With full LOTO, complete depressurization, and supervisor approval: locate and repair underlying oil leak (or check separator carryover), replace spin-on oil filter with OEM unit, sample/change oxidized oil if darkened, refill exact OEM synthetic/mineral grade to center of sight glass, and verify temperature drops under load.', 'OEM spin-on oil filter; OEM rotary-screw compressor oil', 'RESOLVED', 26, 2,
         'COLL-COMP-HEAT', 'New v2 Cluster/Collision Case', 'Synthetic Knowledge Base v2.0', 'D',
-        TRUE, TRUE, FALSE, 'VERIFIED', 'eligible'
+        TRUE, TRUE, FALSE, 'VERIFIED', 'eligible',
+        'TIER_1', 1, 1, NOW()
     )
     ON CONFLICT (organization_id, case_reference) DO UPDATE SET
         equipment_class_id = EXCLUDED.equipment_class_id,
@@ -14320,6 +14676,10 @@ BEGIN
         needs_depth_expansion = EXCLUDED.needs_depth_expansion,
         case_status = EXCLUDED.case_status,
         retrieval_eligibility = EXCLUDED.retrieval_eligibility,
+        risk_tier = EXCLUDED.risk_tier,
+        required_approvals = EXCLUDED.required_approvals,
+        approval_count = EXCLUDED.approval_count,
+        verified_at = COALESCE(operational_case.verified_at, NOW()),
         updated_at = NOW()
     RETURNING case_id INTO v_case_id;
 
@@ -14519,7 +14879,8 @@ BEGIN
         severity_proposed, primary_suspected_cause, alternative_causes, differential_diagnosis,
         corrective_action_text, required_spares_text, observed_outcome, confirmed_count, rejected_count,
         collision_cluster_id, case_origin, evidence_type, source_reliability,
-        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility
+        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility,
+        risk_tier, required_approvals, approval_count, verified_at
     )
     VALUES (
         'CASE-COMP-020', v_plant_a_org_id, 'EQ-COMP', v_sub_id, 'Cooling & Oil System',
@@ -14528,7 +14889,8 @@ BEGIN
         'High', 'Tripped cooling fan overload relay, failed fan motor capacitor/winding, or faulty fan-start thermostat switch (suspected, unconfirmed).', 'Cooler fouling; thermostatic bypass valve stuck; low oil level; seized fan hub.', 'Oil cooler fouling (CASE-COMP-002): cooling fan runs audibly with hot exhaust air emerging weakly; Thermostatic valve stuck (CASE-COMP-014): fan runs normally blowing COOL exhaust air while airend overheats; Low oil level: low sight glass.',
         'With full electrical LOTO and supervisor approval: inspect fan impeller for obstruction/seized bearings, replace failed cooling fan motor or faulty fan contactor/overload relay, verify correct fan rotation direction, and confirm stable discharge temperature over 30-minute loaded run.', 'OEM cooling fan motor assembly or fan contactor/overload relay', 'RESOLVED', 23, 1,
         'COLL-COMP-HEAT', 'New v2 Cluster/Collision Case', 'Synthetic Knowledge Base v2.0', 'D',
-        TRUE, TRUE, FALSE, 'VERIFIED', 'eligible'
+        TRUE, TRUE, FALSE, 'VERIFIED', 'eligible',
+        'TIER_1', 1, 1, NOW()
     )
     ON CONFLICT (organization_id, case_reference) DO UPDATE SET
         equipment_class_id = EXCLUDED.equipment_class_id,
@@ -14559,6 +14921,10 @@ BEGIN
         needs_depth_expansion = EXCLUDED.needs_depth_expansion,
         case_status = EXCLUDED.case_status,
         retrieval_eligibility = EXCLUDED.retrieval_eligibility,
+        risk_tier = EXCLUDED.risk_tier,
+        required_approvals = EXCLUDED.required_approvals,
+        approval_count = EXCLUDED.approval_count,
+        verified_at = COALESCE(operational_case.verified_at, NOW()),
         updated_at = NOW()
     RETURNING case_id INTO v_case_id;
 
@@ -14758,7 +15124,8 @@ BEGIN
         severity_proposed, primary_suspected_cause, alternative_causes, differential_diagnosis,
         corrective_action_text, required_spares_text, observed_outcome, confirmed_count, rejected_count,
         collision_cluster_id, case_origin, evidence_type, source_reliability,
-        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility
+        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility,
+        risk_tier, required_approvals, approval_count, verified_at
     )
     VALUES (
         'CASE-COMP-021', v_plant_a_org_id, 'EQ-COMP', v_sub_id, 'Air-Oil Separation & Intake',
@@ -14767,7 +15134,8 @@ BEGIN
         'Medium-High', 'Clogged oil separator scavenge line check valve/orifice or misaligned dip tube allowing coalesced oil to pool and carry over (suspected, unconfirmed).', 'Ruptured separator element (CASE-COMP-005); overfilled oil sump; defective MPV causing low tank pressure; wrong foaming oil grade.', 'Clogged separator element (CASE-COMP-001): high separator ΔP (>0.8–1.0 bar) and high motor amps; Oil sump overfill: sight glass completely flooded above maximum; MPV low sump pressure: internal tank pressure drops below ~4 bar.',
         'With full LOTO, complete zero-pressure depressurization, and supervisor approval: remove scavenge line strainer, metering orifice, and check valve; clean varnish/debris thoroughly, verify scavenge dip tube touches 1–2 mm above separator bottom, reassemble, drain downstream coalescing filters, and confirm active scavenge flow.', 'Scavenge line check valve/orifice kit; downstream coalescing filter element', 'RESOLVED', 19, 2,
         'COLL-COMP-LOWP', 'New v2 Cluster/Collision Case', 'Synthetic Knowledge Base v2.0', 'D',
-        TRUE, TRUE, FALSE, 'VERIFIED', 'eligible'
+        TRUE, TRUE, FALSE, 'VERIFIED', 'eligible',
+        'TIER_1', 1, 1, NOW()
     )
     ON CONFLICT (organization_id, case_reference) DO UPDATE SET
         equipment_class_id = EXCLUDED.equipment_class_id,
@@ -14798,6 +15166,10 @@ BEGIN
         needs_depth_expansion = EXCLUDED.needs_depth_expansion,
         case_status = EXCLUDED.case_status,
         retrieval_eligibility = EXCLUDED.retrieval_eligibility,
+        risk_tier = EXCLUDED.risk_tier,
+        required_approvals = EXCLUDED.required_approvals,
+        approval_count = EXCLUDED.approval_count,
+        verified_at = COALESCE(operational_case.verified_at, NOW()),
         updated_at = NOW()
     RETURNING case_id INTO v_case_id;
 
@@ -14997,7 +15369,8 @@ BEGIN
         severity_proposed, primary_suspected_cause, alternative_causes, differential_diagnosis,
         corrective_action_text, required_spares_text, observed_outcome, confirmed_count, rejected_count,
         collision_cluster_id, case_origin, evidence_type, source_reliability,
-        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility
+        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility,
+        risk_tier, required_approvals, approval_count, verified_at
     )
     VALUES (
         'CASE-COMP-023', v_plant_a_org_id, 'EQ-COMP', v_sub_id, 'Capacity & Pressure Controls',
@@ -15006,7 +15379,8 @@ BEGIN
         'Medium', 'Blowdown valve diaphragm torn or valve piston stuck open, venting compressed air continuously during load cycle (suspected, unconfirmed).', 'Failed load/unload solenoid bleeding pilot signal; cracked pneumatic control tube; unloader valve seal leak.', 'Clogged intake air filter: quiet operation with red vacuum indicator; MPV seat leak: hiss occurs primarily during UNLOAD as line bleeds back; Rotor wear: quiet operation with low FAD and high specific power.',
         'With full LOTO, complete depressurization, and supervisor approval: remove blowdown valve, inspect diaphragm/O-rings/piston for tears or debris, install OEM blowdown valve rebuild kit, inspect pilot tubing, and confirm zero venting during loaded operation and clean depressurization on unload.', 'OEM blowdown valve rebuild kit; pneumatic pilot tubing if brittle', NULL, 0, 0,
         'COLL-COMP-LOWP', 'New v2 Cluster/Collision Case', 'Synthetic Knowledge Base v2.0', 'D',
-        TRUE, TRUE, FALSE, 'SUBMITTED', 'demo_only_until_expert_review'
+        TRUE, TRUE, FALSE, 'SUBMITTED', 'demo_only_until_expert_review',
+        'TIER_1', 1, 0, NULL
     )
     ON CONFLICT (organization_id, case_reference) DO UPDATE SET
         equipment_class_id = EXCLUDED.equipment_class_id,
@@ -15037,6 +15411,10 @@ BEGIN
         needs_depth_expansion = EXCLUDED.needs_depth_expansion,
         case_status = EXCLUDED.case_status,
         retrieval_eligibility = EXCLUDED.retrieval_eligibility,
+        risk_tier = EXCLUDED.risk_tier,
+        required_approvals = EXCLUDED.required_approvals,
+        approval_count = EXCLUDED.approval_count,
+        verified_at = NULL,
         updated_at = NOW()
     RETURNING case_id INTO v_case_id;
 
@@ -15228,7 +15606,8 @@ BEGIN
         severity_proposed, primary_suspected_cause, alternative_causes, differential_diagnosis,
         corrective_action_text, required_spares_text, observed_outcome, confirmed_count, rejected_count,
         collision_cluster_id, case_origin, evidence_type, source_reliability,
-        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility
+        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility,
+        risk_tier, required_approvals, approval_count, verified_at
     )
     VALUES (
         'CASE-COMP-024', v_plant_a_org_id, 'EQ-COMP', v_sub_id, 'Condensate Management',
@@ -15237,7 +15616,8 @@ BEGIN
         'High', 'Fouled refrigerated air dryer condenser fins or refrigerant loss causing elevated pressure dewpoint (suspected, unconfirmed).', 'Blocked condensate drain (CASE-COMP-009); excessively hot compressed air exiting compressor aftercooler; bypassed dryer isolation valve.', 'Blocked auto-drain (CASE-COMP-009): dryer dewpoint reads normal (3–5°C) while drain outputs ZERO water; Aftercooler fouling: compressor exit air temp entering dryer is >50°C overloading a healthy dryer.',
         'With LOTO and supervisor approval: clean refrigerated dryer condenser fins gently with low-pressure air, verify condenser fan operation, inspect refrigerant sight glass/pressures via qualified HVAC technician, and confirm pressure dewpoint recovers to 3–5°C.', 'Condenser fan capacitor/motor (if failed); certified refrigerant service if leak found', 'RESOLVED', 21, 3,
         'COLL-COMP-MOIST', 'New v2 Cluster/Collision Case', 'Synthetic Knowledge Base v2.0', 'D',
-        TRUE, TRUE, FALSE, 'VERIFIED', 'eligible'
+        TRUE, TRUE, FALSE, 'VERIFIED', 'eligible',
+        'TIER_1', 1, 1, NOW()
     )
     ON CONFLICT (organization_id, case_reference) DO UPDATE SET
         equipment_class_id = EXCLUDED.equipment_class_id,
@@ -15268,6 +15648,10 @@ BEGIN
         needs_depth_expansion = EXCLUDED.needs_depth_expansion,
         case_status = EXCLUDED.case_status,
         retrieval_eligibility = EXCLUDED.retrieval_eligibility,
+        risk_tier = EXCLUDED.risk_tier,
+        required_approvals = EXCLUDED.required_approvals,
+        approval_count = EXCLUDED.approval_count,
+        verified_at = COALESCE(operational_case.verified_at, NOW()),
         updated_at = NOW()
     RETURNING case_id INTO v_case_id;
 
@@ -15467,7 +15851,8 @@ BEGIN
         severity_proposed, primary_suspected_cause, alternative_causes, differential_diagnosis,
         corrective_action_text, required_spares_text, observed_outcome, confirmed_count, rejected_count,
         collision_cluster_id, case_origin, evidence_type, source_reliability,
-        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility
+        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility,
+        risk_tier, required_approvals, approval_count, verified_at
     )
     VALUES (
         'CASE-COMP-025', v_plant_a_org_id, 'EQ-COMP', v_sub_id, 'Condensate Management',
@@ -15476,7 +15861,8 @@ BEGIN
         'Medium', 'Oily sludge coating capacitive level sensor inside zero-loss drain reservoir preventing automatic level detection (suspected, unconfirmed).', 'Blocked upstream Y-strainer; stuck diaphragm valve; failed PCB control head; loss of 230V/24V supply.', 'Blocked Y-strainer/orifice (CASE-COMP-009): even pressing manual test button produces ZERO water discharge; Dryer cooling fault (CASE-COMP-024): drain operates normally with green LED while dewpoint is high.',
         'With LOTO, depressurization of drain leg, and supervisor approval: isolate drain ball valve, depressurize unit, disassemble zero-loss drain body, clean capacitive sensor tube and pilot membrane with mild detergent (never abrasive scraper), install OEM service kit if diaphragm is stiff, re-pressurize, and verify automatic discharge cycle.', 'OEM zero-loss drain diaphragm/service kit', NULL, 0, 0,
         'COLL-COMP-MOIST', 'New v2 Cluster/Collision Case', 'Synthetic Knowledge Base v2.0', 'D',
-        TRUE, TRUE, FALSE, 'SUBMITTED', 'demo_only_until_expert_review'
+        TRUE, TRUE, FALSE, 'SUBMITTED', 'demo_only_until_expert_review',
+        'TIER_1', 1, 0, NULL
     )
     ON CONFLICT (organization_id, case_reference) DO UPDATE SET
         equipment_class_id = EXCLUDED.equipment_class_id,
@@ -15507,6 +15893,10 @@ BEGIN
         needs_depth_expansion = EXCLUDED.needs_depth_expansion,
         case_status = EXCLUDED.case_status,
         retrieval_eligibility = EXCLUDED.retrieval_eligibility,
+        risk_tier = EXCLUDED.risk_tier,
+        required_approvals = EXCLUDED.required_approvals,
+        approval_count = EXCLUDED.approval_count,
+        verified_at = NULL,
         updated_at = NOW()
     RETURNING case_id INTO v_case_id;
 
@@ -15703,7 +16093,8 @@ BEGIN
         severity_proposed, primary_suspected_cause, alternative_causes, differential_diagnosis,
         corrective_action_text, required_spares_text, observed_outcome, confirmed_count, rejected_count,
         collision_cluster_id, case_origin, evidence_type, source_reliability,
-        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility
+        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility,
+        risk_tier, required_approvals, approval_count, verified_at
     )
     VALUES (
         'CASE-PUMP-002', v_plant_b_org_id, 'EQ-PUMP', v_sub_id, 'Mechanical Seal',
@@ -15712,7 +16103,8 @@ BEGIN
         'Medium', 'Seal faces worn/damaged by dry running at start-up (suspected, unconfirmed).', 'Elastomer damage; shaft deflection; flush-line fault; wrong seal installation; pressure/temperature beyond seal rating.', 'Bearing/shaft deflection: vibration rise; Elastomer leak: leakage between sleeve and seal; Gland packing leak: adjustable and different drip pattern. Diagnosis remains inconclusive if Tier 2 results lie within OEM/site baseline or point equally to two causes; then escalate to supervisor/OEM.',
         'With supervisor approval and LOTO: isolate, depressurise, drain; remove seal; inspect shaft sleeve and faces; fit new seal per OEM/API 682 practice; restore flush; prove no leakage under controlled start. Requires supervisor approval and LOTO before work. Tools/expertise: qualified maintenance technician with OEM procedure.', 'Mechanical seal cartridge or face set; elastomers/O-rings; shaft sleeve; gaskets (part numbers/compatibility must come from OEM parts list)', 'RESOLVED', 22, 1,
         'COLL-PUMP-LEAK', 'Original Seed (Normalized v2)', 'Synthetic Knowledge Base v2.0', 'D',
-        TRUE, TRUE, FALSE, 'VERIFIED', 'eligible'
+        TRUE, TRUE, FALSE, 'VERIFIED', 'eligible',
+        'TIER_1', 1, 1, NOW()
     )
     ON CONFLICT (organization_id, case_reference) DO UPDATE SET
         equipment_class_id = EXCLUDED.equipment_class_id,
@@ -15743,6 +16135,10 @@ BEGIN
         needs_depth_expansion = EXCLUDED.needs_depth_expansion,
         case_status = EXCLUDED.case_status,
         retrieval_eligibility = EXCLUDED.retrieval_eligibility,
+        risk_tier = EXCLUDED.risk_tier,
+        required_approvals = EXCLUDED.required_approvals,
+        approval_count = EXCLUDED.approval_count,
+        verified_at = COALESCE(operational_case.verified_at, NOW()),
         updated_at = NOW()
     RETURNING case_id INTO v_case_id;
 
@@ -15942,7 +16338,8 @@ BEGIN
         severity_proposed, primary_suspected_cause, alternative_causes, differential_diagnosis,
         corrective_action_text, required_spares_text, observed_outcome, confirmed_count, rejected_count,
         collision_cluster_id, case_origin, evidence_type, source_reliability,
-        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility
+        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility,
+        risk_tier, required_approvals, approval_count, verified_at
     )
     VALUES (
         'CASE-PUMP-004', v_plant_b_org_id, 'EQ-PUMP', v_sub_id, 'Suction & Priming',
@@ -15951,7 +16348,8 @@ BEGIN
         'Medium', 'Partially blocked suction strainer (suspected, unconfirmed).', 'Cavitation from other causes; loss of prime; impeller wear; closed suction valve.', 'Impeller wear: suction normal but head low; Prime loss: no flow; Valve closed: vacuum high but strainer ΔP normal. Diagnosis remains inconclusive if Tier 2 results lie within OEM/site baseline or point equally to two causes; then escalate to supervisor/OEM.',
         'LOTO and supervisor approval: isolate suction/discharge, drain, open strainer, clean/replace element, inspect for debris source, reinstall, vent and restart under supervision. Requires supervisor approval and LOTO before work. Tools/expertise: qualified maintenance technician with OEM procedure.', 'Strainer basket/element; gasket (part numbers/compatibility must come from OEM parts list)', 'RESOLVED', 24, 1,
         'COLL-PUMP-VIB', 'Original Seed (Normalized v2)', 'Synthetic Knowledge Base v2.0', 'D',
-        TRUE, TRUE, FALSE, 'VERIFIED', 'eligible'
+        TRUE, TRUE, FALSE, 'VERIFIED', 'eligible',
+        'TIER_1', 1, 1, NOW()
     )
     ON CONFLICT (organization_id, case_reference) DO UPDATE SET
         equipment_class_id = EXCLUDED.equipment_class_id,
@@ -15982,6 +16380,10 @@ BEGIN
         needs_depth_expansion = EXCLUDED.needs_depth_expansion,
         case_status = EXCLUDED.case_status,
         retrieval_eligibility = EXCLUDED.retrieval_eligibility,
+        risk_tier = EXCLUDED.risk_tier,
+        required_approvals = EXCLUDED.required_approvals,
+        approval_count = EXCLUDED.approval_count,
+        verified_at = COALESCE(operational_case.verified_at, NOW()),
         updated_at = NOW()
     RETURNING case_id INTO v_case_id;
 
@@ -16181,7 +16583,8 @@ BEGIN
         severity_proposed, primary_suspected_cause, alternative_causes, differential_diagnosis,
         corrective_action_text, required_spares_text, observed_outcome, confirmed_count, rejected_count,
         collision_cluster_id, case_origin, evidence_type, source_reliability,
-        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility
+        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility,
+        risk_tier, required_approvals, approval_count, verified_at
     )
     VALUES (
         'CASE-PUMP-007', v_plant_b_org_id, 'EQ-PUMP', v_sub_id, 'Bearing Assembly',
@@ -16190,7 +16593,8 @@ BEGIN
         'Medium-High', 'Insufficient oil in oil-lubricated bearing sump (suspected, unconfirmed).', 'Contaminated oil; excessive oil; misalignment; bearing damage; cooling problem.', 'Over-lubrication: heat with level high; Misalignment: 1x/2x vibration; Cooling fault: both sides heat. Diagnosis remains inconclusive if Tier 2 results lie within OEM/site baseline or point equally to two causes; then escalate to supervisor/OEM.',
         'LOTO and supervisor approval: drain oil, flush, inspect bearing, replace if damaged, refill to correct level with OEM-specified oil. Requires supervisor approval and LOTO before work. Tools/expertise: qualified maintenance technician with OEM procedure.', 'Bearing set; oil; gaskets; oiler/level glass (part numbers/compatibility must come from OEM parts list)', 'RESOLVED', 9, 2,
         'COLL-PUMP-VIB', 'Original Seed (Normalized v2)', 'Synthetic Knowledge Base v2.0', 'D',
-        TRUE, TRUE, FALSE, 'VERIFIED', 'eligible'
+        TRUE, TRUE, FALSE, 'VERIFIED', 'eligible',
+        'TIER_1', 1, 1, NOW()
     )
     ON CONFLICT (organization_id, case_reference) DO UPDATE SET
         equipment_class_id = EXCLUDED.equipment_class_id,
@@ -16221,6 +16625,10 @@ BEGIN
         needs_depth_expansion = EXCLUDED.needs_depth_expansion,
         case_status = EXCLUDED.case_status,
         retrieval_eligibility = EXCLUDED.retrieval_eligibility,
+        risk_tier = EXCLUDED.risk_tier,
+        required_approvals = EXCLUDED.required_approvals,
+        approval_count = EXCLUDED.approval_count,
+        verified_at = COALESCE(operational_case.verified_at, NOW()),
         updated_at = NOW()
     RETURNING case_id INTO v_case_id;
 
@@ -16420,7 +16828,8 @@ BEGIN
         severity_proposed, primary_suspected_cause, alternative_causes, differential_diagnosis,
         corrective_action_text, required_spares_text, observed_outcome, confirmed_count, rejected_count,
         collision_cluster_id, case_origin, evidence_type, source_reliability,
-        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility
+        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility,
+        risk_tier, required_approvals, approval_count, verified_at
     )
     VALUES (
         'CASE-MOT-001', v_plant_b_org_id, 'EQ-MOTOR', v_sub_id, 'Stator & Windings',
@@ -16429,7 +16838,8 @@ BEGIN
         'High', 'Winding turn-to-turn short from chronic overheating and moisture (suspected, unconfirmed).', 'Terminal fault; phase-to-ground fault; supply fault; locked rotor.', 'Supply fault: phase voltage abnormal; Locked rotor: hum, high current; Terminal fault: local damage. Diagnosis remains inconclusive if Tier 2 results lie within OEM/site baseline or point equally to two causes; then escalate to supervisor/OEM.',
         'LOTO and supervisor approval: isolate, test/inspect, rewind or replace motor (qualified shop), dry and varnish if applicable. Requires supervisor approval and LOTO before work. Tools/expertise: qualified maintenance technician with OEM procedure.', 'Rewind kit/motor; terminal gaskets (part numbers/compatibility must come from OEM parts list)', 'RESOLVED', 8, 2,
         'COLL-MOT-HEAT', 'Original Seed (Normalized v2)', 'Synthetic Knowledge Base v2.0', 'D',
-        TRUE, TRUE, FALSE, 'VERIFIED', 'eligible'
+        TRUE, TRUE, FALSE, 'VERIFIED', 'eligible',
+        'TIER_1', 1, 1, NOW()
     )
     ON CONFLICT (organization_id, case_reference) DO UPDATE SET
         equipment_class_id = EXCLUDED.equipment_class_id,
@@ -16460,6 +16870,10 @@ BEGIN
         needs_depth_expansion = EXCLUDED.needs_depth_expansion,
         case_status = EXCLUDED.case_status,
         retrieval_eligibility = EXCLUDED.retrieval_eligibility,
+        risk_tier = EXCLUDED.risk_tier,
+        required_approvals = EXCLUDED.required_approvals,
+        approval_count = EXCLUDED.approval_count,
+        verified_at = COALESCE(operational_case.verified_at, NOW()),
         updated_at = NOW()
     RETURNING case_id INTO v_case_id;
 
@@ -16659,7 +17073,8 @@ BEGIN
         severity_proposed, primary_suspected_cause, alternative_causes, differential_diagnosis,
         corrective_action_text, required_spares_text, observed_outcome, confirmed_count, rejected_count,
         collision_cluster_id, case_origin, evidence_type, source_reliability,
-        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility
+        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility,
+        risk_tier, required_approvals, approval_count, verified_at
     )
     VALUES (
         'CASE-MOT-006', v_plant_b_org_id, 'EQ-MOTOR', v_sub_id, 'Bearing Assembly',
@@ -16668,7 +17083,8 @@ BEGIN
         'Medium-High', 'Grease degradation/under-lubrication from overdue relubrication and high ambient (suspected, unconfirmed).', 'Over-greasing; misalignment; bearing wear.', 'Over-greasing: grease extruded; EDM: fluting. Diagnosis remains inconclusive if Tier 2 results lie within OEM/site baseline or point equally to two causes; then escalate to supervisor/OEM.',
         'LOTO and supervisor approval: regrease/replace bearing per OEM. Requires supervisor approval and LOTO before work. Tools/expertise: qualified maintenance technician with OEM procedure.', 'Bearing; grease (part numbers/compatibility must come from OEM parts list)', 'RESOLVED', 33, 2,
         'COLL-MOT-HEAT', 'Original Seed (Normalized v2)', 'Synthetic Knowledge Base v2.0', 'D',
-        TRUE, TRUE, FALSE, 'VERIFIED', 'eligible'
+        TRUE, TRUE, FALSE, 'VERIFIED', 'eligible',
+        'TIER_1', 1, 1, NOW()
     )
     ON CONFLICT (organization_id, case_reference) DO UPDATE SET
         equipment_class_id = EXCLUDED.equipment_class_id,
@@ -16699,6 +17115,10 @@ BEGIN
         needs_depth_expansion = EXCLUDED.needs_depth_expansion,
         case_status = EXCLUDED.case_status,
         retrieval_eligibility = EXCLUDED.retrieval_eligibility,
+        risk_tier = EXCLUDED.risk_tier,
+        required_approvals = EXCLUDED.required_approvals,
+        approval_count = EXCLUDED.approval_count,
+        verified_at = COALESCE(operational_case.verified_at, NOW()),
         updated_at = NOW()
     RETURNING case_id INTO v_case_id;
 
@@ -16898,7 +17318,8 @@ BEGIN
         severity_proposed, primary_suspected_cause, alternative_causes, differential_diagnosis,
         corrective_action_text, required_spares_text, observed_outcome, confirmed_count, rejected_count,
         collision_cluster_id, case_origin, evidence_type, source_reliability,
-        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility
+        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility,
+        risk_tier, required_approvals, approval_count, verified_at
     )
     VALUES (
         'CASE-MOT-013', v_plant_b_org_id, 'EQ-MOTOR', v_sub_id, 'Cooling & Mechanical Mount',
@@ -16907,7 +17328,8 @@ BEGIN
         'Medium', 'Soft foot or loose foundation bolts (suspected, unconfirmed).', 'Imbalance; misalignment.', 'Imbalance: 1x only. Diagnosis remains inconclusive if Tier 2 results lie within OEM/site baseline or point equally to two causes; then escalate to supervisor/OEM.',
         'LOTO and supervisor approval: correct soft foot, torque bolts, realign. Requires supervisor approval and LOTO before work. Tools/expertise: qualified maintenance technician with OEM procedure.', 'Shims; bolts (part numbers/compatibility must come from OEM parts list)', 'RESOLVED', 9, 2,
         'COLL-MOT-VIB', 'Original Seed (Normalized v2)', 'Synthetic Knowledge Base v2.0', 'D',
-        TRUE, TRUE, FALSE, 'VERIFIED', 'eligible'
+        TRUE, TRUE, FALSE, 'VERIFIED', 'eligible',
+        'TIER_1', 1, 1, NOW()
     )
     ON CONFLICT (organization_id, case_reference) DO UPDATE SET
         equipment_class_id = EXCLUDED.equipment_class_id,
@@ -16938,6 +17360,10 @@ BEGIN
         needs_depth_expansion = EXCLUDED.needs_depth_expansion,
         case_status = EXCLUDED.case_status,
         retrieval_eligibility = EXCLUDED.retrieval_eligibility,
+        risk_tier = EXCLUDED.risk_tier,
+        required_approvals = EXCLUDED.required_approvals,
+        approval_count = EXCLUDED.approval_count,
+        verified_at = COALESCE(operational_case.verified_at, NOW()),
         updated_at = NOW()
     RETURNING case_id INTO v_case_id;
 
@@ -17137,7 +17563,8 @@ BEGIN
         severity_proposed, primary_suspected_cause, alternative_causes, differential_diagnosis,
         corrective_action_text, required_spares_text, observed_outcome, confirmed_count, rejected_count,
         collision_cluster_id, case_origin, evidence_type, source_reliability,
-        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility
+        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility,
+        risk_tier, required_approvals, approval_count, verified_at
     )
     VALUES (
         'CASE-COMP-003', v_plant_b_org_id, 'EQ-COMP', v_sub_id, 'Cooling & Oil System',
@@ -17146,7 +17573,8 @@ BEGIN
         'High', 'Oil-side fouling of cooler core by sludge/varnish (suspected, unconfirmed).', 'Thermostatic valve; fan; low oil level.', 'External fouling: dirty fins. Diagnosis remains inconclusive if Tier 2 results lie within OEM/site baseline or point equally to two causes; then escalate to supervisor/OEM.',
         'LOTO, supervisor approval: flush/replace cooler, change oil. Requires supervisor approval and LOTO before work. Tools/expertise: qualified maintenance technician with OEM procedure.', 'Cooler; oil; filter (part numbers/compatibility must come from OEM parts list)', 'RESOLVED', 14, 2,
         'COLL-COMP-HEAT', 'Original Seed (Normalized v2)', 'Synthetic Knowledge Base v2.0', 'D',
-        TRUE, TRUE, FALSE, 'VERIFIED', 'eligible'
+        TRUE, TRUE, FALSE, 'VERIFIED', 'eligible',
+        'TIER_1', 1, 1, NOW()
     )
     ON CONFLICT (organization_id, case_reference) DO UPDATE SET
         equipment_class_id = EXCLUDED.equipment_class_id,
@@ -17177,6 +17605,10 @@ BEGIN
         needs_depth_expansion = EXCLUDED.needs_depth_expansion,
         case_status = EXCLUDED.case_status,
         retrieval_eligibility = EXCLUDED.retrieval_eligibility,
+        risk_tier = EXCLUDED.risk_tier,
+        required_approvals = EXCLUDED.required_approvals,
+        approval_count = EXCLUDED.approval_count,
+        verified_at = COALESCE(operational_case.verified_at, NOW()),
         updated_at = NOW()
     RETURNING case_id INTO v_case_id;
 
@@ -17376,7 +17808,8 @@ BEGIN
         severity_proposed, primary_suspected_cause, alternative_causes, differential_diagnosis,
         corrective_action_text, required_spares_text, observed_outcome, confirmed_count, rejected_count,
         collision_cluster_id, case_origin, evidence_type, source_reliability,
-        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility
+        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility,
+        risk_tier, required_approvals, approval_count, verified_at
     )
     VALUES (
         'CASE-COMP-004', v_plant_b_org_id, 'EQ-COMP', v_sub_id, 'Air-Oil Separation & Intake',
@@ -17385,7 +17818,8 @@ BEGIN
         'Medium', 'Restricted intake filter (suspected, unconfirmed).', 'Separator clog; inlet valve; leaks.', 'Oil separator element clogging: high internal sump pressure vs. low line pressure AND elevated motor amp draw; Stuck-closed inlet/unloader valve: near-zero air delivery even with clean filter; Downstream plant air leak: normal discharge capacity when isolated at receiver valve.',
         'With LOTO, depressurization, and supervisor approval: open intake filter canister, wipe housing interior carefully so dust does not enter airend intake, install OEM-specified replacement air filter element and clean canopy pre-filter mat, reset vacuum indicator, and confirm pressure recovery and build time.', 'Intake filter (part numbers/compatibility must come from OEM parts list)', 'RESOLVED', 31, 4,
         'COLL-COMP-LOWP', 'Original Seed (Fixed v2)', 'Synthetic Knowledge Base v2.0', 'D',
-        TRUE, TRUE, FALSE, 'VERIFIED', 'eligible'
+        TRUE, TRUE, FALSE, 'VERIFIED', 'eligible',
+        'TIER_1', 1, 1, NOW()
     )
     ON CONFLICT (organization_id, case_reference) DO UPDATE SET
         equipment_class_id = EXCLUDED.equipment_class_id,
@@ -17416,6 +17850,10 @@ BEGIN
         needs_depth_expansion = EXCLUDED.needs_depth_expansion,
         case_status = EXCLUDED.case_status,
         retrieval_eligibility = EXCLUDED.retrieval_eligibility,
+        risk_tier = EXCLUDED.risk_tier,
+        required_approvals = EXCLUDED.required_approvals,
+        approval_count = EXCLUDED.approval_count,
+        verified_at = COALESCE(operational_case.verified_at, NOW()),
         updated_at = NOW()
     RETURNING case_id INTO v_case_id;
 
@@ -17615,7 +18053,8 @@ BEGIN
         severity_proposed, primary_suspected_cause, alternative_causes, differential_diagnosis,
         corrective_action_text, required_spares_text, observed_outcome, confirmed_count, rejected_count,
         collision_cluster_id, case_origin, evidence_type, source_reliability,
-        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility
+        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility,
+        risk_tier, required_approvals, approval_count, verified_at
     )
     VALUES (
         'CASE-PUMP-019', v_plant_b_org_id, 'EQ-PUMP', v_sub_id, 'Bearing Assembly',
@@ -17624,7 +18063,8 @@ BEGIN
         'High', 'Air-locked or clogged constant-level oiler / stuck slinger oil ring causing bearing oil starvation (suspected, unconfirmed).', 'Incorrect oiler height setting; wrong oil viscosity; bearing cage failure; cooling jacket blockage.', 'Over-lubrication: churning heat immediately after filling with visible high level in bullseye sight glass; Cavitation: gravel noise and oscillating discharge gauge; Misalignment: 2x axial vibration at coupling end.',
         'With LOTO and supervisor approval: stop pump promptly before seizure, drain sump and inspect for metal debris, clear/replace constant-level oiler and set level to OEM shaft-centerline spec, inspect bearings/oil ring, refill specified ISO VG oil, and monitor temperature on controlled restart.', 'Constant-level oiler assembly; ISO VG bearing oil; bearings if scored', 'RESOLVED', 9, 1,
         'COLL-PUMP-VIB', 'New v2 Cluster/Collision Case', 'Synthetic Knowledge Base v2.0', 'D',
-        TRUE, TRUE, FALSE, 'VERIFIED', 'eligible'
+        TRUE, TRUE, FALSE, 'VERIFIED', 'eligible',
+        'TIER_1', 1, 1, NOW()
     )
     ON CONFLICT (organization_id, case_reference) DO UPDATE SET
         equipment_class_id = EXCLUDED.equipment_class_id,
@@ -17655,6 +18095,10 @@ BEGIN
         needs_depth_expansion = EXCLUDED.needs_depth_expansion,
         case_status = EXCLUDED.case_status,
         retrieval_eligibility = EXCLUDED.retrieval_eligibility,
+        risk_tier = EXCLUDED.risk_tier,
+        required_approvals = EXCLUDED.required_approvals,
+        approval_count = EXCLUDED.approval_count,
+        verified_at = COALESCE(operational_case.verified_at, NOW()),
         updated_at = NOW()
     RETURNING case_id INTO v_case_id;
 
@@ -17854,7 +18298,8 @@ BEGIN
         severity_proposed, primary_suspected_cause, alternative_causes, differential_diagnosis,
         corrective_action_text, required_spares_text, observed_outcome, confirmed_count, rejected_count,
         collision_cluster_id, case_origin, evidence_type, source_reliability,
-        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility
+        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility,
+        risk_tier, required_approvals, approval_count, verified_at
     )
     VALUES (
         'CASE-PUMP-022', v_plant_b_org_id, 'EQ-PUMP', v_sub_id, 'Mechanical Seal',
@@ -17863,7 +18308,8 @@ BEGIN
         'High', 'Inboard mechanical seal face leakage allowing barrier fluid to leak into process stream (suspected, unconfirmed).', 'Outboard seal slow weep; leaking nitrogen charge valve on barrier pot; barrier pot tubing fitting leak.', 'Outboard seal failure: barrier fluid visibly pools on pump baseplate/drip pan; Nitrogen gas leak only: pot pressure drops while liquid level remains unchanged; Process contamination into pot: pot level RISES and fluid changes color.',
         'With LOTO, depressurization, and supervisor approval: execute controlled pump shutdown before barrier pot empties, isolate and depressurize Plan 53 pot, replace dual mechanical seal cartridge per API 682, flush barrier pot and lines, refill clean barrier fluid, and re-pressurize to OEM spec.', 'Dual mechanical seal cartridge; OEM barrier fluid; pot O-rings', NULL, 0, 0,
         'COLL-PUMP-LEAK', 'New v2 Cluster/Collision Case', 'Synthetic Knowledge Base v2.0', 'D',
-        TRUE, TRUE, FALSE, 'SUBMITTED', 'demo_only_until_expert_review'
+        TRUE, TRUE, FALSE, 'SUBMITTED', 'demo_only_until_expert_review',
+        'TIER_1', 1, 0, NULL
     )
     ON CONFLICT (organization_id, case_reference) DO UPDATE SET
         equipment_class_id = EXCLUDED.equipment_class_id,
@@ -17894,6 +18340,10 @@ BEGIN
         needs_depth_expansion = EXCLUDED.needs_depth_expansion,
         case_status = EXCLUDED.case_status,
         retrieval_eligibility = EXCLUDED.retrieval_eligibility,
+        risk_tier = EXCLUDED.risk_tier,
+        required_approvals = EXCLUDED.required_approvals,
+        approval_count = EXCLUDED.approval_count,
+        verified_at = NULL,
         updated_at = NOW()
     RETURNING case_id INTO v_case_id;
 
@@ -18085,7 +18535,8 @@ BEGIN
         severity_proposed, primary_suspected_cause, alternative_causes, differential_diagnosis,
         corrective_action_text, required_spares_text, observed_outcome, confirmed_count, rejected_count,
         collision_cluster_id, case_origin, evidence_type, source_reliability,
-        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility
+        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility,
+        risk_tier, required_approvals, approval_count, verified_at
     )
     VALUES (
         'CASE-MOT-022', v_plant_b_org_id, 'EQ-MOTOR', v_sub_id, 'Stator & Windings',
@@ -18094,7 +18545,8 @@ BEGIN
         'Medium-High', 'Sustained mechanical/process over-torque or low supply voltage causing symmetrical overcurrent winding heating (suspected, unconfirmed).', 'Blocked cooling fins; high ambient room temperature; wrong VFD V/f boost setting; driven equipment binding.', 'Cooling airflow blockage (CASE-MOT-003): stator overheats while phase currents remain AT or BELOW nameplate FLA; Turn-to-turn short: sharp current unbalance across phases; Bearing friction: localized hot spot at DE/NDE endshield rather than uniform stator core.',
         'With supervisor approval: reduce driven process overload (or investigate driven pump/conveyor hydraulic/mechanical drag under LOTO) or correct low transformer tap voltage; verify phase currents return below 95% FLA and winding temp stabilizes.', 'None unless driven equipment mechanical fault found', 'RESOLVED', 17, 3,
         'COLL-MOT-HEAT', 'New v2 Cluster/Collision Case', 'Synthetic Knowledge Base v2.0', 'D',
-        TRUE, TRUE, FALSE, 'VERIFIED', 'eligible'
+        TRUE, TRUE, FALSE, 'VERIFIED', 'eligible',
+        'TIER_1', 1, 1, NOW()
     )
     ON CONFLICT (organization_id, case_reference) DO UPDATE SET
         equipment_class_id = EXCLUDED.equipment_class_id,
@@ -18125,6 +18577,10 @@ BEGIN
         needs_depth_expansion = EXCLUDED.needs_depth_expansion,
         case_status = EXCLUDED.case_status,
         retrieval_eligibility = EXCLUDED.retrieval_eligibility,
+        risk_tier = EXCLUDED.risk_tier,
+        required_approvals = EXCLUDED.required_approvals,
+        approval_count = EXCLUDED.approval_count,
+        verified_at = COALESCE(operational_case.verified_at, NOW()),
         updated_at = NOW()
     RETURNING case_id INTO v_case_id;
 
@@ -18324,7 +18780,8 @@ BEGIN
         severity_proposed, primary_suspected_cause, alternative_causes, differential_diagnosis,
         corrective_action_text, required_spares_text, observed_outcome, confirmed_count, rejected_count,
         collision_cluster_id, case_origin, evidence_type, source_reliability,
-        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility
+        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility,
+        risk_tier, required_approvals, approval_count, verified_at
     )
     VALUES (
         'CASE-MOT-024', v_plant_b_org_id, 'EQ-MOTOR', v_sub_id, 'Rotor & Air Gap',
@@ -18333,7 +18790,8 @@ BEGIN
         'High', 'Uneven stator-rotor air gap (worn bearing housing fit or warped frame) generating unbalanced magnetic pull at 2x line frequency (suspected, unconfirmed).', 'Loose stator core laminations; rotor imbalance; soft foot distorting stator frame; single-phasing.', 'Mechanical imbalance / bent shaft: vibration decays GRADUALLY with speed during coast-down instead of disappearing instantaneously at breaker trip; Bearing wear: mechanical grinding persists during coast-down.',
         'With full LOTO and supervisor approval: check and correct mounting soft foot first (re-test 100 Hz peak); if eccentricity persists, remove motor to shop to inspect worn endshield bearing bores, re-sleeve/machine housing fits, replace bearings, and re-verify air-gap uniformity.', 'Endshield bearing fit repair / new bearings; stainless shims', NULL, 0, 0,
         'COLL-MOT-VIB', 'New v2 Cluster/Collision Case', 'Synthetic Knowledge Base v2.0', 'D',
-        TRUE, TRUE, FALSE, 'SUBMITTED', 'demo_only_until_expert_review'
+        TRUE, TRUE, FALSE, 'SUBMITTED', 'demo_only_until_expert_review',
+        'TIER_1', 1, 0, NULL
     )
     ON CONFLICT (organization_id, case_reference) DO UPDATE SET
         equipment_class_id = EXCLUDED.equipment_class_id,
@@ -18364,6 +18822,10 @@ BEGIN
         needs_depth_expansion = EXCLUDED.needs_depth_expansion,
         case_status = EXCLUDED.case_status,
         retrieval_eligibility = EXCLUDED.retrieval_eligibility,
+        risk_tier = EXCLUDED.risk_tier,
+        required_approvals = EXCLUDED.required_approvals,
+        approval_count = EXCLUDED.approval_count,
+        verified_at = NULL,
         updated_at = NOW()
     RETURNING case_id INTO v_case_id;
 
@@ -18555,7 +19017,8 @@ BEGIN
         severity_proposed, primary_suspected_cause, alternative_causes, differential_diagnosis,
         corrective_action_text, required_spares_text, observed_outcome, confirmed_count, rejected_count,
         collision_cluster_id, case_origin, evidence_type, source_reliability,
-        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility
+        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility,
+        risk_tier, required_approvals, approval_count, verified_at
     )
     VALUES (
         'CASE-COMP-018', v_plant_b_org_id, 'EQ-COMP', v_sub_id, 'Air End & Drive Assembly',
@@ -18564,7 +19027,8 @@ BEGIN
         'Medium-High', 'Hardened/worn airend PTFE shaft lip seal or grooved wear sleeve leaking pressurized lubricant (suspected, unconfirmed).', 'Blocked shaft-seal scavenge drain line; worn airend input bearing causing shaft runout; loose oil pipe fitting above coupling.', 'Separator element rupture (CASE-COMP-005): oil exits downstream into compressed air pipes while coupling housing stays dry; Loose oil cooler hose: oil originates at hose crimp, not shaft snout; Airend bearing failure: accompanied by loud grinding and high-frequency vibration.',
         'With full LOTO, complete depressurization, and supervisor approval: decouple drive, remove coupling hub, extract worn shaft seal and wear sleeve using OEM tool, verify shaft radial play/runout and clear seal drain port, install new OEM shaft seal kit, re-align coupling, refill oil, and leak-test.', 'OEM airend shaft seal & wear sleeve kit; coupling elastomer if oil-swollen', 'RESOLVED', 15, 1,
         'COLL-COMP-VIB', 'New v2 Cluster/Collision Case', 'Synthetic Knowledge Base v2.0', 'D',
-        TRUE, TRUE, FALSE, 'VERIFIED', 'eligible'
+        TRUE, TRUE, FALSE, 'VERIFIED', 'eligible',
+        'TIER_1', 1, 1, NOW()
     )
     ON CONFLICT (organization_id, case_reference) DO UPDATE SET
         equipment_class_id = EXCLUDED.equipment_class_id,
@@ -18595,6 +19059,10 @@ BEGIN
         needs_depth_expansion = EXCLUDED.needs_depth_expansion,
         case_status = EXCLUDED.case_status,
         retrieval_eligibility = EXCLUDED.retrieval_eligibility,
+        risk_tier = EXCLUDED.risk_tier,
+        required_approvals = EXCLUDED.required_approvals,
+        approval_count = EXCLUDED.approval_count,
+        verified_at = COALESCE(operational_case.verified_at, NOW()),
         updated_at = NOW()
     RETURNING case_id INTO v_case_id;
 
@@ -18794,7 +19262,8 @@ BEGIN
         severity_proposed, primary_suspected_cause, alternative_causes, differential_diagnosis,
         corrective_action_text, required_spares_text, observed_outcome, confirmed_count, rejected_count,
         collision_cluster_id, case_origin, evidence_type, source_reliability,
-        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility
+        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility,
+        risk_tier, required_approvals, approval_count, verified_at
     )
     VALUES (
         'CASE-COMP-022', v_plant_b_org_id, 'EQ-COMP', v_sub_id, 'Air-Oil Separation & Intake',
@@ -18803,7 +19272,8 @@ BEGIN
         'High', 'Severely clogged oil separator element creating >2 bar internal pressure drop and risking safety relief valve pop (suspected, unconfirmed).', 'Sticking Minimum Pressure Valve (MPV) failing to open fully; blocked downstream aftercooler/line filter; clogged intake air filter.', 'Clogged intake air filter (CASE-COMP-004): BOTH sump and line pressures are low and motor current is NORMAL/LOW; MPV leak on unload (CASE-COMP-011): line pressure bleeds back quickly when unloaded; Rotor wear: low sump pressure with low FAD.',
         'With full LOTO, verified zero pressure in separator tank, and supervisor approval: open separator vessel lid, replace clogged oil separator element with OEM unit (ensuring grounding staples on gaskets for static safety), inspect oil for varnish/degradation, and verify full-load ΔP returns below 0.3 bar.', 'OEM oil separator element & grounding gaskets; compressor oil if oxidized', 'RESOLVED', 33, 2,
         'COLL-COMP-LOWP', 'New v2 Cluster/Collision Case', 'Synthetic Knowledge Base v2.0', 'D',
-        TRUE, TRUE, FALSE, 'VERIFIED', 'eligible'
+        TRUE, TRUE, FALSE, 'VERIFIED', 'eligible',
+        'TIER_1', 1, 1, NOW()
     )
     ON CONFLICT (organization_id, case_reference) DO UPDATE SET
         equipment_class_id = EXCLUDED.equipment_class_id,
@@ -18834,6 +19304,10 @@ BEGIN
         needs_depth_expansion = EXCLUDED.needs_depth_expansion,
         case_status = EXCLUDED.case_status,
         retrieval_eligibility = EXCLUDED.retrieval_eligibility,
+        risk_tier = EXCLUDED.risk_tier,
+        required_approvals = EXCLUDED.required_approvals,
+        approval_count = EXCLUDED.approval_count,
+        verified_at = COALESCE(operational_case.verified_at, NOW()),
         updated_at = NOW()
     RETURNING case_id INTO v_case_id;
 
@@ -19033,7 +19507,8 @@ BEGIN
         severity_proposed, primary_suspected_cause, alternative_causes, differential_diagnosis,
         corrective_action_text, required_spares_text, observed_outcome, confirmed_count, rejected_count,
         collision_cluster_id, case_origin, evidence_type, source_reliability,
-        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility
+        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility,
+        risk_tier, required_approvals, approval_count, verified_at
     )
     VALUES (
         'CASE-COMP-026', v_plant_b_org_id, 'EQ-COMP', v_sub_id, 'Condensate Management',
@@ -19042,7 +19517,8 @@ BEGIN
         'Medium', 'Rust scale wedged under timer solenoid drain valve diaphragm holding valve permanently open (suspected, unconfirmed).', 'Timer dial stuck on continuous open; cracked drain discharge pipe; upstream blowdown valve leak.', 'Blocked auto-drain (CASE-COMP-009): zero air or water exits drain; Narrow pressure band (CASE-COMP-006): rapid cycling with NO audible air blow at drain; Blowdown valve leak (CASE-COMP-023): air escapes at compressor canopy muffler, not receiver drain.',
         'With LOTO, isolation and depressurization of drain leg, and supervisor approval: dismantle timer drain valve and upstream Y-strainer, flush out rust scale, replace nicked diaphragm/plunger kit (or upgrade to zero-loss capacitive drain), verify clean shutoff, and restore auto operation.', 'Solenoid drain diaphragm kit; Y-strainer mesh screen', 'RESOLVED', 14, 2,
         'COLL-COMP-LOWP', 'New v2 Cluster/Collision Case', 'Synthetic Knowledge Base v2.0', 'D',
-        TRUE, TRUE, FALSE, 'VERIFIED', 'eligible'
+        TRUE, TRUE, FALSE, 'VERIFIED', 'eligible',
+        'TIER_1', 1, 1, NOW()
     )
     ON CONFLICT (organization_id, case_reference) DO UPDATE SET
         equipment_class_id = EXCLUDED.equipment_class_id,
@@ -19073,6 +19549,10 @@ BEGIN
         needs_depth_expansion = EXCLUDED.needs_depth_expansion,
         case_status = EXCLUDED.case_status,
         retrieval_eligibility = EXCLUDED.retrieval_eligibility,
+        risk_tier = EXCLUDED.risk_tier,
+        required_approvals = EXCLUDED.required_approvals,
+        approval_count = EXCLUDED.approval_count,
+        verified_at = COALESCE(operational_case.verified_at, NOW()),
         updated_at = NOW()
     RETURNING case_id INTO v_case_id;
 

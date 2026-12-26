@@ -15,3 +15,4 @@
 # Database backups and local dumps
 *.dump
 *.backup
+*.sha256

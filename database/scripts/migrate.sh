@@ -83,7 +83,11 @@ for f in "${migration_files[@]}"; do
   fi
 
   echo ">> Applying $base"
-  run_psql --single-transaction < "$f"
+  if grep -qiE '^[[:space:]]*BEGIN[[:space:]]*;' "$f" && grep -qiE '^[[:space:]]*COMMIT[[:space:]]*;' "$f"; then
+    run_psql < "$f"
+  else
+    run_psql --single-transaction < "$f"
+  fi
   run_psql -c "INSERT INTO schema_migrations (filename) VALUES ('${escaped_base}') ON CONFLICT (filename) DO NOTHING;" < /dev/null >/dev/null
   echo ">> Recorded $base in schema_migrations"
 done

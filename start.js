@@ -234,11 +234,33 @@ function applyMigrationsIfNeeded(db) {
     throw new Error('Failed to ensure schema_migrations tracking table.');
   }
 
+  const revokeMigrationsSql = `DO $$
+BEGIN
+  IF to_regclass('public.schema_migrations') IS NOT NULL
+     AND EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'opsense_app') THEN
+    EXECUTE 'REVOKE SELECT ON TABLE public.schema_migrations FROM opsense_app';
+  END IF;
+END $$;`;
+  if (runPsql(['-d', db.dbName, '-c', revokeMigrationsSql]).status !== 0) {
+    throw new Error('Failed to revoke SELECT on schema_migrations from opsense_app.');
+  }
+
   const migDir = path.join(dbDir, 'migrations');
   const migrationFiles = fs
     .readdirSync(migDir)
     .filter((f) => f.endsWith('.sql') && !f.endsWith('.down.sql'))
     .sort();
+
+  const seenPrefixes = new Map();
+  for (const file of migrationFiles) {
+    const match = file.match(/^(\d+)_/);
+    if (!match) continue;
+    const prefix = match[1];
+    if (seenPrefixes.has(prefix)) {
+      throw new Error(`Duplicate migration numeric prefix '${prefix}': '${seenPrefixes.get(prefix)}' and '${file}'.`);
+    }
+    seenPrefixes.set(prefix, file);
+  }
 
   for (const file of migrationFiles) {
     const escapedFile = file.replace(/'/g, "''");
@@ -251,7 +273,9 @@ function applyMigrationsIfNeeded(db) {
 
     console.log(`[SETUP] Applying migration ${file}...`);
     const sqlText = fs.readFileSync(path.join(migDir, file), 'utf8');
-    const res = runPsql(['--single-transaction', '-d', db.dbName], sqlText);
+    const hasOwnTxn = /^\s*BEGIN\s*;/im.test(sqlText) && /^\s*COMMIT\s*;/im.test(sqlText);
+    const migArgs = hasOwnTxn ? ['-d', db.dbName] : ['--single-transaction', '-d', db.dbName];
+    const res = runPsql(migArgs, sqlText);
     if (res.status !== 0) throw new Error(`Migration ${file} failed.`);
 
     const rec = runPsql([
@@ -261,6 +285,11 @@ function applyMigrationsIfNeeded(db) {
       `INSERT INTO schema_migrations (filename) VALUES ('${escapedFile}') ON CONFLICT (filename) DO NOTHING;`,
     ]);
     if (rec.status !== 0) throw new Error(`Failed to record migration ${file}.`);
+  }
+
+  // Re-apply least-privilege revoke after migrations (in case 007 ran GRANT SELECT ON ALL TABLES).
+  if (runPsql(['-d', db.dbName, '-c', revokeMigrationsSql]).status !== 0) {
+    throw new Error('Failed to re-apply REVOKE SELECT on schema_migrations from opsense_app.');
   }
 
   const roleCheck = runPsql(['-d', 'postgres', '-tAc', "SELECT 1 FROM pg_roles WHERE rolname = 'opsense_app'"], undefined, true);
@@ -275,6 +304,14 @@ function applyMigrationsIfNeeded(db) {
   if (fs.existsSync(seedFile) && eqCount.status === 0 && (eqCount.stdout || '').trim() === '0') {
     console.log('[SETUP] Seeding baseline equipment taxonomy (010_seed_reference_from_m06.sql)...');
     runPsql(['-d', db.dbName], fs.readFileSync(seedFile, 'utf8'));
+  }
+
+  const assetSeedFile = path.join(dbDir, 'seeds', '020_seed_asset_hierarchy.sql');
+  const assetCount = runPsql(['-d', db.dbName, '-tAc', 'SELECT COUNT(*)::int FROM asset_node'], undefined, true);
+  if (fs.existsSync(assetSeedFile) && assetCount.status === 0 && (assetCount.stdout || '').trim() === '0') {
+    console.log('[SETUP] Seeding asset hierarchy (020_seed_asset_hierarchy.sql)...');
+    const res = runPsql(['-d', db.dbName], fs.readFileSync(assetSeedFile, 'utf8'));
+    if (res.status !== 0) throw new Error('Failed to apply 020_seed_asset_hierarchy.sql.');
   }
 
   const kbV2Seed = path.join(dbDir, 'seed_data', '030_seed_kb_v2_adapted.sql');
