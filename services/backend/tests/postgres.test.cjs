@@ -51,10 +51,20 @@ test('authenticated Sprint 3 flow on isolated PostgreSQL/pgvector', {timeout: 60
     cwd: tmp, env:{...env, ...captureEnv, PORT:String(port), DATABASE_URL:process.env.SPRINT3_DB, RETRIEVAL_URL:aiBase,TRANSCRIBER_URL:aiBase,UPLOAD_DIR:tmp,
       RETRIEVAL_TIMEOUT_MS:'120000', JWT_SECRET:randomUUID()+randomUUID(), AUTO_PROCESS:'false', LOG_LEVEL:'error'},
     stdio:['ignore','ignore','inherit']});
-  t.after(async () => {
-    api.kill();
-    await fs.rm(tmp, {recursive:true, force:true});
-  });
+t.after(async () => {
+    if (api.exitCode === null && api.signalCode === null) {
+        const exited = once(api, 'exit');
+        api.kill();
+        await exited;
+    }
+
+    await fs.rm(tmp, {
+        recursive: true,
+        force: true,
+        maxRetries: 10,
+        retryDelay: 500
+    });
+});
   let ready = false;
   for (let i=0; i<100 && api.exitCode === null; i++) {
     try { ready = (await fetch(base+'/health/ready')).ok; } catch {}
@@ -310,16 +320,40 @@ test('authenticated Sprint 3 flow on isolated PostgreSQL/pgvector', {timeout: 60
     await admin.query("UPDATE historical_case h SET status='VERIFIED',embedding=src.embedding FROM historical_case src WHERE h.case_id=$1 AND src.case_id=$2",[id,relaxed]);
     assert.ok(!(await search()).strict_results.some(h=>h.case_id===id));
     await expect(cite(bad),404);
-    await admin.query("UPDATE operational_case SET case_status='VERIFIED',retrieval_eligibility='eligible' WHERE case_id=$1",[bad]);
-    await expect(cite(bad),404);
+    // Migration 018 prohibits direct REJECTED -> VERIFIED transitions.
+await assert.rejects(
+  admin.query(
+    "UPDATE operational_case SET case_status='VERIFIED',retrieval_eligibility='eligible' WHERE case_id=$1",
+    [bad]
+  ),
+  /Illegal case_status transition from REJECTED to VERIFIED/
+);
+
+// The rejected case must remain excluded from retrieval and citation.
+const rejectedState = await admin.query(
+  "SELECT case_status, retrieval_eligibility FROM operational_case WHERE case_id=$1",
+  [bad]
+);
+
+assert.equal(rejectedState.rows[0].case_status, 'REJECTED');
+assert.equal(rejectedState.rows[0].retrieval_eligibility, 'excluded');
+
+await expect(cite(bad),404);
   });
+
   await t.test('all six lifecycle endpoints preserve state, history and tenant authorization across review cycles',async()=>{
     const caseId=await capture('LIFECYCLE',subsystem);
     const otherTech=await login(org,'TECHNICIAN');
     const externalTech=await login(other,'TECHNICIAN');
-    const step=async (action,status,body={},token) => {
-      assert.deepEqual(await expect(decide(caseId,action,body,token)),{caseId,status});
-    };
+    const step = async (action, status, body = {}, token) => {
+  const response = await expect(decide(caseId, action, body, token));
+
+  assert.equal(response.caseId, caseId);
+  assert.equal(response.status, status);
+  assert.equal(typeof response.approvalCount, 'number');
+  assert.equal(typeof response.requiredApprovals, 'number');
+  assert.equal(typeof response.reviewCycle, 'number');
+};
     await expect(decide(caseId,'resubmit',{},tech),409);
     await step('submit','SUBMITTED',{},tech);
     await step('reject','REJECTED',{reason:'Repeat measurement'});
@@ -333,7 +367,13 @@ test('authenticated Sprint 3 flow on isolated PostgreSQL/pgvector', {timeout: 60
     await expect(decide(caseId,'resubmit',{},externalTech),404);
     const retries=await Promise.all([decide(caseId,'resubmit',{},tech),decide(caseId,'resubmit',{},tech)]);
     assert.deepEqual(retries.map(result=>result.status).sort(),[200,409]);
-    assert.deepEqual(retries.find(result=>result.status===200).data,{caseId,status:'SUBMITTED'});
+    const successfulRetry = retries.find(result => result.status === 200);
+
+assert.equal(successfulRetry.data.caseId, caseId);
+assert.equal(successfulRetry.data.status, 'SUBMITTED');
+assert.equal(successfulRetry.data.approvalCount, 0);
+assert.equal(successfulRetry.data.requiredApprovals, 1);
+assert.equal(successfulRetry.data.reviewCycle, 2);
     const queue=await expect(request('/cases/review-queue',supervisor));
     assert.ok(queue.items.some(item=>item.case_id===caseId));
     const evidenceRef=(await detail(caseId)).evidence[0].evidenceRef;
@@ -352,8 +392,10 @@ test('authenticated Sprint 3 flow on isolated PostgreSQL/pgvector', {timeout: 60
     assert.equal(reviewed.history[5].reason,'Reading withdrawn');
 
     const legacy=await admin.query(`INSERT INTO operational_case
-      (organization_id,case_reference,equipment_class_id,symptom_text,case_status)
-      VALUES ($1,'LEGACY-REJECTED','EQ-PUMP','Legacy fixture','REJECTED') RETURNING case_id`,[org]);
+  (organization_id,case_reference,equipment_class_id,symptom_text,case_status,retrieval_eligibility)
+  VALUES ($1,'LEGACY-REJECTED','EQ-PUMP','Legacy fixture','REJECTED','excluded')
+ RETURNING case_id`,[org]);
+
     await expect(decide(legacy.rows[0].case_id,'reopen',{},tech),403);
   });
   await t.test('model labels reflect stored designation and real A3 model comparisons',async()=>{
