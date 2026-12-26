@@ -293,6 +293,9 @@ def generate_seed_sql(xlsx_path: Path) -> str:
             native_status = "VERIFIED" if is_verified else "SUBMITTED"
             native_elig = "eligible" if is_verified else "demo_only_until_expert_review"
             obs_outcome = "'RESOLVED'" if is_verified else "NULL"
+            approval_cnt = 1 if is_verified else 0
+            verified_at_insert = "NOW()" if is_verified else "NULL"
+            verified_at_update = "COALESCE(operational_case.verified_at, NOW())" if is_verified else "NULL"
             conf_cnt = sql_int(c.get("confirmed_count"), 0) if is_verified else 0
             rej_cnt = sql_int(c.get("rejected_count"), 0) if is_verified else 0
             needs_exp = "TRUE" if str(c.get("needs_depth_expansion", "No")).strip().lower() in ("yes", "true", "1") else "FALSE"
@@ -312,7 +315,8 @@ def generate_seed_sql(xlsx_path: Path) -> str:
                 "        severity_proposed, primary_suspected_cause, alternative_causes, differential_diagnosis,",
                 "        corrective_action_text, required_spares_text, observed_outcome, confirmed_count, rejected_count,",
                 "        collision_cluster_id, case_origin, evidence_type, source_reliability,",
-                "        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility",
+                "        is_synthetic, model_is_illustrative, needs_depth_expansion, case_status, retrieval_eligibility,",
+                "        risk_tier, required_approvals, approval_count, verified_at",
                 "    )",
                 "    VALUES (",
                 f"        {sql_req_str(cref)}, {org_var}, {sql_req_str(cls_id)}, v_sub_id, {sql_str(sub_name)},",
@@ -321,7 +325,8 @@ def generate_seed_sql(xlsx_path: Path) -> str:
                 f"        {sql_str(c.get('severity_proposed'))}, {sql_str(c.get('primary_suspected_cause'))}, {sql_str(c.get('alternative_causes'))}, {sql_str(c.get('differential_diagnosis'))},",
                 f"        {sql_str(c.get('tier3_action'))}, {sql_str(c.get('required_spares'))}, {obs_outcome}, {conf_cnt}, {rej_cnt},",
                 f"        {sql_str(c.get('collision_cluster_id'))}, {sql_str(c.get('case_batch') or 'Synthetic v2')}, 'Synthetic Knowledge Base v2.0', 'D',",
-                f"        TRUE, TRUE, {needs_exp}, {sql_req_str(native_status)}, {sql_req_str(native_elig)}",
+                f"        TRUE, TRUE, {needs_exp}, {sql_req_str(native_status)}, {sql_req_str(native_elig)},",
+                f"        'TIER_1', 1, {approval_cnt}, {verified_at_insert}",
                 "    )",
                 "    ON CONFLICT (organization_id, case_reference) DO UPDATE SET",
                 "        equipment_class_id = EXCLUDED.equipment_class_id,",
@@ -352,6 +357,10 @@ def generate_seed_sql(xlsx_path: Path) -> str:
                 "        needs_depth_expansion = EXCLUDED.needs_depth_expansion,",
                 "        case_status = EXCLUDED.case_status,",
                 "        retrieval_eligibility = EXCLUDED.retrieval_eligibility,",
+                "        risk_tier = EXCLUDED.risk_tier,",
+                "        required_approvals = EXCLUDED.required_approvals,",
+                "        approval_count = EXCLUDED.approval_count,",
+                f"        verified_at = {verified_at_update},",
                 "        updated_at = NOW()",
                 "    RETURNING case_id INTO v_case_id;",
                 "",

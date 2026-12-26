@@ -19,3 +19,7 @@ data/raw/*
 *.log
 uploads/*
 !uploads/.gitkeep
+database/backups/
+*.sha256
+
+!docs/sprint-4/evidence/**/*.log

@@ -1,6 +1,6 @@
 -- test_sprint3_schema_and_rls.sql
 -- Comprehensive Sprint 3 Schema, Anti-Rubber-Stamp, Tier 3, RLS & KB v2.0 Seed Verification Suite.
--- Run: docker exec -i opsense-db psql -U postgres -d opsense_dev < database/scripts/test_sprint3_schema_and_rls.sql
+-- Run: docker exec -i opsense-db psql -U postgres -d opsense < database/scripts/test_sprint3_schema_and_rls.sql
 -- Every check emits PASS or FAIL as a NOTICE. Rolled back cleanly at the end.
 
 BEGIN;

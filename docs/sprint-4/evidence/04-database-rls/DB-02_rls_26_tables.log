@@ -1,0 +1,70 @@
+# DB-02 / TEN-01 / TEN-02 Full 26-Table RLS Verification Log
+# Role: opsense_app (non-superuser, NOBYPASSRLS)
+
+BEGIN
+NOTICE:  PASS [DB-02 role]: opsense_app (rolsuper=false, rolbypassrls=false)
+NOTICE:  PASS [DB-02 schema_migrations]: SELECT denied with 42501
+NOTICE:  PASS [DB-02 catalog]: 26 FORCE RLS tables, 12 non-RLS shared/internal tables
+NOTICE:  PASS [DB-02 setup]: collected 15 Plant B case_id(s) for child-table cross-tenant checks
+NOTICE:  PASS [TEN-01 empty ctx] app_user: 0 rows
+NOTICE:  PASS [TEN-01 empty ctx] asset_criticality_assessment: 0 rows
+NOTICE:  PASS [TEN-01 empty ctx] asset_node: 0 rows
+NOTICE:  PASS [TEN-01 empty ctx] audit_log: 0 rows
+NOTICE:  PASS [TEN-01 empty ctx] case_decision_evidence: 0 rows
+NOTICE:  PASS [TEN-01 empty ctx] case_decision_history: 0 rows
+NOTICE:  PASS [TEN-01 empty ctx] case_failure_mapping: 0 rows
+NOTICE:  PASS [TEN-01 empty ctx] case_safety_procedure: 0 rows
+NOTICE:  PASS [TEN-01 empty ctx] case_source: 0 rows
+NOTICE:  PASS [TEN-01 empty ctx] case_spare_part: 0 rows
+NOTICE:  PASS [TEN-01 empty ctx] case_verification: 0 rows
+NOTICE:  PASS [TEN-01 empty ctx] criticality_factor_score: 0 rows
+NOTICE:  PASS [TEN-01 empty ctx] draft_attachment: 0 rows
+NOTICE:  PASS [TEN-01 empty ctx] extraction_draft: 0 rows
+NOTICE:  PASS [TEN-01 empty ctx] fmea_assessment: 0 rows
+NOTICE:  PASS [TEN-01 empty ctx] guided_session_step: 0 rows
+NOTICE:  PASS [TEN-01 empty ctx] guided_step_approval: 0 rows
+NOTICE:  PASS [TEN-01 empty ctx] historical_case: 0 rows
+NOTICE:  PASS [TEN-01 empty ctx] media_evidence: 0 rows
+NOTICE:  PASS [TEN-01 empty ctx] operational_case: 0 rows
+NOTICE:  PASS [TEN-01 empty ctx] organization: 0 rows
+NOTICE:  PASS [TEN-01 empty ctx] recording: 0 rows
+NOTICE:  PASS [TEN-01 empty ctx] sprint4_eval_query: 0 rows
+NOTICE:  PASS [TEN-01 empty ctx] technician_draft: 0 rows
+NOTICE:  PASS [TEN-01 empty ctx] transcription: 0 rows
+NOTICE:  PASS [TEN-01 empty ctx] troubleshooting_step: 0 rows
+NOTICE:  PASS [TEN-01 xread] app_user: 0 Plant B rows (organization_id)
+NOTICE:  PASS [TEN-01 xread] asset_criticality_assessment: 0 Plant B rows (organization_id)
+NOTICE:  PASS [TEN-01 xread] asset_node: 0 Plant B rows (organization_id)
+NOTICE:  PASS [TEN-01 xread] audit_log: 0 Plant B rows (organization_id)
+NOTICE:  PASS [TEN-01 xread] case_decision_evidence: 0 Plant B rows (organization_id)
+NOTICE:  PASS [TEN-01 xread] case_decision_history: 0 Plant B rows (organization_id)
+NOTICE:  PASS [TEN-01 xread] case_failure_mapping: 0 Plant B rows (parent case_id)
+NOTICE:  PASS [TEN-01 xread] case_safety_procedure: 0 Plant B rows (parent case_id)
+NOTICE:  PASS [TEN-01 xread] case_source: 0 Plant B rows (parent case_id)
+NOTICE:  PASS [TEN-01 xread] case_spare_part: 0 Plant B rows (parent case_id)
+NOTICE:  PASS [TEN-01 xread] case_verification: 0 Plant B rows (parent case_id)
+NOTICE:  PASS [TEN-01 xread] criticality_factor_score: 0 Plant B rows (organization_id)
+NOTICE:  PASS [TEN-01 xread] draft_attachment: 0 Plant B rows (organization_id)
+NOTICE:  PASS [TEN-01 xread] extraction_draft: 0 Plant B rows (organization_id)
+NOTICE:  PASS [TEN-01 xread] fmea_assessment: 0 Plant B rows (organization_id)
+NOTICE:  PASS [TEN-01 xread] guided_session_step: 0 Plant B rows (organization_id)
+NOTICE:  PASS [TEN-01 xread] guided_step_approval: 0 Plant B rows (organization_id)
+NOTICE:  PASS [TEN-01 xread] historical_case: 0 Plant B rows (organization_id)
+NOTICE:  PASS [TEN-01 xread] media_evidence: 0 Plant B rows (organization_id)
+NOTICE:  PASS [TEN-01 xread] operational_case: 0 Plant B rows (organization_id)
+NOTICE:  PASS [TEN-01 xread] organization: 0 Plant B rows (organization_id)
+NOTICE:  PASS [TEN-01 xread] recording: 0 Plant B rows (organization_id)
+NOTICE:  PASS [TEN-01 xread] sprint4_eval_query: 0 Plant B rows (organization_id)
+NOTICE:  PASS [TEN-01 xread] technician_draft: 0 Plant B rows (organization_id)
+NOTICE:  PASS [TEN-01 xread] transcription: 0 Plant B rows (organization_id)
+NOTICE:  PASS [TEN-01 xread] troubleshooting_step: 0 Plant B rows (parent case_id)
+NOTICE:  PASS [TEN-02] operational_case: INSERT 42501, reassign UPDATE 42501, foreign UPDATE 0 rows
+NOTICE:  PASS [TEN-02] historical_case: INSERT 42501, reassign UPDATE 42501, foreign UPDATE 0 rows
+NOTICE:  PASS [TEN-02] technician_draft: INSERT 42501, reassign UPDATE 42501, foreign UPDATE 0 rows
+NOTICE:  PASS [TEN-02] guided_step_approval: INSERT 42501, reassign UPDATE 42501, foreign UPDATE 0 rows
+NOTICE:  PASS [TEN-02] recording: INSERT 42501, reassign UPDATE 42501, foreign UPDATE 0 rows
+NOTICE:  PASS [TEN-02] app_user: INSERT 42501 (RLS), reassign UPDATE 42501 (priv), foreign UPDATE 42501 (priv)
+NOTICE:  SUMMARY [DB-02/TEN-01/TEN-02]: empty_ctx=26/26 PASS | cross_tenant_read=26/26 PASS | cross_tenant_write=18/18 PASS | total_failures=0
+NOTICE:  ALL 26-TABLE RLS VERIFICATION CHECKS PASSED
+DO
+ROLLBACK

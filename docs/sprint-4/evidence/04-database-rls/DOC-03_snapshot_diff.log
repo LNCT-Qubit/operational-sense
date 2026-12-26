@@ -1,0 +1,7 @@
+# DOC-03 Schema Snapshot Parity Verification Log
+# Source: pg_dump --schema-only --no-owner --no-privileges (pgvector/pgvector:pg16, migrations 001..021)
+
+snapshot_create_table_count=38
+snapshot_duplicate_create_table_count=0
+normalized_diff_lines=0
+STATUS=PASS
