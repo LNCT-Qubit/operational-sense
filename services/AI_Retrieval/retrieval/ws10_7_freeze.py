@@ -133,6 +133,11 @@ def check_g3_readiness(
         blockers.append(f"Missing baseline SQL artifact 'baseline_sql': {baseline_sql_path}")
     if primary_mrr_k not in (3, 10):
         blockers.append(f"Unsupported primary_mrr_k={primary_mrr_k!r}; expected 3 or 10.")
+    min_k_depth = primary_mrr_k if primary_mrr_k in (3, 10) else 1
+    if isinstance(top_k_depth, bool) or not isinstance(top_k_depth, int) or top_k_depth < min_k_depth:
+        blockers.append(
+            f"Unsupported top_k_depth={top_k_depth!r}; expected integer >= primary_mrr_k ({min_k_depth})."
+        )
     if tie_break_rule not in ("case_reference", "case_id"):
         blockers.append(f"Unsupported tie_break_rule={tie_break_rule!r}; expected 'case_reference' or 'case_id'.")
 

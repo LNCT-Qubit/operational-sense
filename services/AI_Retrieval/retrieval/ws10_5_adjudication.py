@@ -619,19 +619,24 @@ def load_second_labeler_csv(
     if not path.exists():
         raise AdjudicationError(f"Second-reviewer CSV not found: {path}")
 
-    with path.open("r", encoding="utf-8-sig", newline="") as handle:
-        reader = csv.DictReader(handle)
-        if not reader.fieldnames:
-            raise AdjudicationError(f"Second-reviewer CSV is missing a header row: {path}")
-        fieldnames = [f.strip() for f in reader.fieldnames]
-        missing_cols = [col for col in REQUIRED_SECOND_CSV_COLUMNS if col not in fieldnames]
-        if missing_cols:
-            raise AdjudicationError(f"Second-reviewer CSV missing columns {missing_cols}: {path}")
-        rows = [
-            {k.strip(): (v or "").strip() for k, v in raw.items() if k is not None}
-            for raw in reader
-            if any((v or "").strip() for v in raw.values())
-        ]
+    try:
+        with path.open("r", encoding="utf-8-sig", newline="") as handle:
+            reader = csv.DictReader(handle)
+            if not reader.fieldnames:
+                raise AdjudicationError(f"Second-reviewer CSV is missing a header row: {path}")
+            fieldnames = [f.strip() for f in reader.fieldnames]
+            missing_cols = [col for col in REQUIRED_SECOND_CSV_COLUMNS if col not in fieldnames]
+            if missing_cols:
+                raise AdjudicationError(f"Second-reviewer CSV missing columns {missing_cols}: {path}")
+            rows = [
+                {k.strip(): (v or "").strip() for k, v in raw.items() if k is not None}
+                for raw in reader
+                if any((v or "").strip() for v in raw.values())
+            ]
+    except UnicodeDecodeError as exc:
+        raise AdjudicationError(
+            f"Second-reviewer CSV contains invalid UTF-8 bytes ({path}): {exc}"
+        ) from exc
 
     if not rows:
         raise AdjudicationError(f"Second-reviewer CSV has 0 label rows (header-only): {path}")
@@ -982,7 +987,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             )
             print(json.dumps(summary, indent=2))
             return 0
-    except (OSError, json.JSONDecodeError, AdjudicationError) as exc:
+    except (OSError, json.JSONDecodeError, UnicodeDecodeError, AdjudicationError, LabelingValidationError) as exc:
         print(json.dumps({"valid": False, "error": str(exc)}, indent=2))
         return 1
     return 1

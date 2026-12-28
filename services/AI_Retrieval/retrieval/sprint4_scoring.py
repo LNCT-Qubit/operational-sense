@@ -76,6 +76,40 @@ def _validate_positive_k(k: int, name: str = "k") -> int:
     return k
 
 
+def _validate_tie_tolerance(tie_tolerance: float) -> float:
+    if isinstance(tie_tolerance, bool) or not isinstance(tie_tolerance, (int, float)):
+        raise ScoringValidationError(
+            f"tie_tolerance must be a finite non-negative float, got {tie_tolerance!r}."
+        )
+    val = float(tie_tolerance)
+    if not math.isfinite(val) or val < 0.0:
+        raise ScoringValidationError(
+            f"tie_tolerance must be a finite non-negative float >= 0.0, got {tie_tolerance!r}."
+        )
+    return val
+
+
+def _validate_scoring_config(config: ScoringConfig) -> ScoringConfig:
+    if not isinstance(config, ScoringConfig):
+        raise ScoringValidationError(
+            f"config must be a ScoringConfig instance, got {type(config).__name__}."
+        )
+    _validate_positive_k(config.hit_k, "hit_k")
+    _validate_positive_k(config.recall_k, "recall_k")
+    _validate_positive_k(config.primary_mrr_k, "primary_mrr_k")
+    _validate_positive_k(config.diagnostic_mrr_k, "diagnostic_mrr_k")
+    if isinstance(config.bootstrap_resamples, bool) or not isinstance(config.bootstrap_resamples, int) or config.bootstrap_resamples < 1:
+        raise ScoringValidationError(
+            f"bootstrap_resamples must be >= 1, got {config.bootstrap_resamples!r}."
+        )
+    if isinstance(config.bootstrap_alpha, bool) or not isinstance(config.bootstrap_alpha, (int, float)) or not (0.0 < float(config.bootstrap_alpha) < 1.0):
+        raise ScoringValidationError(
+            f"bootstrap_alpha must lie strictly between 0 and 1, got {config.bootstrap_alpha!r}."
+        )
+    _validate_tie_tolerance(config.tie_tolerance)
+    return config
+
+
 def _validate_id(value: Any, *, field_name: str, index: int) -> str:
     if not isinstance(value, str) or not value.strip():
         raise ScoringValidationError(
@@ -161,6 +195,7 @@ def normalize_scored_candidates(
         )
     if top_k is not None:
         _validate_positive_k(top_k, "top_k")
+    tie_tolerance = _validate_tie_tolerance(tie_tolerance)
 
     seen_refs: set[str] = set()
     parsed: list[tuple[float, str, str]] = []
@@ -193,7 +228,7 @@ def normalize_scored_candidates(
         j = i + 1
         while j < len(parsed) and abs(anchor_score - parsed[j][0]) <= tie_tolerance:
             j += 1
-        cluster = sorted(parsed[i:j], key=lambda entry: entry[1])
+        cluster = sorted(parsed[i:j], key=lambda entry: (entry[1], entry[2]))
         ordered_ids.extend(entry[2] for entry in cluster)
         i = j
 
@@ -310,6 +345,7 @@ def score_query(
     config: ScoringConfig = ScoringConfig(),
 ) -> dict[str, Any]:
     """Score a single query across Hit@3, Recall@3, MRR@10, and MRR@3."""
+    _validate_scoring_config(config)
     qid = _validate_id(query_id, field_name="query_id", index=0)
     cleaned_ranked = validate_ranked_ids(ranked_ids, known_case_ids=known_case_ids)
     cleaned_rel = validate_relevant_ids(relevant_ids, known_case_ids=known_case_ids)
@@ -344,6 +380,7 @@ def score_arm(
     """
     if query_records is None or isinstance(query_records, (str, bytes, Mapping)):
         raise ScoringValidationError("query_records must be a sequence of query mappings.")
+    _validate_scoring_config(config)
 
     seen_qids: set[str] = set()
     rows: list[dict[str, Any]] = []
@@ -558,6 +595,25 @@ def compute_relative_lift(
     }
 
 
+def _index_rows_unique_by_qid(
+    rows: Sequence[Mapping[str, Any]],
+    *,
+    arm_label: str,
+) -> dict[str, Mapping[str, Any]]:
+    mapped: dict[str, Mapping[str, Any]] = {}
+    for idx, row in enumerate(rows):
+        if not isinstance(row, Mapping):
+            raise ScoringValidationError(f"{arm_label}[{idx}] must be a mapping.")
+        qid = row.get("query_id")
+        if not isinstance(qid, str) or not qid.strip():
+            raise ScoringValidationError(f"{arm_label}[{idx}] missing valid query_id.")
+        qid = qid.strip()
+        if qid in mapped:
+            raise ScoringValidationError(f"Duplicate query_id '{qid}' in {arm_label} rows.")
+        mapped[qid] = row
+    return mapped
+
+
 def compare_paired_per_query(
     hybrid_rows: Sequence[Mapping[str, Any]],
     fts_rows: Sequence[Mapping[str, Any]],
@@ -566,8 +622,9 @@ def compare_paired_per_query(
     tie_tolerance: float = 1e-12,
 ) -> dict[str, Any]:
     """Compute per-query Hybrid vs. FTS win/loss/tie counts on answerable queries."""
-    h_map = {r["query_id"]: r for r in hybrid_rows}
-    f_map = {r["query_id"]: r for r in fts_rows}
+    tie_tolerance = _validate_tie_tolerance(tie_tolerance)
+    h_map = _index_rows_unique_by_qid(hybrid_rows, arm_label="hybrid_rows")
+    f_map = _index_rows_unique_by_qid(fts_rows, arm_label="fts_rows")
     if set(h_map.keys()) != set(f_map.keys()):
         raise ScoringValidationError(
             f"Paired query_id sets do not match: {sorted(set(h_map) ^ set(f_map))}."
@@ -736,6 +793,7 @@ def evaluate_paired_comparison(
     config: ScoringConfig = ScoringConfig(),
 ) -> dict[str, Any]:
     """Full deterministic WS-10.6 scoring pipeline: EV-03 parity -> metrics -> lift -> paired stats."""
+    _validate_scoring_config(config)
     parity_checks: Optional[list[dict[str, Any]]] = None
     if hybrid_parity is not None or fts_parity is not None:
         if hybrid_parity is None or fts_parity is None:
@@ -793,6 +851,15 @@ def evaluate_paired_comparison(
     }
 
 
+def _require_finite_ev04_number(value: Any, *, label: str) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ScoringValidationError(f"EV-04 recomputation failed: {label} must be numeric, got {value!r}.")
+    num = float(value)
+    if not math.isfinite(num):
+        raise ScoringValidationError(f"EV-04 recomputation failed: {label} must be finite, got {value!r}.")
+    return num
+
+
 def verify_aggregates_independently(
     paired_report: Mapping[str, Any],
     *,
@@ -820,13 +887,19 @@ def verify_aggregates_independently(
                     raise ScoringValidationError(
                         f"EV-04 recomputation failed: {arm_key}.{m_key} expected {expected!r}, got {reported!r}."
                     )
-            elif abs(float(reported) - expected) > abs_tolerance:
-                raise ScoringValidationError(
-                    f"EV-04 recomputation failed: {arm_key}.{m_key} expected {expected!r}, got {reported!r}."
-                )
+            else:
+                rep_num = _require_finite_ev04_number(reported, label=f"{arm_key}.{m_key}")
+                if abs(rep_num - expected) > abs_tolerance:
+                    raise ScoringValidationError(
+                        f"EV-04 recomputation failed: {arm_key}.{m_key} expected {expected!r}, got {reported!r}."
+                    )
 
-    h_rows = {r["query_id"]: r for r in paired_report["hybrid"]["per_query"]}
-    f_rows = {r["query_id"]: r for r in paired_report["fts"]["per_query"]}
+    h_rows = _index_rows_unique_by_qid(paired_report["hybrid"]["per_query"], arm_label="hybrid.per_query")
+    f_rows = _index_rows_unique_by_qid(paired_report["fts"]["per_query"], arm_label="fts.per_query")
+    if set(h_rows.keys()) != set(f_rows.keys()):
+        raise ScoringValidationError(
+            f"EV-04 recomputation failed: hybrid vs fts per_query query_id mismatch {sorted(set(h_rows) ^ set(f_rows))}."
+        )
     paired_stats = paired_report.get("paired_statistics") or {}
     lift_map = paired_report.get("relative_lift") or {}
     targets_map = paired_report.get("provisional_targets")
@@ -861,12 +934,21 @@ def verify_aggregates_independently(
             )
         if exp_lift.get("absolute_diff") is not None:
             rep_abs = rep_lift.get("absolute_diff")
-            if rep_abs is None or abs(float(rep_abs) - float(exp_lift["absolute_diff"])) > abs_tolerance:
+            if rep_abs is None:
+                raise ScoringValidationError(
+                    f"EV-04 recomputation failed: absolute_diff mismatch for {m_key}."
+                )
+            rep_abs_num = _require_finite_ev04_number(rep_abs, label=f"relative_lift[{m_key}].absolute_diff")
+            if abs(rep_abs_num - float(exp_lift["absolute_diff"])) > abs_tolerance:
                 raise ScoringValidationError(
                     f"EV-04 recomputation failed: absolute_diff mismatch for {m_key}."
                 )
         if exp_lift.get("relative_improvement_pct") is not None:
-            if abs(float(rep_lift["relative_improvement_pct"]) - float(exp_lift["relative_improvement_pct"])) > abs_tolerance:
+            rep_pct_num = _require_finite_ev04_number(
+                rep_lift.get("relative_improvement_pct"),
+                label=f"relative_lift[{m_key}].relative_improvement_pct",
+            )
+            if abs(rep_pct_num - float(exp_lift["relative_improvement_pct"])) > abs_tolerance:
                 raise ScoringValidationError(
                     f"EV-04 recomputation failed: relative_improvement_pct mismatch for {m_key}."
                 )
@@ -890,8 +972,23 @@ def verify_aggregates_independently(
                 f"EV-04 recomputation failed: W/L/T mismatch for {m_key}."
             )
         exp_sign = exact_two_sided_sign_test(wins, losses)
-        rep_p = (rep_stat.get("sign_test") or {}).get("p_value")
-        if rep_p is None or abs(float(rep_p) - float(exp_sign["p_value"])) > abs_tolerance:
+        sign_block = rep_stat.get("sign_test") or {}
+        if sign_block.get("wins") != wins or sign_block.get("losses") != losses:
+            raise ScoringValidationError(
+                f"EV-04 recomputation failed: sign_test W/L mismatch for {m_key}: "
+                f"expected ({wins}, {losses}), got ({sign_block.get('wins')!r}, {sign_block.get('losses')!r})."
+            )
+        if sign_block.get("discordant") is not None and sign_block.get("discordant") != wins + losses:
+            raise ScoringValidationError(
+                f"EV-04 recomputation failed: sign_test.discordant mismatch for {m_key}."
+            )
+        rep_p = sign_block.get("p_value")
+        if rep_p is None:
+            raise ScoringValidationError(
+                f"EV-04 recomputation failed: sign_test p_value mismatch for {m_key}."
+            )
+        rep_p_num = _require_finite_ev04_number(rep_p, label=f"sign_test[{m_key}].p_value")
+        if abs(rep_p_num - float(exp_sign["p_value"])) > abs_tolerance:
             raise ScoringValidationError(
                 f"EV-04 recomputation failed: sign_test p_value mismatch for {m_key}."
             )
@@ -914,11 +1011,33 @@ def verify_aggregates_independently(
                         f"EV-04 recomputation failed: bootstrap_ci.observed_mean_diff for {m_key} expected "
                         f"{exp_obs_diff!r}, got {rep_obs_diff!r}."
                     )
-            elif abs(float(rep_obs_diff) - exp_obs_diff) > abs_tolerance:
+            else:
+                rep_obs_num = _require_finite_ev04_number(rep_obs_diff, label=f"bootstrap_ci[{m_key}].observed_mean_diff")
+                if abs(rep_obs_num - exp_obs_diff) > abs_tolerance:
+                    raise ScoringValidationError(
+                        f"EV-04 recomputation failed: bootstrap_ci.observed_mean_diff for {m_key} expected "
+                        f"{exp_obs_diff!r}, got {rep_obs_diff!r}."
+                    )
+            ci_low = bt.get("ci_low")
+            ci_high = bt.get("ci_high")
+            if exp_obs_diff is not None and (ci_low is None or ci_high is None):
                 raise ScoringValidationError(
-                    f"EV-04 recomputation failed: bootstrap_ci.observed_mean_diff for {m_key} expected "
-                    f"{exp_obs_diff!r}, got {rep_obs_diff!r}."
+                    f"EV-04 recomputation failed: bootstrap_ci bounds missing for {m_key}."
                 )
+            if ci_low is not None and ci_high is not None:
+                ci_low_num = _require_finite_ev04_number(ci_low, label=f"bootstrap_ci[{m_key}].ci_low")
+                ci_high_num = _require_finite_ev04_number(ci_high, label=f"bootstrap_ci[{m_key}].ci_high")
+                if ci_low_num > ci_high_num + abs_tolerance:
+                    raise ScoringValidationError(
+                        f"EV-04 recomputation failed: bootstrap_ci inverted bounds for {m_key}: "
+                        f"ci_low={ci_low!r} > ci_high={ci_high!r}."
+                    )
+                if exp_obs_diff is not None and (
+                    ci_low_num > exp_obs_diff + abs_tolerance or ci_high_num < exp_obs_diff - abs_tolerance
+                ):
+                    raise ScoringValidationError(
+                        f"EV-04 recomputation failed: bootstrap_ci bounds [{ci_low!r}, {ci_high!r}] do not bracket observed_mean_diff={exp_obs_diff!r}."
+                    )
 
     return {"ev04_recomputation_verified": True, "checked_metrics": 4}
 

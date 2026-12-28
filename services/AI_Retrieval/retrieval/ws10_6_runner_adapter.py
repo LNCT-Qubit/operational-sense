@@ -796,6 +796,23 @@ def adapt_ws11_runner_payload(
     """
     if not isinstance(runner_payload, Mapping):
         raise ScoringValidationError("WS-11 runner payload must be a JSON object mapping.")
+    for err_field in ("execution_errors", "unresolved_queries"):
+        raw_val = runner_payload.get(err_field)
+        has_issue = False
+        if isinstance(raw_val, bool):
+            has_issue = raw_val
+        elif isinstance(raw_val, (int, float)):
+            has_issue = (not math.isfinite(float(raw_val))) or float(raw_val) > 0
+        elif isinstance(raw_val, str):
+            has_issue = bool(raw_val.strip())
+        elif isinstance(raw_val, (list, tuple, set, Mapping)):
+            has_issue = len(raw_val) > 0
+        elif raw_val is not None:
+            has_issue = True
+        if has_issue:
+            raise ScoringValidationError(
+                f"WS-11 runner payload contains non-empty '{err_field}': {raw_val!r}."
+            )
     if "hybrid" not in runner_payload or "fts" not in runner_payload:
         raise ScoringValidationError("WS-11 runner payload must include 'hybrid' and 'fts' run lists.")
 
