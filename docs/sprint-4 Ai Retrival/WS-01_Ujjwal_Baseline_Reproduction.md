@@ -93,3 +93,14 @@ All checks below ran cleanly against the unmodified pre-existing codebase (`--ig
   - `python -m retrieval.evaluate --validate-only`: **`exit 0`** (`Dataset OK: 17 queries (sha256 ca331cf1b855...)`).
   - `services/ai-engine` (`python -m pytest tests -q`): **`20 passed`** (`exit 0` on clean `ai-engine` baseline run; note that on Python 3.14 Windows sandbox teardown one run emitted a benign post-test `ctypes`/`colorama` console-handle warning / teardown status `-1073741819` after all `20` tests passed).
 - **Live Component Boundary:** Still strictly **offline (`E2`) / static (`E1`)** only; shared `WS-03` PostgreSQL parity (`E4`) and real `intfloat/multilingual-e5-small` inference (`E3`) are not claimed in this environment.
+
+---
+
+## 8. Addendum — Current Pre-Commit State Reconciliation (`Sprint-4-Ai-Retrival`, `02da22a` + Local Remediation)
+
+- **Branch / HEAD:** `Sprint-4-Ai-Retrival` at `02da22ad2aafb82728d9abb20ff2ea8457bd057b` (`feat(ws10-4a): complete first-pass human labeling EQ-01 to EQ-32`), plus uncommitted post-`02da22a` Ujjwal verification, `EV-05`/`EV-06` remediation, and ledger updates.
+- **Verified Sprint 4 & AI Engine Suites (`E2`):**
+  - Targeted `9` Sprint 4 test files (`test_ws10_*`, `test_ws14_demo_queries.py`, `test_sprint4_*`): **`84 passed` (`EXIT 0`)**.
+  - `services/ai-engine/tests`: **`20 passed` (`EXIT 0`)**.
+  - Full `services/AI_Retrieval/tests` directory check still halts collection (`EXIT 2`) on the same pre-existing Sprint 3 error documented in Section 4 (`tests/test_sprint3_retrieval_integration.py:12` `ImportError: cannot import name 'BACKGROUND_NOTICE' from 'retrieval.search'`).
+- **Remaining External Dependency:** Shared `WS-03` PostgreSQL 16 + `pgvector` database and live `intfloat/multilingual-e5-small` execution remain blocked on Domain 5 / Udit shared parity (`E4`).
