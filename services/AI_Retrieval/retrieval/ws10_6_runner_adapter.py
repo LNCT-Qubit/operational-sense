@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import sys
 from pathlib import Path
 from typing import Any, Mapping, Optional, Sequence
@@ -215,6 +216,118 @@ def _subgroup_summary(
     return out
 
 
+def _percentile_sorted(sorted_vals: Sequence[float], q: float) -> float:
+    """Nearest-rank quantile over non-empty ascending finite numeric values."""
+    idx = max(0, min(len(sorted_vals) - 1, math.ceil(q * len(sorted_vals)) - 1))
+    return float(sorted_vals[idx])
+
+
+def _validate_latency_samples(raw: Any, *, query_id: Any, field_name: str) -> list[float]:
+    """Validate scalar or non-empty sequence of non-negative finite millisecond measurements."""
+    if raw is None:
+        return []
+    seq = list(raw) if isinstance(raw, (list, tuple)) else [raw]
+    if isinstance(raw, (list, tuple)) and not seq:
+        raise ScoringValidationError(f"{query_id}: {field_name} must not be empty when provided.")
+    out: list[float] = []
+    for val in seq:
+        if isinstance(val, bool) or not isinstance(val, (int, float)) or not math.isfinite(float(val)) or float(val) < 0:
+            raise ScoringValidationError(
+                f"{query_id}: {field_name} must be non-negative finite number(s), got {val!r}."
+            )
+        out.append(float(val))
+    return out
+
+
+def _empty_or_stats(vals: Sequence[float]) -> dict[str, Any]:
+    if not vals:
+        return {"n": 0, "p50_ms": None, "p95_ms": None, "mean_ms": None}
+    s = sorted(vals)
+    return {
+        "n": len(s),
+        "p50_ms": _percentile_sorted(s, 0.50),
+        "p95_ms": _percentile_sorted(s, 0.95),
+        "mean_ms": sum(s) / len(s),
+    }
+
+
+def summarize_arm_latency_ms(
+    hybrid_runs: Sequence[Mapping[str, Any]],
+    fts_runs: Sequence[Mapping[str, Any]],
+    *,
+    query_ids: Optional[Sequence[str]] = None,
+) -> dict[str, Any]:
+    """Summarize optional overall, warm, and cold per-query latencies (p50 / p95 / mean) for EV-06."""
+    wanted = set(query_ids) if query_ids is not None else None
+
+    def _stats(runs: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+        all_vals: list[float] = []
+        warm_vals: list[float] = []
+        cold_vals: list[float] = []
+        for r in runs:
+            qid = r.get("query_id")
+            if wanted is not None and qid not in wanted:
+                continue
+            phase = r.get("latency_phase")
+            if phase is not None:
+                if not isinstance(phase, str) or phase.strip().lower() not in ("warm", "cold"):
+                    raise ScoringValidationError(
+                        f"{qid}: latency_phase must be 'warm' or 'cold', got {phase!r}."
+                    )
+                phase = phase.strip().lower()
+
+            base = _validate_latency_samples(r.get("latency_ms"), query_id=qid, field_name="latency_ms")
+            warm = _validate_latency_samples(r.get("warm_latency_ms"), query_id=qid, field_name="warm_latency_ms")
+            cold = _validate_latency_samples(r.get("cold_latency_ms"), query_id=qid, field_name="cold_latency_ms")
+
+            if phase == "warm":
+                warm.extend(base)
+            elif phase == "cold":
+                cold.extend(base)
+            all_vals.extend(base or (warm + cold))
+            warm_vals.extend(warm)
+            cold_vals.extend(cold)
+
+        overall_s = _empty_or_stats(all_vals)
+        return {
+            **overall_s,
+            "warm": _empty_or_stats(warm_vals),
+            "cold": _empty_or_stats(cold_vals),
+        }
+
+    h_lat = _stats(hybrid_runs)
+    f_lat = _stats(fts_runs)
+    return {
+        "available": (h_lat["n"] > 0 or f_lat["n"] > 0),
+        "warm_available": (h_lat["warm"]["n"] > 0 or f_lat["warm"]["n"] > 0),
+        "cold_available": (h_lat["cold"]["n"] > 0 or f_lat["cold"]["n"] > 0),
+        "hybrid": h_lat,
+        "fts": f_lat,
+    }
+
+
+def _normalize_execution_metadata(execution_metadata: Optional[Mapping[str, Any]]) -> dict[str, Any]:
+    """Normalize EV-06 hardware & query-embedding-time metadata without inventing missing claims."""
+    if execution_metadata is None:
+        return {"hardware_spec": None, "includes_query_embedding_time": None}
+    if not isinstance(execution_metadata, Mapping):
+        raise ScoringValidationError("execution_metadata must be a mapping when provided.")
+    hw = execution_metadata.get("hardware_spec")
+    if hw is not None:
+        if not isinstance(hw, str) or not hw.strip():
+            raise ScoringValidationError(f"hardware_spec must be a non-empty string or None, got {hw!r}.")
+        hw = hw.strip()
+    inc_emb = execution_metadata.get("includes_query_embedding_time")
+    if inc_emb is not None and not isinstance(inc_emb, bool):
+        raise ScoringValidationError(
+            f"includes_query_embedding_time must be bool or None, got {inc_emb!r}."
+        )
+    return {
+        "hardware_spec": hw,
+        "includes_query_embedding_time": inc_emb,
+    }
+
+
 def score_benchmark_runs(
     labels_bundle: Mapping[str, Any],
     hybrid_runs: Sequence[Mapping[str, Any]],
@@ -226,6 +339,7 @@ def score_benchmark_runs(
     require_adjudicated: bool = False,
     tie_break_key: str = "case_reference",
     config: ScoringConfig = ScoringConfig(),
+    execution_metadata: Optional[Mapping[str, Any]] = None,
 ) -> dict[str, Any]:
     """Score paired Hybrid vs. FTS runs using WS-10.6 metrics, EV-03 parity, and §15.7 breakdowns."""
     if (
@@ -334,6 +448,12 @@ def score_benchmark_runs(
         config=config,
     )
     ev04_check = verify_aggregates_independently(paired)
+    exec_meta = _normalize_execution_metadata(execution_metadata)
+    latency_summary = summarize_arm_latency_ms(
+        hybrid_runs,
+        fts_runs,
+        query_ids=[q["query_id"] for q in selected],
+    )
     behavior_summary = (
         evaluate_behavior_traps(behavior_qs, h_by_id, f_by_id, evaluation_org_id=eval_org_id)
         if behavior_qs
@@ -360,6 +480,13 @@ def score_benchmark_runs(
         ),
         "no_match_ranking_queries": no_match_queries,
         "behavior_traps": behavior_summary,
+        "latency_metrics": latency_summary,
+        "execution_metadata": exec_meta,
+        "provenance_hashes": {
+            "query_bank_sha256": query_bank.get("query_bank_sha256"),
+            "corpus_snapshot_sha256": corpus_snapshot.get("corpus_snapshot_sha256"),
+            "adjudicated_bundle_sha256": labels_bundle.get("adjudicated_bundle_sha256"),
+        },
     }
 
 
@@ -402,18 +529,56 @@ def render_sprint4_evaluation_report_markdown(
         else f"PROVISIONAL / NOT FROZEN ({overall.get('protocol_status')}, split={report.get('split_filter')})"
     )
 
+    def _fmt_arm_lat(arm_lat: Mapping[str, Any]) -> str:
+        if not arm_lat or not arm_lat.get("n"):
+            return "Not recorded"
+        w = arm_lat.get("warm") or {}
+        c = arm_lat.get("cold") or {}
+        if w.get("n") or c.get("n"):
+            w_s = f"warm(p50={w['p50_ms']:.2f}ms, p95={w['p95_ms']:.2f}ms, n={w['n']})" if w.get("n") else "warm=Not recorded"
+            c_s = f"cold(p50={c['p50_ms']:.2f}ms, p95={c['p95_ms']:.2f}ms, n={c['n']})" if c.get("n") else "cold=Not recorded"
+            return f"p50={arm_lat['p50_ms']:.2f}ms, p95={arm_lat['p95_ms']:.2f}ms (n={arm_lat['n']}; {w_s}; {c_s})"
+        return f"p50={arm_lat['p50_ms']:.2f}ms, p95={arm_lat['p95_ms']:.2f}ms (n={arm_lat['n']}; warm/cold split not recorded)"
+
+    computed_latency_str = latency_summary
+    if computed_latency_str is None:
+        lat = report.get("latency_metrics") or {}
+        if lat.get("available"):
+            hl, fl = lat.get("hybrid") or {}, lat.get("fts") or {}
+            computed_latency_str = f"Hybrid: `{_fmt_arm_lat(hl)}` | FTS: `{_fmt_arm_lat(fl)}`"
+
+    exec_meta = report.get("execution_metadata") or {}
+    hw_str = exec_meta.get("hardware_spec") or "Not recorded"
+    inc_emb = exec_meta.get("includes_query_embedding_time")
+    inc_emb_str = "Not recorded" if inc_emb is None else str(bool(inc_emb))
+    prov = report.get("provenance_hashes") or {}
+    prov_str = (
+        f"query_bank={str(prov.get('query_bank_sha256') or 'N/A')[:12]}, "
+        f"corpus={str(prov.get('corpus_snapshot_sha256') or 'N/A')[:12]}, "
+        f"labels={str(prov.get('adjudicated_bundle_sha256') or 'provisional')[:12]}"
+    )
+
+    primary_k = overall["hybrid"].get("primary_mrr_k", 3)
+    mrr_window_note = (
+        "`MRR@3` primary per Sprint 4 specification; `mrr_at_10` retained as supplementary diagnostic only"
+        if primary_k == 3
+        else f"`MRR@{primary_k}` primary; `mrr_at_3` and `mrr_at_10` reported transparently"
+    )
     lines = [
         "# Sprint 4 Retrieval Evaluation Report (EV-06 Format)",
         "",
         f"- **Governance Status:** `{status_banner}`",
         f"- **Split Evaluated:** `{report.get('split_filter')}` (`require_adjudicated={report.get('require_adjudicated')}`)",
         f"- **Baseline Arm:** {baseline_label}",
-        f"- **Primary MRR Window:** `MRR@{overall['hybrid'].get('primary_mrr_k', 3)}` (`MRR@3` primary per Sprint 4 specification; `mrr_at_10` retained as supplementary diagnostic only)",
+        f"- **Primary MRR Window:** `MRR@{primary_k}` ({mrr_window_note})",
         f"- **EV-03 Candidate Parity Verified:** `{overall.get('ev03_parity_verified')}`",
         f"- **EV-04 Independent Recomputation Verified:** `{report.get('ev04_recomputation_verified', True)}`",
+        f"- **Provenance Digests (`EV-05`):** `{prov_str}`",
         f"- **Corpus Snapshot / Exclusions:** {corpus_summary or 'See manifest (synthetic corpus; team-labelled)'}",
         f"- **WS-10.5 Adjudication Summary:** {adjudication_summary or 'See WS-10.5 adjudication log'}",
-        f"- **Latency (p50 / p95):** {latency_summary or 'Pending live PostgreSQL + E5 timing from WS-11'}",
+        f"- **Latency (p50 / p95):** {computed_latency_str or 'Pending live PostgreSQL + E5 timing from WS-11'}",
+        f"- **Execution Hardware (`EV-06`):** `{_fmt_md_cell(hw_str)}`",
+        f"- **Query Embedding Time Included (`EV-06`):** `{inc_emb_str}`",
         "",
         "## 1. Overall Aggregates, Lift & Paired Statistics (`§15.4`, `§15.7`)",
         "",
@@ -560,11 +725,51 @@ def render_sprint4_evaluation_report_markdown(
     split_val = report.get("split_filter", "unknown")
     n_ranking = overall["hybrid"].get("n_total_queries", len(h_by_q))
     n_ans = overall["hybrid"].get("n_answerable", 0)
+
+    miss_rows = [
+        qid
+        for qid in sorted(h_by_q)
+        if h_by_q[qid]["is_answerable"] and (h_by_q[qid]["hit_at_3"] == 0.0 or f_by_q[qid]["hit_at_3"] == 0.0)
+    ]
+    failed_bt_rows = [
+        row
+        for row in (bt_per_q or [])
+        if not ((row.get("hybrid") or {}).get("passed") and (row.get("fts") or {}).get("passed"))
+    ]
+    lines.extend([
+        "",
+        "## 4b. Error Analysis (Ranking Top-3 Misses & Behavior Trap Failures)",
+        "",
+    ])
+    if not miss_rows and not failed_bt_rows:
+        lines.append("- Zero top-3 misses (`Hit@3 == 0`) or behavior trap failures in this evaluated run.")
+    else:
+        lines.extend([
+            "| Query ID | Failure Scope | Expected R(q) / Rule | Hybrid Observed | FTS Observed |",
+            "|---|---|---|---|---|",
+        ])
+        for qid in miss_rows:
+            hq, fq = h_by_q[qid], f_by_q[qid]
+            qm = meta_map.get(qid) or {}
+            rq_s = _fmt_id_list(qm.get("relevant_ids"), empty_text="[]") if qm else "Unavailable"
+            arm_miss = "Hybrid + FTS" if (hq["hit_at_3"] == 0.0 and fq["hit_at_3"] == 0.0) else ("Hybrid" if hq["hit_at_3"] == 0.0 else "FTS")
+            lines.append(
+                f"| `{qid}` | Top-3 Miss ({arm_miss}) | `{rq_s}` | `{_fmt_id_list(hq.get('ranked_top10'))}` | `{_fmt_id_list(fq.get('ranked_top10'))}` |"
+            )
+        for row in sorted(failed_bt_rows, key=lambda x: str(x.get("query_id", ""))):
+            hy = row.get("hybrid") or {}
+            ft = row.get("fts") or {}
+            lines.append(
+                f"| `{row.get('query_id', 'Unavailable')}` | Behavior Trap Failure | `{_fmt_md_cell(row.get('query_category', 'behavior'))}` | "
+                f"`pass={hy.get('passed')}` ({_fmt_md_cell(hy.get('reason', ''))}) | `pass={ft.get('passed')}` ({_fmt_md_cell(ft.get('reason', ''))}) |"
+            )
+
     lines.extend([
         "",
         "## 5. Limitations & Governance (`§15.7`, `§16`)",
         "",
         f"- Synthetic evaluation corpus (`030_seed_kb_v2_adapted.sql`), evaluated split `{split_val}` (`{n_ranking}` ranking queries: `{n_ans}` answerable, `{n_empty_agg}` empty `R(q)`; `{n_beh}` behavior queries), and team-labelled ground truth unless `OD-11` practitioner review is completed.",
+        f"- Small-sample limitation (`Master Plan v3.1` §15.4 / `R-07`): `{n_ans}` answerable ranking queries indicate direction only, not precise effect size; no post-freeze label, query, or threshold tuning is permitted (`EV-07`).",
         "",
     ])
     return "\n".join(lines)
@@ -647,7 +852,7 @@ def adapt_ws11_runner_payload(
                     "score_type": item.get("score_type") or ("vector_similarity" if arm_name == "hybrid" else "fts_rank"),
                 })
 
-            converted.append({
+            conv_row = {
                 "query_id": qid.strip(),
                 "organization_id": str(org_id),
                 "filters": dict(row.get("filters") or {}),
@@ -656,7 +861,11 @@ def adapt_ws11_runner_payload(
                 "returned_rows_meta": list(row.get("returned_rows_meta") or []),
                 "mode": row.get("mode", arm_name),
                 "fallback_used": row.get("fallback_used"),
-            })
+            }
+            for opt_key in ("latency_ms", "warm_latency_ms", "cold_latency_ms", "latency_phase"):
+                if opt_key in row:
+                    conv_row[opt_key] = row[opt_key]
+            converted.append(conv_row)
         return converted
 
     return (
@@ -688,6 +897,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     p_score.add_argument("--primary-mrr-k", type=int, default=3)
     p_score.add_argument("--tie-break", choices=("case_reference", "case_id"), default="case_reference")
     p_score.add_argument("--require-adjudicated", action="store_true")
+    p_score.add_argument("--hardware-spec", default=None)
+    p_score.add_argument("--query-embedding-time-included", choices=("true", "false", "unknown"), default="unknown")
+    p_score.add_argument("--baseline-label", default="PostgreSQL FTS (pending OD-05 confirmation)")
+    p_score.add_argument("--corpus-summary", default=None)
+    p_score.add_argument("--adjudication-summary", default=None)
     p_score.add_argument("--out", type=Path, default=None)
     p_score.add_argument("--markdown-out", type=Path, default=None)
 
@@ -700,6 +914,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             h_runs = _load_runs_payload(args.hybrid)
             f_runs = _load_runs_payload(args.fts)
             cfg = ScoringConfig(primary_mrr_k=args.primary_mrr_k)
+            inc_map = {"true": True, "false": False, "unknown": None}
             report = score_benchmark_runs(
                 labels,
                 h_runs,
@@ -710,6 +925,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 require_adjudicated=args.require_adjudicated,
                 tie_break_key=args.tie_break,
                 config=cfg,
+                execution_metadata={
+                    "hardware_spec": args.hardware_spec,
+                    "includes_query_embedding_time": inc_map[args.query_embedding_time_included],
+                },
             )
         except (OSError, json.JSONDecodeError, ScoringValidationError) as exc:
             print(json.dumps({"scored": False, "error": str(exc)}, indent=2))
@@ -721,7 +940,15 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             args.out.write_text(rendered + "\n", encoding="utf-8")
         if args.markdown_out is not None:
             args.markdown_out.parent.mkdir(parents=True, exist_ok=True)
-            args.markdown_out.write_text(render_sprint4_evaluation_report_markdown(report), encoding="utf-8")
+            args.markdown_out.write_text(
+                render_sprint4_evaluation_report_markdown(
+                    report,
+                    baseline_label=args.baseline_label,
+                    corpus_summary=args.corpus_summary,
+                    adjudication_summary=args.adjudication_summary,
+                ),
+                encoding="utf-8",
+            )
         print(rendered)
         return 0
     return 1

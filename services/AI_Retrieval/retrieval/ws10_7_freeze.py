@@ -75,6 +75,18 @@ def _is_draft_status(val: object) -> bool:
     return (not s) or ("DRAFT" in s) or ("PROVISIONAL" in s) or ("NOT_FROZEN" in s) or ("PENDING" in s)
 
 
+_UNPINNED_REVISIONS = frozenset({"unpinned", "unknown", "tbd", "none", "pending", "latest", "main", "master"})
+
+
+def _normalize_model_revision(rev: Optional[str]) -> Optional[str]:
+    if rev is None or not isinstance(rev, str):
+        return None
+    cleaned = rev.strip()
+    if not cleaned or cleaned.lower() in _UNPINNED_REVISIONS:
+        return None
+    return cleaned
+
+
 def check_g3_readiness(
     *,
     protocol_path: Path = DEFAULT_WS10_1_DOC,
@@ -90,6 +102,7 @@ def check_g3_readiness(
     shared_ws03_verified: bool = False,
     baseline_sql_locked: bool = False,
     baseline_sql_path: Optional[Path] = None,
+    embedding_model_revision: Optional[str] = None,
     primary_mrr_k: int = 3,
     tie_break_rule: str = "case_reference",
     top_k_depth: int = 10,
@@ -105,6 +118,12 @@ def check_g3_readiness(
     for od in required_ods:
         if not approvals.get(od, False):
             blockers.append(f"Open decision {od} is not formally approved.")
+
+    pinned_rev = _normalize_model_revision(embedding_model_revision)
+    if pinned_rev is None:
+        blockers.append(
+            "OD-09 / EV-05 embedding model revision is not pinned to a concrete revision hash (obtain actual HF revision from Udit / WS-08 provenance)."
+        )
 
     if not shared_ws03_verified:
         blockers.append("Shared WS-03 primary database & WS-08 vector parity not verified.")
@@ -197,11 +216,13 @@ def check_g3_readiness(
         "g3_ready": len(blockers) == 0,
         "blockers": blockers,
         "approvals": {od: bool(approvals.get(od, False)) for od in required_ods},
+        "od09_revision_pinned": pinned_rev is not None,
         "shared_ws03_verified": shared_ws03_verified,
         "baseline_sql_locked": baseline_sql_locked,
         "environment": {
             "git_commit_sha": _git_head_sha(repo_root),
             "embedding_model": DEFAULT_MODEL,
+            "embedding_model_revision": pinned_rev,
             "embedding_dimension": DEFAULT_DIMENSION,
             "text_builder_version": TEXT_BUILDER_VERSION,
             "primary_mrr_k": primary_mrr_k,
@@ -228,6 +249,7 @@ def build_g3_freeze_manifest(
     shared_ws03_verified: bool = False,
     baseline_sql_locked: bool = False,
     baseline_sql_path: Optional[Path] = None,
+    embedding_model_revision: Optional[str] = None,
     primary_mrr_k: int = 3,
     tie_break_rule: str = "case_reference",
     top_k_depth: int = 10,
@@ -246,10 +268,12 @@ def build_g3_freeze_manifest(
         adapter_path=adapter_path,
         labeling_path=labeling_path,
         adjudication_path=adjudication_path,
+        query_bank_audit_path=query_bank_audit_path,
         approvals=approvals,
         shared_ws03_verified=shared_ws03_verified,
         baseline_sql_locked=baseline_sql_locked,
         baseline_sql_path=baseline_sql_path,
+        embedding_model_revision=embedding_model_revision,
         primary_mrr_k=primary_mrr_k,
         tie_break_rule=tie_break_rule,
         top_k_depth=top_k_depth,
@@ -290,6 +314,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     p_frz.add_argument("--shared-ws03-verified", action="store_true")
     p_frz.add_argument("--baseline-sql-locked", action="store_true")
     p_frz.add_argument("--baseline-sql", type=Path, default=None)
+    p_frz.add_argument("--model-revision", default=None, help="Actual pinned HF embedding model revision hash (OD-09 / EV-05)")
     p_frz.add_argument("--primary-mrr-k", type=int, default=3, choices=(3, 10))
     p_frz.add_argument("--tie-break", default="case_reference", choices=("case_reference", "case_id"))
     p_frz.add_argument("--out", type=Path, required=True)
@@ -302,7 +327,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             "g3_ready": rep["g3_ready"],
             "blockers": rep["blockers"],
             "approvals": rep["approvals"],
+            "od09_revision_pinned": rep["od09_revision_pinned"],
             "git_commit_sha": rep["environment"]["git_commit_sha"],
+            "embedding_model_revision": rep["environment"]["embedding_model_revision"],
             "primary_mrr_k": rep["environment"]["primary_mrr_k"],
             "tie_break_rule": rep["environment"]["tie_break_rule"],
             "migration_count": len(rep["environment"]["ordered_migrations"]),
@@ -323,6 +350,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 shared_ws03_verified=args.shared_ws03_verified,
                 baseline_sql_locked=args.baseline_sql_locked,
                 baseline_sql_path=args.baseline_sql,
+                embedding_model_revision=args.model_revision,
                 primary_mrr_k=args.primary_mrr_k,
                 tie_break_rule=args.tie_break,
             )

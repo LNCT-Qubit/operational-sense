@@ -17,6 +17,7 @@ from retrieval.ws10_4a_labeling import (
 from retrieval.ws10_5_adjudication import (
     AdjudicationError,
     apply_third_reviewer_adjudications,
+    check_ws10_5_readiness,
     compute_cohens_kappa,
     load_second_labeler_csv,
     main as ws10_5_cli_main,
@@ -255,6 +256,8 @@ class WS105AdjudicationTests(unittest.TestCase):
                 seeded_expected_by_query={"EQ-01": ["CASE-PUMP-001"]},
             )
             self.assertEqual(with_seed_diff["seeded_labels_changed_count"], 32)
+            md_with_seed = render_adjudication_report_markdown(with_seed_diff)
+            self.assertIn("Seeded Labels Changed Count (§15.6 / `EV-02`): `32`", md_with_seed)
 
     def test_load_second_labeler_csv_rejects_empty_repo_csv_and_bridges_valid_csv(self):
         repo_csv = Path(__file__).resolve().parents[3] / "docs" / "sprint-4 Ai Retrival" / "WS-10.4b_Independent_Labels.csv"
@@ -311,6 +314,81 @@ class WS105AdjudicationTests(unittest.TestCase):
             )
             merged_ds = json.loads(merged_p.read_text(encoding="utf-8"))
             self.assertTrue(merged_ds["ready_for_g3_freeze"])
+
+    def test_ws10_5_check_readiness_confirms_first_labeler_complete_and_flags_empty_second_csv(self):
+        rep = check_ws10_5_readiness()
+        self.assertTrue(rep["first_labeler_ready"])
+        self.assertEqual(rep["first_labeler_counts"]["ranking_labeled"], 32)
+        self.assertFalse(rep["second_labeler_ready"])
+        self.assertFalse(rep["ws10_5_merge_ready"])
+        self.assertEqual(ws10_5_cli_main(["check-readiness"]), 1)
+
+        by_cls = {}
+        for c in self.corpus["eligible_cases"]:
+            by_cls.setdefault(c["equipment_class_id"], []).append(c["case_reference"])
+        with tempfile.TemporaryDirectory() as tmp:
+            c2 = Path(tmp) / "ws10_4b_ready.csv"
+            with c2.open("w", encoding="utf-8", newline="") as handle:
+                writer = csv.DictWriter(
+                    handle,
+                    fieldnames=["query_id", "case_id", "relevance_label", "rationale", "labeler_id", "labeled_at_utc"],
+                )
+                writer.writeheader()
+                for q in self.qbank["queries"]:
+                    if q["track"] != "ranking":
+                        continue
+                    writer.writerow({
+                        "query_id": q["query_id"],
+                        "case_id": by_cls[q["equipment_class_id"]][0],
+                        "relevance_label": "1",
+                        "rationale": "Fixture independent match",
+                        "labeler_id": "Ashi Jain",
+                        "labeled_at_utc": "2026-12-26T00:00:00+00:00",
+                    })
+            self.assertEqual(ws10_5_cli_main(["check-readiness", "--second-csv", str(c2)]), 0)
+
+    def test_adjudicate_cli_compare_seed_sql_computes_seeded_changes_post_lock(self):
+        from retrieval.ws10_4a_labeling import DEFAULT_SEED_SQL
+
+        with tempfile.TemporaryDirectory() as tmp:
+            td = Path(tmp)
+            adj_p = td / "adjudicated_with_seed.json"
+            rep_p = td / "adj_with_seed.md"
+            dec_p = td / "decisions.json"
+            merged_p = td / "merged.json"
+            base_labels = json.loads(DEFAULT_LABELS_PATH.read_text(encoding="utf-8"))
+            s1 = _make_reviewed_set(base_labels, self.corpus, labeler="Ujjwal Pandey", override_eq01=[])
+            s1["queries"][0]["empty_relevance_confirmed"] = True
+            s2 = _make_reviewed_set(base_labels, self.corpus, labeler="Ashi Jain")
+            merged = merge_independent_label_sets(s1, s2, query_bank=self.qbank, corpus_snapshot=self.corpus)
+            merged_p.write_text(json.dumps(merged), encoding="utf-8")
+            dec_p.write_text(
+                json.dumps([
+                    {
+                        "query_id": "EQ-01",
+                        "third_reviewer_id": "Udit Raghuwanshi",
+                        "resolved_relevant_case_references": [],
+                        "empty_relevance_confirmed": True,
+                        "resolution_reason": "Post-lock test adjudication.",
+                    }
+                ]),
+                encoding="utf-8",
+            )
+            rc = ws10_5_cli_main([
+                "adjudicate",
+                "--merged", str(merged_p),
+                "--decisions", str(dec_p),
+                "--compare-seed-sql", str(DEFAULT_SEED_SQL),
+                "--out", str(adj_p),
+                "--report-out", str(rep_p),
+            ])
+            self.assertEqual(rc, 0)
+            out_data = json.loads(adj_p.read_text(encoding="utf-8"))
+            self.assertIsInstance(out_data.get("seeded_labels_changed_count"), int)
+            self.assertIn(
+                f"Seeded Labels Changed Count (§15.6 / `EV-02`): `{out_data['seeded_labels_changed_count']}`",
+                rep_p.read_text(encoding="utf-8"),
+            )
 
 
 if __name__ == "__main__":

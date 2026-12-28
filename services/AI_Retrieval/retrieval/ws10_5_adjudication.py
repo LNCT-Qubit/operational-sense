@@ -24,9 +24,13 @@ from .ws10_4a_labeling import (
     DEFAULT_CORPUS_SNAPSHOT_PATH,
     DEFAULT_LABELS_PATH,
     DEFAULT_QUERY_BANK_PATH,
+    DEFAULT_SEED_SQL,
     EXPECTED_LABELER_ID,
     PROTOCOL_VERSION,
+    SPRINT4_DOCS_DIR,
+    LabelingValidationError,
     _scan_forbidden_contamination,
+    _split_sql_values,
     apply_review_judgments_to_dataset,
     build_provisional_labeling_dataset,
     canonical_sha256,
@@ -34,6 +38,7 @@ from .ws10_4a_labeling import (
 )
 
 EXPECTED_SECOND_LABELER_ID = "Ashi Jain"
+DEFAULT_SECOND_CSV_PATH = SPRINT4_DOCS_DIR / "WS-10.4b_Independent_Labels.csv"
 _FORBIDDEN_THIRD_REVIEWER_TOKEN_RE = re.compile(r"\b(?:ai|llm|auto|model|seed|bot)\b", re.I)
 
 
@@ -431,6 +436,8 @@ def render_adjudication_report_markdown(merged_bundle: Mapping[str, Any]) -> str
     kp = ag["pairwise_binary_kappa"]
     kappa_str = f"{kp['kappa']:.4f}" if kp.get("computable") else f"N/A ({kp.get('note')})"
     pct_str = f"{kp['percent_agreement'] * 100:.2f}%" if kp.get("percent_agreement") is not None else "N/A"
+    seed_chg = merged_bundle.get("seeded_labels_changed_count")
+    seed_chg_str = f"`{seed_chg}`" if seed_chg is not None else "`Not compared` *(computed only post-adjudication via seeded_expected_by_query)*"
 
     lines = [
         "# WS-10.5 — Dual-Labeller Comparison & Third-Reviewer Adjudication Report",
@@ -448,6 +455,7 @@ def render_adjudication_report_markdown(merged_bundle: Mapping[str, Any]) -> str
         f"- Disagreements / Unresolved: `{ag['disagreements_or_unresolved']}`",
         f"- Pairwise Binary Percent Agreement: `{pct_str}`",
         f"- Pairwise Cohen's Kappa: `{kappa_str}`",
+        f"- Seeded Labels Changed Count (§15.6 / `EV-02`): {seed_chg_str}",
         "",
         "## Adjudication Log",
         "",
@@ -759,14 +767,117 @@ def load_second_labeler_csv(
     return converted
 
 
+def extract_seed_expected_for_adjudication(
+    seed_sql_path: Path = DEFAULT_SEED_SQL,
+) -> dict[str, list[str]]:
+    """Extract seeded expected_case_references strictly for post-adjudication diff counting (§15.6 / EV-02)."""
+    sql = Path(seed_sql_path).read_text(encoding="utf-8")
+    sec5_idx = sql.find("-- 5. Sprint 4 Held-Out Benchmark Queries")
+    if sec5_idx < 0:
+        raise AdjudicationError("Section 5 sprint4_eval_query block not found in seed SQL.")
+    sec5_sql = sql[sec5_idx:]
+    pat = re.compile(
+        r"INSERT INTO sprint4_eval_query\s*\((.*?)\)\s*VALUES\s*\((.*?)\)\s*ON CONFLICT",
+        re.S,
+    )
+    case_ref_re = re.compile(r"\bCASE-[A-Z]+-\d{3}\b")
+    out: dict[str, list[str]] = {}
+    for m in pat.finditer(sec5_sql):
+        cols = [c.strip() for c in m.group(1).split(",")]
+        vals = _split_sql_values(m.group(2))
+        if len(cols) != len(vals):
+            raise AdjudicationError(f"Column/value mismatch in sprint4_eval_query: {len(cols)} vs {len(vals)}")
+        rec = dict(zip(cols, vals))
+        qid = rec.get("query_id")
+        if qid:
+            out[qid] = sorted(set(case_ref_re.findall(rec.get("expected_case_references") or "")))
+    return out
+
+
 def _write_json(path: Path, payload: Mapping[str, Any] | Sequence[Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
 
+def check_ws10_5_readiness(
+    *,
+    first_labels_path: Path = DEFAULT_LABELS_PATH,
+    second_labels_json_path: Optional[Path] = None,
+    second_labels_csv_path: Path = DEFAULT_SECOND_CSV_PATH,
+    query_bank_path: Path = DEFAULT_QUERY_BANK_PATH,
+    corpus_snapshot_path: Path = DEFAULT_CORPUS_SNAPSHOT_PATH,
+) -> dict[str, Any]:
+    """Check whether WS-10.4a and WS-10.4b inputs are both complete for WS-10.5 merge."""
+    qbank = json.loads(Path(query_bank_path).read_text(encoding="utf-8"))
+    corpus = json.loads(Path(corpus_snapshot_path).read_text(encoding="utf-8"))
+    blockers: list[str] = []
+
+    first_ready = False
+    first_counts: Optional[dict[str, Any]] = None
+    try:
+        first_ds = json.loads(Path(first_labels_path).read_text(encoding="utf-8"))
+        val = validate_labeling_dataset(
+            first_ds,
+            query_bank=qbank,
+            corpus_snapshot=corpus,
+            require_all_ranking_labeled=True,
+        )
+        first_ready = bool(val["ready_for_ws10_5_adjudication"])
+        first_counts = dict(val["counts"])
+    except (OSError, json.JSONDecodeError, LabelingValidationError) as exc:
+        blockers.append(f"WS-10.4a first-pass labels incomplete/invalid: {exc}")
+
+    second_ready = False
+    second_source = str(second_labels_json_path or second_labels_csv_path)
+    try:
+        if second_labels_json_path is not None:
+            second_ds = json.loads(Path(second_labels_json_path).read_text(encoding="utf-8"))
+            _validate_primary_set(
+                second_ds,
+                expected_labeler=str(second_ds.get("labeler_id") or EXPECTED_SECOND_LABELER_ID),
+                query_bank=qbank,
+                corpus_snapshot=corpus,
+            )
+        else:
+            second_ds = load_second_labeler_csv(
+                second_labels_csv_path,
+                query_bank=qbank,
+                corpus_snapshot=corpus,
+                allow_incomplete_preview=False,
+            )
+        incomplete_second = [
+            q["query_id"]
+            for q in second_ds["queries"]
+            if q.get("track") == "ranking" and (q.get("labeling_status") != "LABELED" or q.get("human_reviewed") is not True)
+        ]
+        if incomplete_second:
+            raise AdjudicationError(f"WS-10.4b incomplete on queries: {incomplete_second}")
+        second_ready = True
+    except (OSError, json.JSONDecodeError, AdjudicationError, LabelingValidationError) as exc:
+        blockers.append(f"WS-10.4b second-reviewer labels incomplete/missing ({second_source}): {exc}")
+
+    return {
+        "ws10_5_merge_ready": first_ready and second_ready and len(blockers) == 0,
+        "first_labeler_ready": first_ready,
+        "first_labeler_counts": first_counts,
+        "second_labeler_ready": second_ready,
+        "second_labeler_source": second_source,
+        "third_reviewer_rule": "Must be a distinct human reviewer (neither Ujjwal Pandey nor Ashi Jain) if any disagreement or UNRESOLVED occurs.",
+        "blockers": blockers,
+    }
+
+
 def main(argv: Optional[Sequence[str]] = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
+
+    p_ready = sub.add_parser("check-readiness", help="Check whether WS-10.4a and WS-10.4b inputs are ready for WS-10.5 merge")
+    p_ready.add_argument("--first", type=Path, default=DEFAULT_LABELS_PATH)
+    ready_sec = p_ready.add_mutually_exclusive_group(required=False)
+    ready_sec.add_argument("--second", type=Path, default=None)
+    ready_sec.add_argument("--second-csv", type=Path, default=DEFAULT_SECOND_CSV_PATH)
+    p_ready.add_argument("--query-bank", type=Path, default=DEFAULT_QUERY_BANK_PATH)
+    p_ready.add_argument("--corpus", type=Path, default=DEFAULT_CORPUS_SNAPSHOT_PATH)
 
     p_merge = sub.add_parser("merge", help="Merge WS-10.4a and WS-10.4b label files and log disagreements")
     p_merge.add_argument("--first", type=Path, default=DEFAULT_LABELS_PATH)
@@ -785,6 +896,12 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     p_adj.add_argument("--decisions", type=Path, required=True)
     p_adj.add_argument("--query-bank", type=Path, default=DEFAULT_QUERY_BANK_PATH)
     p_adj.add_argument("--corpus", type=Path, default=DEFAULT_CORPUS_SNAPSHOT_PATH)
+    p_adj.add_argument(
+        "--compare-seed-sql",
+        type=Path,
+        default=None,
+        help="Optional 030 seed SQL to compute post-adjudication seeded_labels_changed_count (§15.6 / EV-02; never use pre-lock)",
+    )
     p_adj.add_argument("--out", type=Path, required=True)
     p_adj.add_argument("--report-out", type=Path, default=None)
 
@@ -798,6 +915,16 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     try:
         qbank = json.loads(Path(args.query_bank).read_text(encoding="utf-8"))
         corpus = json.loads(Path(args.corpus).read_text(encoding="utf-8"))
+        if args.command == "check-readiness":
+            rep = check_ws10_5_readiness(
+                first_labels_path=args.first,
+                second_labels_json_path=args.second,
+                second_labels_csv_path=args.second_csv,
+                query_bank_path=args.query_bank,
+                corpus_snapshot_path=args.corpus,
+            )
+            print(json.dumps(rep, indent=2))
+            return 0 if rep["ws10_5_merge_ready"] else 1
         if args.command == "merge":
             first_ds = json.loads(Path(args.first).read_text(encoding="utf-8"))
             if args.second_csv is not None:
@@ -829,17 +956,21 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             merged_ds = json.loads(Path(args.merged).read_text(encoding="utf-8"))
             dec_raw = json.loads(Path(args.decisions).read_text(encoding="utf-8"))
             decisions = dec_raw["decisions"] if isinstance(dec_raw, Mapping) else dec_raw
+            seeded_map: Optional[dict[str, list[str]]] = None
+            if args.compare_seed_sql is not None:
+                seeded_map = extract_seed_expected_for_adjudication(args.compare_seed_sql)
             final = apply_third_reviewer_adjudications(
                 merged_ds,
                 decisions,
                 corpus_snapshot=corpus,
                 query_bank=qbank,
+                seeded_expected_by_query=seeded_map,
             )
             _write_json(args.out, final)
             if args.report_out is not None:
                 args.report_out.parent.mkdir(parents=True, exist_ok=True)
                 args.report_out.write_text(render_adjudication_report_markdown(final), encoding="utf-8")
-            print(json.dumps({"adjudicated": True, "out": str(args.out), "ready_for_g3_freeze": final["ready_for_g3_freeze"]}, indent=2))
+            print(json.dumps({"adjudicated": True, "out": str(args.out), "ready_for_g3_freeze": final["ready_for_g3_freeze"], "seeded_labels_changed_count": final.get("seeded_labels_changed_count")}, indent=2))
             return 0
         if args.command == "validate":
             bundle = json.loads(Path(args.bundle).read_text(encoding="utf-8"))

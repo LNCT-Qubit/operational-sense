@@ -463,6 +463,139 @@ class WS106AdapterTests(unittest.TestCase):
         self.assertEqual(rep["overall"]["hybrid"]["primary_mrr_k"], 3)
         self.assertTrue(rep["ev04_recomputation_verified"])
 
+    def test_committed_32_of_32_provisional_labels_rehearsal_latency_and_error_analysis(self):
+        # Exercises real committed ws10_4a_ujjwal_labels.json (multi-label EQ-19, 32 ranking, 8 behavior)
+        # paired with synthetic fixture candidate runs and optional latency_ms tracking.
+        org_id = self.corpus["evaluation_tenant_id"]
+        by_cls = {}
+        for c in self.corpus["eligible_cases"]:
+            by_cls.setdefault(c["equipment_class_id"], []).append(c["case_reference"])
+        lbl_by_id = {q["query_id"]: q for q in self.base_labels["queries"]}
+
+        h_runs, f_runs = [], []
+        for idx, q in enumerate(self.qbank["queries"]):
+            qid = q["query_id"]
+            cls = q["equipment_class_id"]
+            pool = by_cls[cls]
+            filters = {"equipment_class_id": cls}
+            if q["subsystem_name"] is not None:
+                filters["subsystem_id"] = q["subsystem_name"]
+            if q["track"] == "ranking":
+                rq = list(lbl_by_id[qid]["relevant_case_references"])
+                non_rel = [c for c in pool if c not in rq]
+                # Make EQ-19 retrieve 1 of 2 relevant cases in top-3 (Recall@3 = 0.5) and induce an FTS miss on idx%4==0
+                h_ranked = ([rq[0], non_rel[0], non_rel[1], rq[1]] if qid == "EQ-19" else (rq + non_rel)[:4])
+                f_ranked = ((non_rel[:3] + rq)[:4] if idx % 4 == 0 else ([non_rel[0]] + rq)[:4])
+                h_meta, f_meta = [], []
+            else:
+                h_ranked, f_ranked, h_meta, f_meta = [], [], [], []
+            h_runs.append({
+                "query_id": qid, "organization_id": org_id, "filters": filters,
+                "eligible_candidate_ids": pool, "ranked_ids": h_ranked,
+                "returned_rows_meta": h_meta, "mode": "hybrid", "fallback_used": False,
+                "latency_ms": 20.0 + idx,
+            })
+            f_runs.append({
+                "query_id": qid, "organization_id": org_id, "filters": filters,
+                "eligible_candidate_ids": pool, "ranked_ids": f_ranked,
+                "returned_rows_meta": f_meta, "mode": "fts", "fallback_used": False,
+                "latency_ms": 10.0 + idx,
+            })
+
+        test_rep = score_benchmark_runs(
+            self.base_labels,
+            h_runs,
+            f_runs,
+            query_bank=self.qbank,
+            corpus_snapshot=self.corpus,
+            split_filter="Test",
+            require_adjudicated=False,
+        )
+        self.assertTrue(test_rep["ev04_recomputation_verified"])
+        self.assertTrue(test_rep["latency_metrics"]["available"])
+        self.assertIsNotNone(test_rep["latency_metrics"]["hybrid"]["p50_ms"])
+        self.assertIsNotNone(test_rep["latency_metrics"]["hybrid"]["p95_ms"])
+        eq19 = next(r for r in test_rep["overall"]["hybrid"]["per_query"] if r["query_id"] == "EQ-19")
+        self.assertAlmostEqual(eq19["recall_at_3"], 0.5)
+        md = render_sprint4_evaluation_report_markdown(test_rep)
+        self.assertIn("4b. Error Analysis", md)
+        self.assertIn("p50=", md)
+        self.assertIn("p95=", md)
+
+        # Negative, non-finite, boolean, and non-numeric latency_ms must all fail closed
+        for bad_val in (-1.0, float("nan"), float("inf"), float("-inf"), True, "fast"):
+            bad_h = copy.deepcopy(h_runs)
+            bad_h[0]["latency_ms"] = bad_val
+            with self.assertRaises(ScoringValidationError):
+                score_benchmark_runs(self.base_labels, bad_h, f_runs, query_bank=self.qbank, corpus_snapshot=self.corpus, split_filter="Test")
+
+        # Missing/None latency_ms cleanly degrades latency_metrics.available=False without crashing Markdown
+        no_lat_h = [{k: v for k, v in r.items() if k != "latency_ms"} for r in h_runs]
+        no_lat_f = [{k: v for k, v in r.items() if k != "latency_ms"} for r in f_runs]
+        no_lat_rep = score_benchmark_runs(self.base_labels, no_lat_h, no_lat_f, query_bank=self.qbank, corpus_snapshot=self.corpus, split_filter="Test")
+        self.assertFalse(no_lat_rep["latency_metrics"]["available"])
+        no_lat_md = render_sprint4_evaluation_report_markdown(no_lat_rep)
+        self.assertIn("Pending live PostgreSQL + E5 timing from WS-11", no_lat_md)
+        self.assertIn("Execution Hardware (`EV-06`):** `Not recorded`", no_lat_md)
+        self.assertIn("Query Embedding Time Included (`EV-06`):** `Not recorded`", no_lat_md)
+
+    def test_ev06_warm_cold_latency_and_hardware_metadata(self):
+        wc_h = copy.deepcopy(self.h_runs)
+        wc_f = copy.deepcopy(self.f_runs)
+        dev_rows_h = [r for r in wc_h if r["query_id"] in {"EQ-02", "EQ-06", "EQ-13", "EQ-22", "EQ-24", "EQ-30", "EQ-34", "EQ-37"}]
+        dev_rows_f = [r for r in wc_f if r["query_id"] in {"EQ-02", "EQ-06", "EQ-13", "EQ-22", "EQ-24", "EQ-30", "EQ-34", "EQ-37"}]
+        for idx, (hr, fr) in enumerate(zip(dev_rows_h, dev_rows_f)):
+            hr["warm_latency_ms"] = 30.0 + idx
+            hr["cold_latency_ms"] = 120.0 + idx * 2
+            fr["warm_latency_ms"] = 8.0 + idx
+            fr["cold_latency_ms"] = 20.0 + idx
+
+        rep = score_benchmark_runs(
+            self.labels,
+            wc_h,
+            wc_f,
+            query_bank=self.qbank,
+            corpus_snapshot=self.corpus,
+            split_filter="Dev",
+            execution_metadata={
+                "hardware_spec": "CPU x86_64 Docker 4-vCPU / 8GB RAM",
+                "includes_query_embedding_time": True,
+            },
+        )
+        self.assertEqual(rep["provenance_hashes"]["query_bank_sha256"], self.qbank["query_bank_sha256"])
+        self.assertEqual(rep["provenance_hashes"]["corpus_snapshot_sha256"], self.corpus["corpus_snapshot_sha256"])
+        self.assertTrue(rep["latency_metrics"]["warm_available"])
+        self.assertTrue(rep["latency_metrics"]["cold_available"])
+        self.assertEqual(rep["latency_metrics"]["hybrid"]["warm"]["n"], 8)
+        self.assertEqual(rep["latency_metrics"]["hybrid"]["cold"]["n"], 8)
+        self.assertGreater(rep["latency_metrics"]["hybrid"]["cold"]["p50_ms"], rep["latency_metrics"]["hybrid"]["warm"]["p50_ms"])
+        md = render_sprint4_evaluation_report_markdown(rep, baseline_label="Sensitivity AND plainto_tsquery")
+        self.assertIn("warm(p50=", md)
+        self.assertIn("cold(p50=", md)
+        self.assertIn("CPU x86_64 Docker 4-vCPU / 8GB RAM", md)
+        self.assertIn("Query Embedding Time Included (`EV-06`):** `True`", md)
+        self.assertIn("indicate direction only, not precise effect size", md)
+        self.assertIn("Sensitivity AND plainto_tsquery", md)
+        self.assertIn("Provenance Digests (`EV-05`)", md)
+
+        # Bad latency_phase, bad warm_latency_ms, and non-bool includes_query_embedding_time fail closed
+        bad_phase = copy.deepcopy(wc_h)
+        bad_phase[1]["latency_phase"] = "lukewarm"
+        with self.assertRaises(ScoringValidationError):
+            score_benchmark_runs(self.labels, bad_phase, wc_f, query_bank=self.qbank, corpus_snapshot=self.corpus, split_filter="Dev")
+
+        bad_meta_h = copy.deepcopy(wc_h)
+        with self.assertRaises(ScoringValidationError):
+            score_benchmark_runs(
+                self.labels,
+                bad_meta_h,
+                wc_f,
+                query_bank=self.qbank,
+                corpus_snapshot=self.corpus,
+                split_filter="Dev",
+                execution_metadata={"includes_query_embedding_time": "yes"},
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

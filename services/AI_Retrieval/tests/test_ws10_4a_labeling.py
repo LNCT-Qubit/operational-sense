@@ -18,6 +18,7 @@ from retrieval.ws10_4a_labeling import (
     LabelingValidationError,
     apply_review_judgments_to_dataset,
     build_provisional_labeling_dataset,
+    compare_locked_human_vs_sealed_ai,
     extract_blind_corpus_from_seed_sql,
     extract_query_bank_from_ws10_3,
     main as ws10_4a_cli_main,
@@ -25,6 +26,8 @@ from retrieval.ws10_4a_labeling import (
     parse_blind_review_sheet,
     render_blind_review_csv,
     render_blind_review_sheet_markdown,
+    render_completed_labels_csv,
+    render_post_lock_ai_comparison_markdown,
     to_scoring_relevant_map,
     validate_corpus_snapshot,
     validate_labeling_dataset,
@@ -703,6 +706,54 @@ class WS104aReviewSheetTransferTests(unittest.TestCase):
             self.assertIn(col, sealed_text)
         for qid in ("EQ-18", "EQ-22", "EQ-28"):
             self.assertIn(f"| **`{qid}`** | `UNRESOLVED` |", sealed_text)
+
+    def test_post_lock_ai_comparison_and_completed_csv_export_fail_closed_when_incomplete_and_succeed_on_32_of_32(self):
+        corpus, qbank, labels = _load_committed_artifacts()
+        incomplete = build_provisional_labeling_dataset(qbank, corpus)
+
+        # Must fail closed when WS-10.4a labels are still PENDING
+        with self.assertRaises(LabelingValidationError):
+            compare_locked_human_vs_sealed_ai(incomplete, query_bank=qbank, corpus_snapshot=corpus)
+        with self.assertRaises(LabelingValidationError):
+            render_completed_labels_csv(incomplete, query_bank=qbank, corpus_snapshot=corpus)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            td = Path(tmp)
+            inc_p = td / "incomplete.json"
+            inc_p.write_text(json.dumps(incomplete), encoding="utf-8")
+            self.assertEqual(ws10_4a_cli_main(["compare-sealed-ai", "--labels", str(inc_p)]), 1)
+            self.assertEqual(ws10_4a_cli_main(["export-labels-csv", "--labels", str(inc_p), "--out", str(td / "no.csv")]), 1)
+
+            # Validated read-only post-lock comparison on committed 32/32 Ujjwal labels
+            md_p = td / "post_lock.md"
+            json_p = td / "post_lock.json"
+            csv_p = td / "ujjwal_labels.csv"
+            self.assertEqual(
+                ws10_4a_cli_main([
+                    "compare-sealed-ai",
+                    "--json-out", str(json_p),
+                    "--markdown-out", str(md_p),
+                ]),
+                0,
+            )
+            comp = json.loads(json_p.read_text(encoding="utf-8"))
+            self.assertEqual(comp["comparison_status"], "POST_LOCK_COMPARISON_COMPLETE")
+            self.assertEqual(comp["summary"]["human_labeled_count"], 32)
+            self.assertEqual(comp["summary"]["exact_rq_matches"], 29)
+            self.assertEqual(comp["summary"]["divergences"], 3)
+            self.assertEqual(comp["summary"]["human_resolved_ai_unresolved_query_ids"], ["EQ-18", "EQ-22", "EQ-28"])
+            md_txt = md_p.read_text(encoding="utf-8")
+            self.assertIn("CASE-MOT-005", md_txt)
+            self.assertIn("CASE-MOT-008", md_txt)
+            self.assertIn("CASE-COMP-019", md_txt)
+
+            self.assertEqual(ws10_4a_cli_main(["export-labels-csv", "--out", str(csv_p)]), 0)
+            with csv_p.open("r", encoding="utf-8-sig", newline="") as handle:
+                rows = list(csv.DictReader(handle))
+            # 32 ranking queries with 33 total relevant links (EQ-19 emits 2 rows)
+            self.assertEqual(len(rows), 33)
+            self.assertEqual({r["query_id"] for r in rows}, {f"EQ-{i:02d}" for i in range(1, 33)})
+            self.assertEqual([r["case_id"] for r in rows if r["query_id"] == "EQ-19"], ["CASE-MOT-003", "CASE-MOT-025"])
 
 
 if __name__ == "__main__":
