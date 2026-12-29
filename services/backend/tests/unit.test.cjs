@@ -69,8 +69,11 @@ test('tenant context and Domain 4 reviewer roles guard case decisions', async t 
     }
   }
 });
-test('public signup cannot provision a supervisor', () => {
-  const account = { name:'Review User', email:'review@example.test', password:randomUUID() };
-  assert.throws(() => validateSignup({...account, role:'supervisor'}), e => e.status === 400);
-  assert.equal(validateSignup({...account, role:'technician'}).role, 'TECHNICIAN');
+test('public signup accepts technician and supervisor roles only', () => {
+  const account = { name: 'Review User', email: 'review@example.test', password: 'ValidPassword1' };
+  assert.equal(validateSignup({ ...account, role: 'technician' }).role, 'TECHNICIAN');
+  assert.equal(validateSignup({ ...account, role: ' SuPeRvIsOr ' }).role, 'SUPERVISOR');
+  for (const role of ['admin', 'reliability_engineer', '', undefined]) {
+    assert.throws(() => validateSignup({ ...account, role }), { status: 400, code: 'VALIDATION_ERROR' });
+  }
 });

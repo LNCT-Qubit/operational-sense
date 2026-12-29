@@ -1,8 +1,6 @@
 import { badRequest } from '../../http/errors';
 import { SIGNUP_ROLES, type SignupRole } from './user.types';
 
-const [PUBLIC_SIGNUP_ROLE] = SIGNUP_ROLES;
-
 export const PASSWORD_MIN_LENGTH = 8;
 export const PASSWORD_MAX_BYTES = 72;   // bcrypt only reads the first 72 bytes: reject longer instead of silently truncating
 
@@ -42,11 +40,11 @@ export function validateSignup(body: unknown): ValidatedSignup {
     else if (!/[A-Za-z]/.test(password) || !/[0-9]/.test(password)) add('password', 'Password must contain at least one letter and one number.');
   }
 
+  const rawRole = typeof b.role === 'string' ? b.role.trim().toLowerCase() : undefined;
+  const role = SIGNUP_ROLES.find((allowedRole) => allowedRole.toLowerCase() === rawRole);
   if (b.role === undefined || b.role === null || b.role === '') add('role', 'Role is required.');
-  else if (typeof b.role !== 'string' || b.role.trim().toLowerCase() !== PUBLIC_SIGNUP_ROLE.toLowerCase()) {
-    add('role', 'Role must be "technician".');
-  }
+  else if (!role) add('role', 'Role must be "technician" or "supervisor".');
 
-  if (problems.length) throw badRequest('VALIDATION_ERROR', 'Please correct the highlighted fields.', problems);
-  return { name: rawName, email: rawEmail, password: password as string, role: PUBLIC_SIGNUP_ROLE };
+  if (!role || problems.length) throw badRequest('VALIDATION_ERROR', 'Please correct the highlighted fields.', problems);
+  return { name: rawName, email: rawEmail, password: password as string, role };
 }

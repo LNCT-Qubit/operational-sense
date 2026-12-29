@@ -217,9 +217,16 @@ t.after(async () => {
       assert.equal(result.fallback_used,false);
     }
   });
+  await t.test('public supervisor signup and login preserve the supervisor role', async () => {
+    const account = { email: randomUUID() + '@example.test', name: 'Fixture reviewer', password: randomUUID() + 'A1' };
+    const signup = await expect(request('/auth/signup', null, { ...account, role: 'supervisor' }), 201);
+    assert.equal(signup.user.role, 'SUPERVISOR');
+    const session = await expect(request('/auth/login', null, { email: account.email, password: account.password }));
+    assert.equal(session.user.id, signup.user.id);
+    assert.equal(session.user.role, 'SUPERVISOR');
+  });
   await t.test('Sprint 2 technician enrollment, login, recording upload and offline retry',async()=>{
     const account={email:randomUUID()+'@example.test',name:'Fixture technician',password:randomUUID()+'A1'};
-    await expect(request('/auth/signup',null,{...account,role:'supervisor'}),400);
     await expect(request('/auth/signup',null,{...account,role:'technician'}),201);
     const session=await expect(request('/auth/login',null,{email:account.email,password:account.password}));
     assert.equal(session.user.role,'TECHNICIAN');

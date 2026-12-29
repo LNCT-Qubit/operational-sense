@@ -6,7 +6,7 @@ Express + TypeScript backend for Operational Sense. This service includes public
 
 ### Implemented flow
 
-1. **Signup** — `POST /api/v1/auth/signup` accepts `name`, `email`, `password`, and `role: "technician"`. Backend configuration (`SIGNUP_ORG_NAME`) selects the organization.
+1. **Signup** — `POST /api/v1/auth/signup` accepts `name`, `email`, `password`, and a `role` of `"technician"` or `"supervisor"`. Backend configuration (`SIGNUP_ORG_NAME`) selects the organization.
 2. **Password storage** — passwords are hashed with bcrypt (`bcryptjs`, configurable `BCRYPT_ROUNDS`). Plaintext passwords and password hashes are never included in API responses.
 3. **Login** — `POST /api/v1/auth/login` accepts `email` and `password`. The backend finds the account under PostgreSQL RLS, compares the bcrypt hash, and issues an HS256 JWT. Invalid email, wrong password, and inactive account all return the same generic 401 response.
 4. **Authentication** — protected API routes require `Authorization: Bearer <token>`. The JWT verifier pins HS256, verifies the signature and expiry, and obtains user, organization, and role claims from the signed token.
