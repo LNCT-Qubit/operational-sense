@@ -44,6 +44,16 @@ DEFAULT_QUERY_BANK_PATH = EVAL_DIR / "ws10_4a_query_bank.json"
 DEFAULT_LABELS_PATH = EVAL_DIR / "ws10_4a_ujjwal_labels.json"
 DEFAULT_BLIND_SHEET_PATH = SPRINT4_DOCS_DIR / "WS-10.4a_Blind_Review_Sheet.md"
 DEFAULT_BLIND_CSV_PATH = EVAL_DIR / "ws10_4a_blind_review_template.csv"
+DEFAULT_AI_DRAFT_CSV_PATH = EVAL_DIR / "ws10_4a_ai_assisted_labels_draft.csv"
+DEFAULT_AI_AUDIT_CSV_PATH = EVAL_DIR / "ws10_4a_ai_assisted_audit.csv"
+COMPLETED_LABELS_CSV_COLUMNS = (
+    "query_id",
+    "case_id",
+    "relevance_label",
+    "rationale",
+    "labeler_id",
+    "labeled_at_utc",
+)
 
 DEFAULT_SNAPSHOT_CAPTURE_UTC = "2026-12-23T00:00:00+00:00"
 EXCLUDED_LIFECYCLE_STATUSES = frozenset({
@@ -1571,6 +1581,237 @@ def build_workspace(
     }
 
 
+def render_completed_labels_csv(
+    labels_dataset: Mapping[str, Any],
+    *,
+    query_bank: Mapping[str, Any],
+    corpus_snapshot: Mapping[str, Any],
+) -> str:
+    """Export validated complete WS-10.4a labels (EQ-01..EQ-32) to canonical 6-column CSV.
+
+    Refuses (raises ``LabelingValidationError``) unless all 32 ranking queries pass
+    ``validate_labeling_dataset(..., require_all_ranking_labeled=True)``.
+    """
+    validate_labeling_dataset(
+        labels_dataset,
+        query_bank=query_bank,
+        corpus_snapshot=corpus_snapshot,
+        require_all_ranking_labeled=True,
+    )
+    buf = io.StringIO()
+    writer = csv.DictWriter(buf, fieldnames=list(COMPLETED_LABELS_CSV_COLUMNS))
+    writer.writeheader()
+
+    q_by_id = {q["query_id"]: q for q in labels_dataset["queries"]}
+    for q_meta in sorted(query_bank["queries"], key=lambda x: x["query_id"]):
+        if q_meta.get("track") != "ranking":
+            continue
+        rec = q_by_id[q_meta["query_id"]]
+        rel_cases = list(rec.get("relevant_case_references") or [])
+        rationale = str(rec.get("evidence_notes") or "").strip()
+        labeler_id = str(rec.get("labeler_id") or EXPECTED_LABELER_ID)
+        reviewed_at = str(rec.get("reviewed_at_utc") or labels_dataset.get("labeling_timestamp_utc") or "")
+        if rel_cases:
+            for cref in rel_cases:
+                writer.writerow({
+                    "query_id": rec["query_id"],
+                    "case_id": cref,
+                    "relevance_label": "RELEVANT",
+                    "rationale": rationale,
+                    "labeler_id": labeler_id,
+                    "labeled_at_utc": reviewed_at,
+                })
+        else:
+            lbl = "UNRESOLVED" if rec.get("labeling_status") == "UNRESOLVED_AMBIGUOUS" else "EMPTY_RELEVANT"
+            writer.writerow({
+                "query_id": rec["query_id"],
+                "case_id": "",
+                "relevance_label": lbl,
+                "rationale": rationale,
+                "labeler_id": labeler_id,
+                "labeled_at_utc": reviewed_at,
+            })
+    return buf.getvalue()
+
+
+def _parse_semicolon_case_list(raw: str) -> list[str]:
+    return [tok.strip() for tok in str(raw or "").split(";") if tok.strip()]
+
+
+def compare_locked_human_vs_sealed_ai(
+    labels_dataset: Mapping[str, Any],
+    *,
+    query_bank: Mapping[str, Any],
+    corpus_snapshot: Mapping[str, Any],
+    ai_draft_csv_path: Path = DEFAULT_AI_DRAFT_CSV_PATH,
+    ai_audit_csv_path: Path = DEFAULT_AI_AUDIT_CSV_PATH,
+) -> dict[str, Any]:
+    """Post-lock read-only comparison of locked WS-10.4a human labels against sealed AI draft.
+
+    Fail-closed: raises ``LabelingValidationError`` if ``labels_dataset`` is incomplete.
+    Never modifies Ujjwal's human decisions or promotes provisional labels to gold.
+    """
+    validation = validate_labeling_dataset(
+        labels_dataset,
+        query_bank=query_bank,
+        corpus_snapshot=corpus_snapshot,
+        require_all_ranking_labeled=True,
+    )
+    draft_path = Path(ai_draft_csv_path)
+    if not draft_path.is_file():
+        raise LabelingValidationError(f"Sealed AI draft CSV not found: {draft_path}")
+
+    with draft_path.open("r", encoding="utf-8-sig", newline="") as handle:
+        draft_rows = {
+            row["query_id"].strip(): row
+            for row in csv.DictReader(handle)
+            if row.get("query_id")
+        }
+
+    audit_rows: dict[str, dict[str, str]] = {}
+    audit_path = Path(ai_audit_csv_path)
+    if audit_path.is_file():
+        with audit_path.open("r", encoding="utf-8-sig", newline="") as handle:
+            audit_rows = {
+                row["query_id"].strip(): row
+                for row in csv.DictReader(handle)
+                if row.get("query_id")
+            }
+
+    human_by_id = {q["query_id"]: q for q in labels_dataset["queries"]}
+    per_query: list[dict[str, Any]] = []
+    exact_matches = 0
+    divergences = 0
+    human_resolved_ai_unresolved: list[str] = []
+    ai_relevant_links = 0
+
+    for q_meta in sorted(query_bank["queries"], key=lambda x: x["query_id"]):
+        if q_meta.get("track") != "ranking":
+            continue
+        qid = q_meta["query_id"]
+        h_rec = human_by_id[qid]
+        d_row = draft_rows.get(qid)
+        if d_row is None:
+            raise LabelingValidationError(f"Missing {qid} in sealed AI draft CSV {draft_path}.")
+        a_row = audit_rows.get(qid, {})
+
+        h_rel = sorted(h_rec.get("relevant_case_references") or [])
+        if h_rec.get("labeling_status") == "UNRESOLVED_AMBIGUOUS":
+            h_decision = "UNRESOLVED"
+        elif h_rel:
+            h_decision = "RELEVANT"
+        else:
+            h_decision = "EMPTY_RELEVANT"
+
+        ai_decision = str(d_row.get("ai_proposed_decision") or "").strip().upper()
+        ai_rel = sorted(_parse_semicolon_case_list(d_row.get("ai_proposed_relevant_cases", "")))
+        ai_relevant_links += len(ai_rel)
+
+        exact_match = (h_decision == ai_decision) and (h_rel == ai_rel)
+        if exact_match:
+            exact_matches += 1
+        else:
+            divergences += 1
+            if ai_decision == "UNRESOLVED" and h_decision == "RELEVANT":
+                human_resolved_ai_unresolved.append(qid)
+
+        per_query.append({
+            "query_id": qid,
+            "split": q_meta.get("split"),
+            "equipment_class_id": q_meta.get("equipment_class_id"),
+            "human_decision": h_decision,
+            "human_relevant_cases": h_rel,
+            "human_near_miss_cases": list(h_rec.get("partially_relevant_case_references") or []),
+            "ai_decision": ai_decision,
+            "ai_relevant_cases": ai_rel,
+            "ai_confidence": str(d_row.get("ai_confidence") or "").strip(),
+            "ai_audit_verdict": str(a_row.get("independent_audit_verdict") or "").strip() or None,
+            "exact_rq_match": exact_match,
+            "divergence_type": (
+                "NONE"
+                if exact_match
+                else ("HUMAN_RESOLVED_AI_UNRESOLVED" if ai_decision == "UNRESOLVED" and h_decision == "RELEVANT" else "DIFFERENT_DECISION_OR_SET")
+            ),
+        })
+
+    return {
+        "comparison_status": "POST_LOCK_COMPARISON_COMPLETE",
+        "governance_note": (
+            "Read-only comparison run strictly after WS-10.4a first-pass human labeling passed "
+            "validate --require-complete. Ujjwal labels remain provisional (NOT adjudicated gold)."
+        ),
+        "labels_sha256": canonical_sha256(labels_dataset),
+        "query_bank_sha256": query_bank["query_bank_sha256"],
+        "corpus_snapshot_sha256": corpus_snapshot["corpus_snapshot_sha256"],
+        "ai_draft_csv_sha256": sha256_file(draft_path),
+        "ai_audit_csv_sha256": sha256_file(audit_path) if audit_path.is_file() else None,
+        "summary": {
+            "ranking_total": len(per_query),
+            "human_labeled_count": validation["counts"]["ranking_labeled"],
+            "human_relevant_links": validation["counts"]["total_relevant_links"],
+            "ai_relevant_links": ai_relevant_links,
+            "exact_rq_matches": exact_matches,
+            "divergences": divergences,
+            "exact_agreement_rate": exact_matches / len(per_query) if per_query else 0.0,
+            "human_resolved_ai_unresolved_query_ids": human_resolved_ai_unresolved,
+        },
+        "per_query": per_query,
+    }
+
+
+def render_post_lock_ai_comparison_markdown(comparison: Mapping[str, Any]) -> str:
+    """Render post-lock WS-10.4a human vs. sealed AI comparison audit Markdown report."""
+    s = comparison["summary"]
+    lines = [
+        "# WS-10.4a — Post-Lock Comparison: Ujjwal Independent Human Review vs. Sealed AI Draft",
+        "",
+        "| Field | Verified Value |",
+        "|---|---|",
+        f"| **Status** | `{comparison['comparison_status']}` |",
+        f"| **Unsealing Precondition** | `validate --require-complete` = **PASS** (`{s['human_labeled_count']} / {s['ranking_total']}` human-reviewed) |",
+        f"| **Locked Labels Canonical SHA-256** | `{comparison['labels_sha256']}` |",
+        f"| **Sealed AI Draft CSV SHA-256** | `{comparison['ai_draft_csv_sha256']}` |",
+        f"| **Exact `(decision, R(q))` Agreement** | **`{s['exact_rq_matches']} / {s['ranking_total']}`** (`{s['exact_agreement_rate']:.2%}`) |",
+        f"| **Human vs. AI Divergences** | **`{s['divergences']} / {s['ranking_total']}`** (`human_resolved_ai_unresolved`: `{', '.join(s['human_resolved_ai_unresolved_query_ids']) or 'none'}`) |",
+        f"| **Relevant Case Links** | Human: `{s['human_relevant_links']}` · AI Draft: `{s['ai_relevant_links']}` |",
+        "",
+        "> **Governance Notice:** " + comparison["governance_note"],
+        "",
+        "## 1. Divergent Queries Where Locked Human Review Differed From Sealed AI Draft",
+        "",
+        "| Query ID | Split | Class | Human Decision & R(q) | Sealed AI Decision & R(q) | Sealed AI Audit Verdict | Divergence Type |",
+        "|---|---|---|---|---|---|---|",
+    ]
+    divs = [row for row in comparison["per_query"] if not row["exact_rq_match"]]
+    if not divs:
+        lines.append("| — | — | — | — | — | — | Zero divergences |")
+    else:
+        for row in divs:
+            h_txt = f"`{row['human_decision']}` (`{', '.join(row['human_relevant_cases']) or '[]'}`)"
+            a_txt = f"`{row['ai_decision']}` (`{', '.join(row['ai_relevant_cases']) or '[]'}`)"
+            lines.append(
+                f"| `{row['query_id']}` | `{row['split']}` | `{row['equipment_class_id']}` | "
+                f"{h_txt} | {a_txt} | `{row['ai_audit_verdict'] or 'N/A'}` | `{row['divergence_type']}` |"
+            )
+
+    lines.extend([
+        "",
+        "## 2. Full `EQ-01`–`EQ-32` Post-Lock Reconciliation Matrix",
+        "",
+        "| Query ID | Class | Split | Human R(q) | AI Draft R(q) | Exact Match | AI Audit Confidence / Verdict |",
+        "|---|---|---|---|---|---|---|",
+    ])
+    for row in comparison["per_query"]:
+        h_rq = ", ".join(row["human_relevant_cases"]) or f"({row['human_decision']})"
+        a_rq = ", ".join(row["ai_relevant_cases"]) or f"({row['ai_decision']})"
+        lines.append(
+            f"| `{row['query_id']}` | `{row['equipment_class_id']}` | `{row['split']}` | "
+            f"`{h_rq}` | `{a_rq}` | `{row['exact_rq_match']}` | `{row['ai_confidence']}` / `{row['ai_audit_verdict'] or 'N/A'}` |"
+        )
+    lines.append("")
+    return "\n".join(lines)
+
+
 def main(argv: Optional[Sequence[str]] = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -1582,6 +1823,21 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     p_csv.add_argument("--query-bank", type=Path, default=DEFAULT_QUERY_BANK_PATH)
     p_csv.add_argument("--corpus", type=Path, default=DEFAULT_CORPUS_SNAPSHOT_PATH)
     p_csv.add_argument("--out", type=Path, default=DEFAULT_BLIND_CSV_PATH)
+
+    p_exp = sub.add_parser("export-labels-csv", help="Export completed human-reviewed WS-10.4a labels to 6-column CSV (fails if incomplete)")
+    p_exp.add_argument("--labels", type=Path, default=DEFAULT_LABELS_PATH)
+    p_exp.add_argument("--query-bank", type=Path, default=DEFAULT_QUERY_BANK_PATH)
+    p_exp.add_argument("--corpus", type=Path, default=DEFAULT_CORPUS_SNAPSHOT_PATH)
+    p_exp.add_argument("--out", type=Path, required=True)
+
+    p_cmp = sub.add_parser("compare-sealed-ai", help="Run post-lock read-only comparison between locked human labels and sealed AI draft (fails if incomplete)")
+    p_cmp.add_argument("--labels", type=Path, default=DEFAULT_LABELS_PATH)
+    p_cmp.add_argument("--query-bank", type=Path, default=DEFAULT_QUERY_BANK_PATH)
+    p_cmp.add_argument("--corpus", type=Path, default=DEFAULT_CORPUS_SNAPSHOT_PATH)
+    p_cmp.add_argument("--ai-draft-csv", type=Path, default=DEFAULT_AI_DRAFT_CSV_PATH)
+    p_cmp.add_argument("--ai-audit-csv", type=Path, default=DEFAULT_AI_AUDIT_CSV_PATH)
+    p_cmp.add_argument("--json-out", type=Path, default=None)
+    p_cmp.add_argument("--markdown-out", type=Path, default=None)
 
     p_val = sub.add_parser("validate", help="Validate ws10_4a_ujjwal_labels.json against blind corpus & query bank")
     p_val.add_argument("--labels", type=Path, default=DEFAULT_LABELS_PATH)
@@ -1611,6 +1867,45 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         out_p.parent.mkdir(parents=True, exist_ok=True)
         out_p.write_text(render_blind_review_csv(qbank, corpus), encoding="utf-8-sig")
         print(json.dumps({"exported": True, "out": str(out_p), "sha256": sha256_file(out_p)}, indent=2))
+        return 0
+
+    if args.command == "export-labels-csv":
+        try:
+            labels = json.loads(Path(args.labels).read_text(encoding="utf-8"))
+            qbank = json.loads(Path(args.query_bank).read_text(encoding="utf-8"))
+            corpus = json.loads(Path(args.corpus).read_text(encoding="utf-8"))
+            csv_txt = render_completed_labels_csv(labels, query_bank=qbank, corpus_snapshot=corpus)
+            out_p = Path(args.out)
+            out_p.parent.mkdir(parents=True, exist_ok=True)
+            out_p.write_text(csv_txt, encoding="utf-8-sig")
+        except (OSError, json.JSONDecodeError, LabelingValidationError) as exc:
+            print(json.dumps({"exported": False, "error": str(exc)}, indent=2))
+            return 1
+        print(json.dumps({"exported": True, "out": str(out_p), "sha256": sha256_file(out_p)}, indent=2))
+        return 0
+
+    if args.command == "compare-sealed-ai":
+        try:
+            labels = json.loads(Path(args.labels).read_text(encoding="utf-8"))
+            qbank = json.loads(Path(args.query_bank).read_text(encoding="utf-8"))
+            corpus = json.loads(Path(args.corpus).read_text(encoding="utf-8"))
+            comp = compare_locked_human_vs_sealed_ai(
+                labels,
+                query_bank=qbank,
+                corpus_snapshot=corpus,
+                ai_draft_csv_path=args.ai_draft_csv,
+                ai_audit_csv_path=args.ai_audit_csv,
+            )
+            if args.json_out is not None:
+                _write_json(Path(args.json_out), comp)
+            if args.markdown_out is not None:
+                md_p = Path(args.markdown_out)
+                md_p.parent.mkdir(parents=True, exist_ok=True)
+                md_p.write_text(render_post_lock_ai_comparison_markdown(comp), encoding="utf-8")
+        except (OSError, json.JSONDecodeError, LabelingValidationError) as exc:
+            print(json.dumps({"compared": False, "error": str(exc)}, indent=2))
+            return 1
+        print(json.dumps({"compared": True, "summary": comp["summary"]}, indent=2))
         return 0
 
     if args.command == "import-review":

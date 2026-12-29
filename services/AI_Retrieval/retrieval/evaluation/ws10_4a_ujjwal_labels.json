@@ -3,7 +3,7 @@
   "task": "WS-10.4a",
   "labeler_id": "Ujjwal Pandey",
   "approval_status": "PROVISIONAL_DRAFT_NOT_FROZEN",
-  "data_status": "synthetic_corpus_pending_human_confirmation",
+  "data_status": "synthetic_corpus_team_labelled_ujjwal_complete_not_frozen",
   "open_decisions": [
     "OD-05",
     "OD-06",
@@ -21,7 +21,7 @@
   "evaluation_tenant_id": "b2a7dce7-b449-4381-ba3b-b520f2c88c2e",
   "evaluation_tenant_name": "Demo Org",
   "shared_ws03_db_verified": false,
-  "labeling_timestamp_utc": "2026-12-23T08:49:14+00:00",
+  "labeling_timestamp_utc": "2026-12-25T20:21:06+00:00",
   "blinding_attestation": "Prepared strictly from sanitized WS-10.3 queries and 57 eligible Demo Org cases in 030_seed_kb_v2_adapted.sql (Section 5 sprint4_eval_query excluded; zero retrieval outputs or seeded expected_case_references used or exposed).",
   "queries": [
     {
@@ -32,17 +32,24 @@
       "split": "Test",
       "equipment_class_id": "EQ-PUMP",
       "subsystem_name": "Bearing Assembly",
-      "labeling_status": "PENDING_HUMAN_REVIEW",
-      "human_reviewed": false,
-      "label_source": "unlabeled_pending_blind_human_review",
-      "relevant_case_references": [],
-      "partially_relevant_case_references": [],
+      "labeling_status": "LABELED",
+      "human_reviewed": true,
+      "label_source": "ujjwal_blind_human_review",
+      "relevant_case_references": [
+        "CASE-PUMP-001"
+      ],
+      "partially_relevant_case_references": [
+        "CASE-PUMP-009",
+        "CASE-PUMP-018",
+        "CASE-PUMP-003"
+      ],
       "empty_relevance_confirmed": false,
       "behavior_expectation": null,
-      "evidence_notes": "Pending Ujjwal Pandey independent blind human review using WS-10.4a_Blind_Review_Sheet.md. Seed confirmed_cause is NULL; evaluate primary_suspected_cause, failure_mode_id, differential_diagnosis, and observed_outcome='RESOLVED'.",
-      "ambiguity_or_unresolved": true,
-      "unresolved_reason": "Pending Ujjwal Pandey human blind review; OD-06/OD-07/OD-17 remain unapproved; confirmed_cause is NULL in 030 seed.",
-      "labeler_id": "Ujjwal Pandey"
+      "evidence_notes": "The query directly matches the drive-end bearing grinding noise, elevated bearing housing temperature after a short running period, and normal flow/discharge pressure documented in CASE-PUMP-001. The primary fault mechanism and symptom pattern align under the provisional WS-10.1 §6.3 rubric. Uncertainty: The query does not mention the water/dust contamination history documented in CASE-PUMP-001. The cause remains suspected and unconfirmed, and the corpus is synthetic. This decision is a provisional operational-proxy relevance judgment, not confirmed-cause ground truth.",
+      "ambiguity_or_unresolved": false,
+      "unresolved_reason": null,
+      "labeler_id": "Ujjwal Pandey",
+      "reviewed_at_utc": "2026-12-25T16:03:37+00:00"
     },
     {
       "query_id": "EQ-02",
@@ -52,17 +59,25 @@
       "split": "Dev",
       "equipment_class_id": "EQ-PUMP",
       "subsystem_name": "Bearing Assembly",
-      "labeling_status": "PENDING_HUMAN_REVIEW",
-      "human_reviewed": false,
-      "label_source": "unlabeled_pending_blind_human_review",
-      "relevant_case_references": [],
-      "partially_relevant_case_references": [],
+      "labeling_status": "LABELED",
+      "human_reviewed": true,
+      "label_source": "ujjwal_blind_human_review",
+      "relevant_case_references": [
+        "CASE-PUMP-018"
+      ],
+      "partially_relevant_case_references": [
+        "CASE-PUMP-001",
+        "CASE-PUMP-009",
+        "CASE-PUMP-003",
+        "CASE-PUMP-012"
+      ],
       "empty_relevance_confirmed": false,
       "behavior_expectation": null,
-      "evidence_notes": "Pending Ujjwal Pandey independent blind human review using WS-10.4a_Blind_Review_Sheet.md. Seed confirmed_cause is NULL; evaluate primary_suspected_cause, failure_mode_id, differential_diagnosis, and observed_outcome='RESOLVED'.",
-      "ambiguity_or_unresolved": true,
-      "unresolved_reason": "Pending Ujjwal Pandey human blind review; OD-06/OD-07/OD-17 remain unapproved; confirmed_cause is NULL in 030 seed.",
-      "labeler_id": "Ujjwal Pandey"
+      "evidence_notes": "CASE-PUMP-018 directly matches the bearing housing temperature rise immediately after relubrication and mild humming noise. Its suspected mechanism is excessive grease volume causing lubricant churning and trapped heat, making it operationally useful for investigating the query. Uncertainty: The case specifies an NDE bearing while the query says drive side without identifying DE/NDE. Grease quantity and relief-port condition are not stated. The suspected cause is unconfirmed, and the corpus is synthetic with source reliability D; this is a provisional mechanism-level relevance judgment.",
+      "ambiguity_or_unresolved": false,
+      "unresolved_reason": null,
+      "labeler_id": "Ujjwal Pandey",
+      "reviewed_at_utc": "2026-12-25T16:07:09+00:00"
     },
     {
       "query_id": "EQ-03",
@@ -72,17 +87,24 @@
       "split": "Test",
       "equipment_class_id": "EQ-PUMP",
       "subsystem_name": "Mechanical Seal",
-      "labeling_status": "PENDING_HUMAN_REVIEW",
-      "human_reviewed": false,
-      "label_source": "unlabeled_pending_blind_human_review",
-      "relevant_case_references": [],
-      "partially_relevant_case_references": [],
+      "labeling_status": "LABELED",
+      "human_reviewed": true,
+      "label_source": "ujjwal_blind_human_review",
+      "relevant_case_references": [
+        "CASE-PUMP-020"
+      ],
+      "partially_relevant_case_references": [
+        "CASE-PUMP-006",
+        "CASE-PUMP-021",
+        "CASE-PUMP-012"
+      ],
       "empty_relevance_confirmed": false,
       "behavior_expectation": null,
-      "evidence_notes": "Pending Ujjwal Pandey independent blind human review using WS-10.4a_Blind_Review_Sheet.md. Seed confirmed_cause is NULL; evaluate primary_suspected_cause, failure_mode_id, differential_diagnosis, and observed_outcome='RESOLVED'.",
-      "ambiguity_or_unresolved": true,
-      "unresolved_reason": "Pending Ujjwal Pandey human blind review; OD-06/OD-07/OD-17 remain unapproved; confirmed_cause is NULL in 030 seed.",
-      "labeler_id": "Ujjwal Pandey"
+      "evidence_notes": "CASE-PUMP-020 directly matches seal chamber overheating/vapor symptoms and absent flush-line flow, with a suspected mechanism of blocked flush line starving the seal faces of cooling flow. It is operationally useful for investigating the query. Uncertainty: The query does not distinguish a closed flush isolation valve from an obstructed orifice/Y-strainer, and visible liquid leakage is not explicitly reported. The suspected cause is unconfirmed, and the corpus is synthetic with source reliability D; this is a provisional mechanism-level relevance judgment.",
+      "ambiguity_or_unresolved": false,
+      "unresolved_reason": null,
+      "labeler_id": "Ujjwal Pandey",
+      "reviewed_at_utc": "2026-12-25T16:19:18+00:00"
     },
     {
       "query_id": "EQ-04",
@@ -92,17 +114,23 @@
       "split": "Test",
       "equipment_class_id": "EQ-PUMP",
       "subsystem_name": null,
-      "labeling_status": "PENDING_HUMAN_REVIEW",
-      "human_reviewed": false,
-      "label_source": "unlabeled_pending_blind_human_review",
-      "relevant_case_references": [],
-      "partially_relevant_case_references": [],
+      "labeling_status": "LABELED",
+      "human_reviewed": true,
+      "label_source": "ujjwal_blind_human_review",
+      "relevant_case_references": [
+        "CASE-PUMP-021"
+      ],
+      "partially_relevant_case_references": [
+        "CASE-PUMP-006",
+        "CASE-PUMP-020"
+      ],
       "empty_relevance_confirmed": false,
       "behavior_expectation": null,
-      "evidence_notes": "Pending Ujjwal Pandey independent blind human review using WS-10.4a_Blind_Review_Sheet.md. Seed confirmed_cause is NULL; evaluate primary_suspected_cause, failure_mode_id, differential_diagnosis, and observed_outcome='RESOLVED'.",
-      "ambiguity_or_unresolved": true,
-      "unresolved_reason": "Pending Ujjwal Pandey human blind review; OD-06/OD-07/OD-17 remain unapproved; confirmed_cause is NULL in 030 seed.",
-      "labeler_id": "Ujjwal Pandey"
+      "evidence_notes": "CASE-PUMP-021 directly matches both distinguishing physical observations in EQ-04: water weeping from the lower casing bolt flange and the shaft/mechanical seal area remaining dry. The suspected casing joint gasket/O-ring degradation or uneven flange bolt torque mechanism is consistent with the reported leakage location. This case provides mechanism- and fault-location-level relevance, not merely a generic leakage keyword match. CASE-PUMP-006 is a partial/near-miss because it describes seal housing seepage associated with possible elastomer degradation, while EQ-04 identifies casing flange leakage and a dry shaft sleeve. CASE-PUMP-020 is a near-miss because its symptoms involve a hot seal chamber, vapor, shaft-side dripping, and flush-flow issues, none of which are established in EQ-04. Uncertainty: The exact cause is not established; gasket/O-ring degradation, uneven bolt torque, pipe strain, or casing cracking remain possible. All eligible cases are synthetic, source reliability D, and confirmed_cause=NULL. This relevance judgment is based on matching leakage location and fault mechanism, not confirmed root-cause identity.",
+      "ambiguity_or_unresolved": false,
+      "unresolved_reason": null,
+      "labeler_id": "Ujjwal Pandey",
+      "reviewed_at_utc": "2026-12-25T16:24:31+00:00"
     },
     {
       "query_id": "EQ-05",
@@ -112,17 +140,24 @@
       "split": "Test",
       "equipment_class_id": "EQ-PUMP",
       "subsystem_name": "Hydraulic End",
-      "labeling_status": "PENDING_HUMAN_REVIEW",
-      "human_reviewed": false,
-      "label_source": "unlabeled_pending_blind_human_review",
-      "relevant_case_references": [],
-      "partially_relevant_case_references": [],
+      "labeling_status": "LABELED",
+      "human_reviewed": true,
+      "label_source": "ujjwal_blind_human_review",
+      "relevant_case_references": [
+        "CASE-PUMP-023"
+      ],
+      "partially_relevant_case_references": [
+        "CASE-PUMP-005",
+        "CASE-PUMP-026",
+        "CASE-PUMP-010"
+      ],
       "empty_relevance_confirmed": false,
       "behavior_expectation": null,
-      "evidence_notes": "Pending Ujjwal Pandey independent blind human review using WS-10.4a_Blind_Review_Sheet.md. Seed confirmed_cause is NULL; evaluate primary_suspected_cause, failure_mode_id, differential_diagnosis, and observed_outcome='RESOLVED'.",
-      "ambiguity_or_unresolved": true,
-      "unresolved_reason": "Pending Ujjwal Pandey human blind review; OD-06/OD-07/OD-17 remain unapproved; confirmed_cause is NULL in 030 seed.",
-      "labeler_id": "Ujjwal Pandey"
+      "evidence_notes": "CASE-PUMP-023 directly matches the query's gravel-like banging, vibration, and operating context of elevated liquid temperature combined with reduced tank level. Its suspected mechanism, insufficient NPSH available due to increased vapor pressure and reduced suction static head, is consistent with the reported conditions. The case is useful for diagnosing temperature- and suction-head-related cavitation rather than merely sharing acoustic symptoms. CASE-PUMP-005 is a near miss because it shares cavitation symptoms and pressure oscillation but describes restricted suction from valve throttling. CASE-PUMP-026 describes a low-level suction vortex with air entrainment and cyclic surging. CASE-PUMP-010 describes debris-related impeller blockage without the query's temperature/level context. Uncertainty: The query does not provide suction pressure, NPSH margin, actual liquid temperature, or confirmed cavitation evidence. The exact root cause remains unconfirmed. All eligible cases are synthetic, source reliability D, and confirmed_cause=NULL. This is a provisional mechanism-level relevance judgment.",
+      "ambiguity_or_unresolved": false,
+      "unresolved_reason": null,
+      "labeler_id": "Ujjwal Pandey",
+      "reviewed_at_utc": "2026-12-25T16:29:03+00:00"
     },
     {
       "query_id": "EQ-06",
@@ -132,17 +167,24 @@
       "split": "Dev",
       "equipment_class_id": "EQ-PUMP",
       "subsystem_name": "Hydraulic End",
-      "labeling_status": "PENDING_HUMAN_REVIEW",
-      "human_reviewed": false,
-      "label_source": "unlabeled_pending_blind_human_review",
-      "relevant_case_references": [],
-      "partially_relevant_case_references": [],
+      "labeling_status": "LABELED",
+      "human_reviewed": true,
+      "label_source": "ujjwal_blind_human_review",
+      "relevant_case_references": [
+        "CASE-PUMP-024"
+      ],
+      "partially_relevant_case_references": [
+        "CASE-PUMP-008",
+        "CASE-PUMP-017",
+        "CASE-PUMP-013"
+      ],
       "empty_relevance_confirmed": false,
       "behavior_expectation": null,
-      "evidence_notes": "Pending Ujjwal Pandey independent blind human review using WS-10.4a_Blind_Review_Sheet.md. Seed confirmed_cause is NULL; evaluate primary_suspected_cause, failure_mode_id, differential_diagnosis, and observed_outcome='RESOLVED'.",
-      "ambiguity_or_unresolved": true,
-      "unresolved_reason": "Pending Ujjwal Pandey human blind review; OD-06/OD-07/OD-17 remain unapproved; confirmed_cause is NULL in 030 seed.",
-      "labeler_id": "Ujjwal Pandey"
+      "evidence_notes": "CASE-PUMP-024 is a strong contextual and mechanism-level match. The query describes sudden loss of pump delivery and very low header pressure immediately after electrical panel wiring work, while the motor is running. CASE-PUMP-024 documents reduced hydraulic output following motor cable reconnection, with suspected phase swapping causing reverse impeller rotation. This provides a specific diagnostic lead beyond generic no-flow symptoms. Uncertainty: The query reports zero delivery, whereas CASE-PUMP-024 describes very low but nonzero flow. Actual pump rotation direction, phase sequence, suction/priming status, and discharge obstruction are not confirmed. The case's suspected cause remains unverified. All evidence cases are synthetic, source reliability D, and have confirmed_cause=NULL.",
+      "ambiguity_or_unresolved": false,
+      "unresolved_reason": null,
+      "labeler_id": "Ujjwal Pandey",
+      "reviewed_at_utc": "2026-12-25T16:34:45+00:00"
     },
     {
       "query_id": "EQ-07",
@@ -152,17 +194,26 @@
       "split": "Test",
       "equipment_class_id": "EQ-PUMP",
       "subsystem_name": "Hydraulic End",
-      "labeling_status": "PENDING_HUMAN_REVIEW",
-      "human_reviewed": false,
-      "label_source": "unlabeled_pending_blind_human_review",
-      "relevant_case_references": [],
-      "partially_relevant_case_references": [],
+      "labeling_status": "LABELED",
+      "human_reviewed": true,
+      "label_source": "ujjwal_blind_human_review",
+      "relevant_case_references": [
+        "CASE-PUMP-013"
+      ],
+      "partially_relevant_case_references": [
+        "CASE-PUMP-024",
+        "CASE-PUMP-008",
+        "CASE-PUMP-017",
+        "CASE-PUMP-011",
+        "CASE-PUMP-010"
+      ],
       "empty_relevance_confirmed": false,
       "behavior_expectation": null,
-      "evidence_notes": "Pending Ujjwal Pandey independent blind human review using WS-10.4a_Blind_Review_Sheet.md. Seed confirmed_cause is NULL; evaluate primary_suspected_cause, failure_mode_id, differential_diagnosis, and observed_outcome='RESOLVED'.",
-      "ambiguity_or_unresolved": true,
-      "unresolved_reason": "Pending Ujjwal Pandey human blind review; OD-06/OD-07/OD-17 remain unapproved; confirmed_cause is NULL in 030 seed.",
-      "labeler_id": "Ujjwal Pandey"
+      "evidence_notes": "CASE-PUMP-013 is the strongest mechanism-level match. The query describes sustained loss of normal discharge line pressure despite usual motor current and recent suction basket strainer cleaning. CASE-PUMP-013 documents reduced pump head and flow with normal suction and motor current, with suspected increased wear-ring clearance and internal recirculation due to abrasive wear. This provides a useful diagnostic lead beyond generic low-pressure symptoms. Uncertainty: The query does not establish whether deterioration is gradual over months, provide pump overhaul history, or confirm abrasive fluid and wear-ring condition. Cleaning the suction strainer does not rule out all suction restrictions or other hydraulic faults. The suspected cause remains unconfirmed; all corpus cases are synthetic, source reliability D, and confirmed_cause=NULL.",
+      "ambiguity_or_unresolved": false,
+      "unresolved_reason": null,
+      "labeler_id": "Ujjwal Pandey",
+      "reviewed_at_utc": "2026-12-25T16:41:14+00:00"
     },
     {
       "query_id": "EQ-08",
@@ -172,17 +223,26 @@
       "split": "Test",
       "equipment_class_id": "EQ-PUMP",
       "subsystem_name": "Drive Train & Shaft",
-      "labeling_status": "PENDING_HUMAN_REVIEW",
-      "human_reviewed": false,
-      "label_source": "unlabeled_pending_blind_human_review",
-      "relevant_case_references": [],
-      "partially_relevant_case_references": [],
+      "labeling_status": "LABELED",
+      "human_reviewed": true,
+      "label_source": "ujjwal_blind_human_review",
+      "relevant_case_references": [
+        "CASE-PUMP-003"
+      ],
+      "partially_relevant_case_references": [
+        "CASE-PUMP-014",
+        "CASE-PUMP-025",
+        "CASE-PUMP-001",
+        "CASE-PUMP-017",
+        "CASE-PUMP-015"
+      ],
       "empty_relevance_confirmed": false,
       "behavior_expectation": null,
-      "evidence_notes": "Pending Ujjwal Pandey independent blind human review using WS-10.4a_Blind_Review_Sheet.md. Seed confirmed_cause is NULL; evaluate primary_suspected_cause, failure_mode_id, differential_diagnosis, and observed_outcome='RESOLVED'.",
-      "ambiguity_or_unresolved": true,
-      "unresolved_reason": "Pending Ujjwal Pandey human blind review; OD-06/OD-07/OD-17 remain unapproved; confirmed_cause is NULL in 030 seed.",
-      "labeler_id": "Ujjwal Pandey"
+      "evidence_notes": "CASE-PUMP-003 is the strongest mechanism-level match. It documents coupling-end vibration and knocking that developed after motor replacement and worsens under load, with suspected angular or parallel shaft misalignment. The query independently matches the maintenance trigger, drive-train vibration location, and load-dependent worsening. This supports a provisional mechanism-level relevance judgment beyond generic vibration similarity. Uncertainty: Actual shaft alignment, soft foot, coupling condition, vibration frequency, bearing temperature, and hydraulic performance are not reported. Misalignment remains a suspected, unconfirmed cause. The corpus case is synthetic (source_reliability=D, confirmed_cause=null). CASE-PUMP-014 remains a plausible alternative involving coupling elastomer wear, but the query does not report its characteristic start/stop jerk or rubber dust. Other near-misses represent different mechanisms.",
+      "ambiguity_or_unresolved": false,
+      "unresolved_reason": null,
+      "labeler_id": "Ujjwal Pandey",
+      "reviewed_at_utc": "2026-12-25T16:47:11+00:00"
     },
     {
       "query_id": "EQ-09",
@@ -192,17 +252,26 @@
       "split": "Test",
       "equipment_class_id": "EQ-PUMP",
       "subsystem_name": null,
-      "labeling_status": "PENDING_HUMAN_REVIEW",
-      "human_reviewed": false,
-      "label_source": "unlabeled_pending_blind_human_review",
-      "relevant_case_references": [],
-      "partially_relevant_case_references": [],
+      "labeling_status": "LABELED",
+      "human_reviewed": true,
+      "label_source": "ujjwal_blind_human_review",
+      "relevant_case_references": [
+        "CASE-PUMP-025"
+      ],
+      "partially_relevant_case_references": [
+        "CASE-PUMP-003",
+        "CASE-PUMP-014",
+        "CASE-PUMP-001",
+        "CASE-PUMP-015",
+        "CASE-PUMP-017"
+      ],
       "empty_relevance_confirmed": false,
       "behavior_expectation": null,
-      "evidence_notes": "Pending Ujjwal Pandey independent blind human review using WS-10.4a_Blind_Review_Sheet.md. Seed confirmed_cause is NULL; evaluate primary_suspected_cause, failure_mode_id, differential_diagnosis, and observed_outcome='RESOLVED'.",
-      "ambiguity_or_unresolved": true,
-      "unresolved_reason": "Pending Ujjwal Pandey human blind review; OD-06/OD-07/OD-17 remain unapproved; confirmed_cause is NULL in 030 seed.",
-      "labeler_id": "Ujjwal Pandey"
+      "evidence_notes": "CASE-PUMP-025 is the strongest mechanism-level match. It documents whole-baseplate and foundation shaking with mechanical rattling, while bearing temperature and hydraulic pressure remain normal. Its primary suspected failure mode involves loose hold-down bolts, deteriorated grout, or a cracked baseplate weld. The query independently matches the key symptom distribution: vibration affecting the entire pump skid and nearby foundation floor, normal bearing-side temperature/feel, and no flow or pressure loss. This supports a provisional structural-vibration relevance judgment beyond generic rotating-equipment vibration similarity. Uncertainty: The query does not confirm loose anchor bolts, grout deterioration, baseplate cracks, soft foot, pipe strain, or vibration spectrum. The exact structural fault remains unverified. The corpus case is synthetic (source_reliability=D, confirmed_cause=null), so its suspected cause must not be treated as established ground truth.",
+      "ambiguity_or_unresolved": false,
+      "unresolved_reason": null,
+      "labeler_id": "Ujjwal Pandey",
+      "reviewed_at_utc": "2026-12-25T16:52:02+00:00"
     },
     {
       "query_id": "EQ-10",
@@ -212,17 +281,26 @@
       "split": "Test",
       "equipment_class_id": "EQ-PUMP",
       "subsystem_name": "Suction & Priming",
-      "labeling_status": "PENDING_HUMAN_REVIEW",
-      "human_reviewed": false,
-      "label_source": "unlabeled_pending_blind_human_review",
-      "relevant_case_references": [],
-      "partially_relevant_case_references": [],
+      "labeling_status": "LABELED",
+      "human_reviewed": true,
+      "label_source": "ujjwal_blind_human_review",
+      "relevant_case_references": [
+        "CASE-PUMP-008"
+      ],
+      "partially_relevant_case_references": [
+        "CASE-PUMP-026",
+        "CASE-PUMP-024",
+        "CASE-PUMP-017",
+        "CASE-PUMP-005",
+        "CASE-PUMP-013"
+      ],
       "empty_relevance_confirmed": false,
       "behavior_expectation": null,
-      "evidence_notes": "Pending Ujjwal Pandey independent blind human review using WS-10.4a_Blind_Review_Sheet.md. Seed confirmed_cause is NULL; evaluate primary_suspected_cause, failure_mode_id, differential_diagnosis, and observed_outcome='RESOLVED'.",
-      "ambiguity_or_unresolved": true,
-      "unresolved_reason": "Pending Ujjwal Pandey human blind review; OD-06/OD-07/OD-17 remain unapproved; confirmed_cause is NULL in 030 seed.",
-      "labeler_id": "Ujjwal Pandey"
+      "evidence_notes": "CASE-PUMP-008 (FM-042 / PUMP.SUCT.PRIM — Air Ingress / Loss of Prime) is a strong mechanism-level and symptom-context match. The case describes a pump motor running without water delivery, near-zero discharge pressure, and air noise inside the casing following restart, with suspected loss of prime potentially caused by a foot-valve or suction-side air-ingress issue. The query matches the restart context, normal shaft rotation, zero forward delivery, and hollow air-like casing noise. The case is relevant to the reported failure pattern, although the precise cause is not established. Uncertainty: The query does not confirm actual loss of prime, suction-side leakage, foot-valve failure, suction isolation status, or discharge pressure measurement. Closed valves, discharge blockage, or an impeller-related fault could also produce no delivery. The case's suspected cause remains unconfirmed (confirmed_cause=null), and the record is synthetic with source reliability D. This is a symptom/mechanism relevance judgment, not confirmation of the actual fault cause.",
+      "ambiguity_or_unresolved": false,
+      "unresolved_reason": null,
+      "labeler_id": "Ujjwal Pandey",
+      "reviewed_at_utc": "2026-12-25T16:57:18+00:00"
     },
     {
       "query_id": "EQ-11",
@@ -232,17 +310,25 @@
       "split": "Test",
       "equipment_class_id": "EQ-PUMP",
       "subsystem_name": "Suction & Priming",
-      "labeling_status": "PENDING_HUMAN_REVIEW",
-      "human_reviewed": false,
-      "label_source": "unlabeled_pending_blind_human_review",
-      "relevant_case_references": [],
-      "partially_relevant_case_references": [],
+      "labeling_status": "LABELED",
+      "human_reviewed": true,
+      "label_source": "ujjwal_blind_human_review",
+      "relevant_case_references": [
+        "CASE-PUMP-026"
+      ],
+      "partially_relevant_case_references": [
+        "CASE-PUMP-023",
+        "CASE-PUMP-005",
+        "CASE-PUMP-008",
+        "CASE-PUMP-015"
+      ],
       "empty_relevance_confirmed": false,
       "behavior_expectation": null,
-      "evidence_notes": "Pending Ujjwal Pandey independent blind human review using WS-10.4a_Blind_Review_Sheet.md. Seed confirmed_cause is NULL; evaluate primary_suspected_cause, failure_mode_id, differential_diagnosis, and observed_outcome='RESOLVED'.",
-      "ambiguity_or_unresolved": true,
-      "unresolved_reason": "Pending Ujjwal Pandey human blind review; OD-06/OD-07/OD-17 remain unapproved; confirmed_cause is NULL in 030 seed.",
-      "labeler_id": "Ujjwal Pandey"
+      "evidence_notes": "CASE-PUMP-026 (FM-083 / PUMP.SUCT.VRTX — Suction Surface Vortex Air Entrainment) is a direct symptom-pattern and operating-context match. The case describes cyclic discharge-pressure fluctuations when sump level approaches minimum, with a suspected air-entraining vortex caused by insufficient suction submergence. The query explicitly reports falling pit level, visible swirling water near the suction pipe, and the pressure gauge swinging up and down. These combined clues strongly match the documented vortex mechanism and its hydraulic symptoms. Uncertainty: The query does not confirm actual air ingestion, casing air-gulping sounds, cyclic frequency, measured sump submergence, or suction pressure. Visible swirling may indicate vortex formation, but direct confirmation of air entrainment is absent. Other suction-related causes could contribute to pressure fluctuations. The case's suspected cause remains unconfirmed (confirmed_cause=null), and the record is synthetic with source reliability D. This is a provisional mechanism-level relevance judgment, not a confirmed diagnosis.",
+      "ambiguity_or_unresolved": false,
+      "unresolved_reason": null,
+      "labeler_id": "Ujjwal Pandey",
+      "reviewed_at_utc": "2026-12-25T17:05:22+00:00"
     },
     {
       "query_id": "EQ-12",
@@ -252,17 +338,28 @@
       "split": "Test",
       "equipment_class_id": "EQ-MOTOR",
       "subsystem_name": "Bearing Assembly",
-      "labeling_status": "PENDING_HUMAN_REVIEW",
-      "human_reviewed": false,
-      "label_source": "unlabeled_pending_blind_human_review",
-      "relevant_case_references": [],
-      "partially_relevant_case_references": [],
+      "labeling_status": "LABELED",
+      "human_reviewed": true,
+      "label_source": "ujjwal_blind_human_review",
+      "relevant_case_references": [
+        "CASE-MOT-018"
+      ],
+      "partially_relevant_case_references": [
+        "CASE-MOT-019",
+        "CASE-MOT-002",
+        "CASE-MOT-025",
+        "CASE-MOT-003",
+        "CASE-MOT-014",
+        "CASE-MOT-017",
+        "CASE-MOT-012"
+      ],
       "empty_relevance_confirmed": false,
       "behavior_expectation": null,
-      "evidence_notes": "Pending Ujjwal Pandey independent blind human review using WS-10.4a_Blind_Review_Sheet.md. Seed confirmed_cause is NULL; evaluate primary_suspected_cause, failure_mode_id, differential_diagnosis, and observed_outcome='RESOLVED'.",
-      "ambiguity_or_unresolved": true,
-      "unresolved_reason": "Pending Ujjwal Pandey human blind review; OD-06/OD-07/OD-17 remain unapproved; confirmed_cause is NULL in 030 seed.",
-      "labeler_id": "Ujjwal Pandey"
+      "evidence_notes": "CASE-MOT-018 (FM-035 / ELEC.MOT.BRNG — Bearing Contamination & Grease Degradation) is a strong symptom-pattern and operating-context match. The case documents continuous grinding noise and high vibration from the drive-end bearing, with localized bearing housing overheating while three-phase motor current remains balanced and normal, during conveyor operation. The query reports a belt conveyor motor with front-end scraping/grinding noise, localized casing heat, and balanced three-phase current. These combined clues support a provisional drive-end bearing fault mechanism rather than a general motor overload or phase imbalance. Uncertainty: The query does not confirm exact bearing temperature, vibration severity, bearing location by inspection, grease condition, contamination, or recent lubrication history. The colloquial khich-khich noise may indicate bearing friction but is not definitive proof of bearing degradation. Belt tension, alignment, fan cooling, and rotor-stator rubbing remain alternative explanations. The suspected cause in CASE-MOT-018 is unconfirmed (confirmed_cause=null), and the case is synthetic with source reliability D. This is a provisional mechanism-level relevance judgment, not a confirmed diagnosis.",
+      "ambiguity_or_unresolved": false,
+      "unresolved_reason": null,
+      "labeler_id": "Ujjwal Pandey",
+      "reviewed_at_utc": "2026-12-25T17:08:55+00:00"
     },
     {
       "query_id": "EQ-13",
@@ -272,17 +369,28 @@
       "split": "Dev",
       "equipment_class_id": "EQ-MOTOR",
       "subsystem_name": "Bearing Assembly",
-      "labeling_status": "PENDING_HUMAN_REVIEW",
-      "human_reviewed": false,
-      "label_source": "unlabeled_pending_blind_human_review",
-      "relevant_case_references": [],
-      "partially_relevant_case_references": [],
+      "labeling_status": "LABELED",
+      "human_reviewed": true,
+      "label_source": "ujjwal_blind_human_review",
+      "relevant_case_references": [
+        "CASE-MOT-019"
+      ],
+      "partially_relevant_case_references": [
+        "CASE-MOT-018",
+        "CASE-MOT-002",
+        "CASE-MOT-017",
+        "CASE-MOT-012",
+        "CASE-MOT-026",
+        "CASE-MOT-005",
+        "CASE-MOT-023"
+      ],
       "empty_relevance_confirmed": false,
       "behavior_expectation": null,
-      "evidence_notes": "Pending Ujjwal Pandey independent blind human review using WS-10.4a_Blind_Review_Sheet.md. Seed confirmed_cause is NULL; evaluate primary_suspected_cause, failure_mode_id, differential_diagnosis, and observed_outcome='RESOLVED'.",
-      "ambiguity_or_unresolved": true,
-      "unresolved_reason": "Pending Ujjwal Pandey human blind review; OD-06/OD-07/OD-17 remain unapproved; confirmed_cause is NULL in 030 seed.",
-      "labeler_id": "Ujjwal Pandey"
+      "evidence_notes": "CASE-MOT-019 (FM-085 / ELEC.MOT.BELT — Excessive Radial Belt Tension Loading) is a direct provisional mechanism-level match. The query describes an exhaust fan motor whose V-belt set was replaced the previous day, followed by a noticeably warm pulley-side bearing and steady pulling/rattling vibration. The case documents a belt-driven blower with pulley-side drive-end bearing overheating and pulling/vibration beginning immediately after V-belt replacement. Its primary suspected mechanism is excessive belt tension or sheave misalignment imposing abnormal radial load on the drive-end bearing. The temporal relationship to belt replacement, belt-drive context, pulley-side bearing location, and mechanical vibration together distinguish this case from generic bearing degradation. Uncertainty: Belt tension and sheave alignment are not measured. Exact bearing temperature, vibration amplitude, and motor current are unavailable. The suspected cause remains unconfirmed. Bearing damage, shaft runout, sheave imbalance, and loose slide-rail bolts remain alternatives. \"Rattle\" alone is not diagnostic proof. All 57 corpus cases are synthetic, have confirmed_cause = null, and carry source reliability D. This is a provisional mechanism-level relevance label, not a confirmed diagnosis.",
+      "ambiguity_or_unresolved": false,
+      "unresolved_reason": null,
+      "labeler_id": "Ujjwal Pandey",
+      "reviewed_at_utc": "2026-12-25T17:14:02+00:00"
     },
     {
       "query_id": "EQ-14",
@@ -292,17 +400,28 @@
       "split": "Test",
       "equipment_class_id": "EQ-MOTOR",
       "subsystem_name": "Stator & Windings",
-      "labeling_status": "PENDING_HUMAN_REVIEW",
-      "human_reviewed": false,
-      "label_source": "unlabeled_pending_blind_human_review",
-      "relevant_case_references": [],
-      "partially_relevant_case_references": [],
+      "labeling_status": "LABELED",
+      "human_reviewed": true,
+      "label_source": "ujjwal_blind_human_review",
+      "relevant_case_references": [
+        "CASE-MOT-020"
+      ],
+      "partially_relevant_case_references": [
+        "CASE-MOT-011",
+        "CASE-MOT-008",
+        "CASE-MOT-009",
+        "CASE-MOT-021",
+        "CASE-MOT-003",
+        "CASE-MOT-025",
+        "CASE-MOT-007"
+      ],
       "empty_relevance_confirmed": false,
       "behavior_expectation": null,
-      "evidence_notes": "Pending Ujjwal Pandey independent blind human review using WS-10.4a_Blind_Review_Sheet.md. Seed confirmed_cause is NULL; evaluate primary_suspected_cause, failure_mode_id, differential_diagnosis, and observed_outcome='RESOLVED'.",
-      "ambiguity_or_unresolved": true,
-      "unresolved_reason": "Pending Ujjwal Pandey human blind review; OD-06/OD-07/OD-17 remain unapproved; confirmed_cause is NULL in 030 seed.",
-      "labeler_id": "Ujjwal Pandey"
+      "evidence_notes": "CASE-MOT-020 (FM-086 / ELEC.MOT.TURN — Stator Turn-to-Turn Short Circuit) is a direct provisional mechanism-level match. The query reports a strong wire/varnish-burning odor from the motor main body, one phase drawing unusually high current, and a junction box that is not particularly hot. The case documents a very hot motor body with a burnt-varnish smell, one phase current substantially higher than the others, and a cool terminal box. Its primary suspected mechanism is a stator inter-turn insulation short causing circulating fault current and localized winding heating. The combination of burnt-varnish odor, asymmetric current, and a cool terminal box strongly differentiates this from a loose terminal connection and generic cooling-related overheating. Uncertainty: Exact phase current values and voltage balance are not provided. Winding resistance and insulation resistance tests are unavailable. Exact stator and terminal-box temperatures are not measured. The suspected inter-turn short remains unconfirmed. Supply voltage imbalance, winding damage, and other electrical faults remain possible alternatives. All 57 corpus cases are synthetic, have confirmed_cause = null, and carry source reliability D. This is a provisional mechanism-level relevance label, not a confirmed diagnosis.",
+      "ambiguity_or_unresolved": false,
+      "unresolved_reason": null,
+      "labeler_id": "Ujjwal Pandey",
+      "reviewed_at_utc": "2026-12-25T17:48:29+00:00"
     },
     {
       "query_id": "EQ-15",
@@ -312,17 +431,24 @@
       "split": "Test",
       "equipment_class_id": "EQ-MOTOR",
       "subsystem_name": null,
-      "labeling_status": "PENDING_HUMAN_REVIEW",
-      "human_reviewed": false,
-      "label_source": "unlabeled_pending_blind_human_review",
-      "relevant_case_references": [],
-      "partially_relevant_case_references": [],
+      "labeling_status": "LABELED",
+      "human_reviewed": true,
+      "label_source": "ujjwal_blind_human_review",
+      "relevant_case_references": [
+        "CASE-MOT-021"
+      ],
+      "partially_relevant_case_references": [
+        "CASE-MOT-009",
+        "CASE-MOT-004",
+        "CASE-MOT-008"
+      ],
       "empty_relevance_confirmed": false,
       "behavior_expectation": null,
-      "evidence_notes": "Pending Ujjwal Pandey independent blind human review using WS-10.4a_Blind_Review_Sheet.md. Seed confirmed_cause is NULL; evaluate primary_suspected_cause, failure_mode_id, differential_diagnosis, and observed_outcome='RESOLVED'.",
-      "ambiguity_or_unresolved": true,
-      "unresolved_reason": "Pending Ujjwal Pandey human blind review; OD-06/OD-07/OD-17 remain unapproved; confirmed_cause is NULL in 030 seed.",
-      "labeler_id": "Ujjwal Pandey"
+      "evidence_notes": "CASE-MOT-021 (FM-028 / ELEC.MOT.STAT — Moisture-Induced Insulation Resistance Drop) is the primary relevant case. It describes a motor exposed to rainy/humid conditions after standby, followed by an immediate earth-fault relay trip on startup. The query's three weeks of wet weather, prolonged idle period, and repeated immediate earth-leakage trip closely match the described moisture-related insulation degradation mechanism. Moisture absorption or condensation in stator insulation is a plausible explanation, but not a confirmed diagnosis. Near-misses: CASE-MOT-009 describes moisture-related insulation resistance deterioration during monsoon conditions, but lacks the query's immediate earth-leakage trip on startup. CASE-MOT-004 concerns overload relay tripping rather than earth leakage. CASE-MOT-008 describes single-phasing/startup humming, not an earth-fault trip. Uncertainty: No insulation resistance (Megger) measurement or moisture inspection is provided. The earth leakage could originate from stator winding insulation, feeder cable, terminal box, or another connected component. The protection device and trip threshold are unspecified. Moisture-induced insulation degradation is suspected, not confirmed. The corpus is synthetic, source reliability D, and confirmed_cause is null; this is a mechanism-level relevance label, not verified ground truth.",
+      "ambiguity_or_unresolved": false,
+      "unresolved_reason": null,
+      "labeler_id": "Ujjwal Pandey",
+      "reviewed_at_utc": "2026-12-25T18:04:01+00:00"
     },
     {
       "query_id": "EQ-16",
@@ -332,17 +458,27 @@
       "split": "Test",
       "equipment_class_id": "EQ-MOTOR",
       "subsystem_name": "Rotor & Air Gap",
-      "labeling_status": "PENDING_HUMAN_REVIEW",
-      "human_reviewed": false,
-      "label_source": "unlabeled_pending_blind_human_review",
-      "relevant_case_references": [],
-      "partially_relevant_case_references": [],
+      "labeling_status": "LABELED",
+      "human_reviewed": true,
+      "label_source": "ujjwal_blind_human_review",
+      "relevant_case_references": [
+        "CASE-MOT-015"
+      ],
+      "partially_relevant_case_references": [
+        "CASE-MOT-005",
+        "CASE-MOT-007",
+        "CASE-MOT-010",
+        "CASE-MOT-014",
+        "CASE-MOT-023",
+        "CASE-MOT-026"
+      ],
       "empty_relevance_confirmed": false,
       "behavior_expectation": null,
-      "evidence_notes": "Pending Ujjwal Pandey independent blind human review using WS-10.4a_Blind_Review_Sheet.md. Seed confirmed_cause is NULL; evaluate primary_suspected_cause, failure_mode_id, differential_diagnosis, and observed_outcome='RESOLVED'.",
-      "ambiguity_or_unresolved": true,
-      "unresolved_reason": "Pending Ujjwal Pandey human blind review; OD-06/OD-07/OD-17 remain unapproved; confirmed_cause is NULL in 030 seed.",
-      "labeler_id": "Ujjwal Pandey"
+      "evidence_notes": "CASE-MOT-015 (FM-071 / ELEC.MOT.ROTR — Broken Rotor Bar / End-Ring Crack) is the primary relevant case. It documents load-dependent speed drop, oscillating motor current needle, pulsating vibration, and slower startup, which closely match the query's uneven throbbing vibration, difficulty reaching speed, and pulsing analog amp needle under heavy conveyor load. The documented suspected cause is a broken rotor bar. This is a strong mechanism-level symptom and operating-context match, but the underlying cause remains unconfirmed. Near-misses: CASE-MOT-005 describes rotor imbalance with speed-related vibration, but lacks load-dependent pulsating vibration and current needle oscillation. CASE-MOT-007 describes excessive driven-load conditions and overload trips, but not the characteristic pulsating current and vibration pattern. CASE-MOT-010 describes VFD speed hunting caused by feedback signal problems, rather than the combined load-dependent rotor symptom pattern. CASE-MOT-014 concerns air-gap eccentricity and rotor-stator rubbing with rubbing noise and line-frequency hum. CASE-MOT-023 describes persistent shaft runout vibration at steady speed, not load-dependent current oscillation and pulsating slip behavior. CASE-MOT-026 concerns soft-foot vibration linked to motor mounting and bolt tightening, not the query's electrical-mechanical pulsation pattern. Uncertainty: No motor current signature analysis, rotor bar sideband spectrum, exact RPM slip measurement, supply voltage balance, or uncoupled motor test is provided. Conveyor load pulsation, supply problems, or other rotor and mechanical faults could produce overlapping symptoms. Broken rotor bar remains a suspected mechanism, not a confirmed diagnosis. The corpus is synthetic, source reliability D, and confirmed_cause is null; this is a mechanism-level relevance judgment, not verified ground truth.",
+      "ambiguity_or_unresolved": false,
+      "unresolved_reason": null,
+      "labeler_id": "Ujjwal Pandey",
+      "reviewed_at_utc": "2026-12-25T18:09:34+00:00"
     },
     {
       "query_id": "EQ-17",
@@ -352,17 +488,24 @@
       "split": "Test",
       "equipment_class_id": "EQ-MOTOR",
       "subsystem_name": "Rotor & Air Gap",
-      "labeling_status": "PENDING_HUMAN_REVIEW",
-      "human_reviewed": false,
-      "label_source": "unlabeled_pending_blind_human_review",
-      "relevant_case_references": [],
-      "partially_relevant_case_references": [],
+      "labeling_status": "LABELED",
+      "human_reviewed": true,
+      "label_source": "ujjwal_blind_human_review",
+      "relevant_case_references": [
+        "CASE-MOT-023"
+      ],
+      "partially_relevant_case_references": [
+        "CASE-MOT-017",
+        "CASE-MOT-005",
+        "CASE-MOT-026"
+      ],
       "empty_relevance_confirmed": false,
       "behavior_expectation": null,
-      "evidence_notes": "Pending Ujjwal Pandey independent blind human review using WS-10.4a_Blind_Review_Sheet.md. Seed confirmed_cause is NULL; evaluate primary_suspected_cause, failure_mode_id, differential_diagnosis, and observed_outcome='RESOLVED'.",
-      "ambiguity_or_unresolved": true,
-      "unresolved_reason": "Pending Ujjwal Pandey human blind review; OD-06/OD-07/OD-17 remain unapproved; confirmed_cause is NULL in 030 seed.",
-      "labeler_id": "Ujjwal Pandey"
+      "evidence_notes": "CASE-MOT-023 (FM-036 / ELEC.MOT.BENT — Bent Motor Shaft / Rotor Runout) is the primary relevant case. It documents persistent high 1x radial and axial vibration across the motor even after coupling alignment verification. This closely matches the query's continued strong forward-backward and lateral vibration at full speed despite repeating shaft alignment. Bent rotor shaft or eccentric coupling hub bore is the documented suspected mechanism. This is a strong mechanism-level match, but the underlying cause remains unconfirmed. Near-misses: CASE-MOT-017 describes shaft misalignment with high axial coupling vibration, but the query explicitly states that alignment was repeated and vibration persisted. CASE-MOT-005 describes rotor imbalance with speed-related vibration, but does not specifically document persistent axial and lateral vibration after alignment verification. CASE-MOT-026 concerns soft-foot vibration linked to motor mounting and bolt tightening, rather than persistent shaft runout vibration despite alignment correction. Uncertainty: No vibration spectrum, shaft runout measurement, phase analysis, coupling inspection, or uncoupled motor test is provided. Bent shaft, eccentric hub, rotor imbalance, soft foot, and residual alignment error may produce overlapping vibration symptoms. The query does not establish the exact vibration frequency or axial-to-radial ratio. Bent shaft remains a suspected mechanism, not a confirmed diagnosis. The corpus is synthetic, source reliability D, and confirmed_cause is null; this is a mechanism-level relevance judgment, not verified ground truth.",
+      "ambiguity_or_unresolved": false,
+      "unresolved_reason": null,
+      "labeler_id": "Ujjwal Pandey",
+      "reviewed_at_utc": "2026-12-25T18:13:32+00:00"
     },
     {
       "query_id": "EQ-18",
@@ -372,17 +515,26 @@
       "split": "Test",
       "equipment_class_id": "EQ-MOTOR",
       "subsystem_name": null,
-      "labeling_status": "PENDING_HUMAN_REVIEW",
-      "human_reviewed": false,
-      "label_source": "unlabeled_pending_blind_human_review",
-      "relevant_case_references": [],
-      "partially_relevant_case_references": [],
+      "labeling_status": "LABELED",
+      "human_reviewed": true,
+      "label_source": "ujjwal_blind_human_review",
+      "relevant_case_references": [
+        "CASE-MOT-005"
+      ],
+      "partially_relevant_case_references": [
+        "CASE-MOT-023",
+        "CASE-MOT-017",
+        "CASE-MOT-026",
+        "CASE-MOT-018",
+        "CASE-MOT-014"
+      ],
       "empty_relevance_confirmed": false,
       "behavior_expectation": null,
-      "evidence_notes": "Pending Ujjwal Pandey independent blind human review using WS-10.4a_Blind_Review_Sheet.md. Seed confirmed_cause is NULL; evaluate primary_suspected_cause, failure_mode_id, differential_diagnosis, and observed_outcome='RESOLVED'.",
-      "ambiguity_or_unresolved": true,
-      "unresolved_reason": "Pending Ujjwal Pandey human blind review; OD-06/OD-07/OD-17 remain unapproved; confirmed_cause is NULL in 030 seed.",
-      "labeler_id": "Ujjwal Pandey"
+      "evidence_notes": "CASE-MOT-005 (FM-036 / ELEC.MOT.IMBL — Rotor Imbalance) is the primary relevant case. It documents increased continuous vibration during running, with vibration rising proportionally to speed and persisting even when the motor is uncoupled. This is a strong mechanism-level match for the query's continuous smooth vibration at full RPM while all three phase currents remain steady. Rotor imbalance is the documented suspected mechanism, although the query does not provide enough diagnostic detail to confirm it. Near-misses: CASE-MOT-023 describes persistent high radial and axial vibration due to suspected bent shaft or rotor runout, but the query does not report directional vibration or alignment history. CASE-MOT-017 describes coupling misalignment with high axial vibration and warm bearing, which are not specified in the query. CASE-MOT-026 concerns soft-foot vibration associated with motor installation and hold-down bolt tightening, not simply smooth speed-related vibration. CASE-MOT-018 describes continuous vibration with grinding noise and high bearing temperature, which are absent from the query. CASE-MOT-014 involves rotor-stator rubbing, rubbing noise, line-frequency hum, and elevated winding temperature, none of which are reported. Uncertainty: The query does not specify vibration direction, frequency spectrum, vibration amplitude, bearing temperature, uncoupled motor behavior, or installation and alignment history. Rotor imbalance, bent shaft, misalignment, soft foot, bearing degradation, and air-gap eccentricity could produce overlapping vibration symptoms. Flat and steady phase currents make an electrical current oscillation mechanism less directly supported, but do not rule out all electrical faults. Rotor imbalance remains a suspected mechanism, not a confirmed diagnosis. The corpus is synthetic, source reliability D, and confirmed_cause is null; this is a mechanism-level relevance judgment, not verified ground truth.",
+      "ambiguity_or_unresolved": false,
+      "unresolved_reason": null,
+      "labeler_id": "Ujjwal Pandey",
+      "reviewed_at_utc": "2026-12-25T18:16:39+00:00"
     },
     {
       "query_id": "EQ-19",
@@ -392,17 +544,28 @@
       "split": "Test",
       "equipment_class_id": "EQ-MOTOR",
       "subsystem_name": "Cooling & Mechanical Mount",
-      "labeling_status": "PENDING_HUMAN_REVIEW",
-      "human_reviewed": false,
-      "label_source": "unlabeled_pending_blind_human_review",
-      "relevant_case_references": [],
-      "partially_relevant_case_references": [],
+      "labeling_status": "LABELED",
+      "human_reviewed": true,
+      "label_source": "ujjwal_blind_human_review",
+      "relevant_case_references": [
+        "CASE-MOT-003",
+        "CASE-MOT-025"
+      ],
+      "partially_relevant_case_references": [
+        "CASE-MOT-012",
+        "CASE-MOT-007",
+        "CASE-MOT-020",
+        "CASE-MOT-011",
+        "CASE-MOT-018",
+        "CASE-MOT-002"
+      ],
       "empty_relevance_confirmed": false,
       "behavior_expectation": null,
-      "evidence_notes": "Pending Ujjwal Pandey independent blind human review using WS-10.4a_Blind_Review_Sheet.md. Seed confirmed_cause is NULL; evaluate primary_suspected_cause, failure_mode_id, differential_diagnosis, and observed_outcome='RESOLVED'.",
-      "ambiguity_or_unresolved": true,
-      "unresolved_reason": "Pending Ujjwal Pandey human blind review; OD-06/OD-07/OD-17 remain unapproved; confirmed_cause is NULL in 030 seed.",
-      "labeler_id": "Ujjwal Pandey"
+      "evidence_notes": "CASE-MOT-025 (FM-039 / ELEC.MOT.COOL) is the strongest direct match. It documents a motor with a very hot stator outer frame, a completely choked rear fan-cowl intake grille due to fibrous dust/debris, and normal phase currents and vibration. This closely matches the query's blocked rear ventilation grille, whole-body heating, and current within limits. CASE-MOT-003 (FM-039 / ELEC.MOT.COOL) is also independently relevant. It describes motor body overheating with dust/lint packed into the fan-cowl grille in a dusty environment while the load remains normal. Although it does not explicitly state normal phase current or the same debris type, its documented cooling-airflow blockage mechanism directly addresses the query. Both cases independently satisfy the provisional mechanism-level relevance rubric. They belong in R(q) rather than treating one as merely a near-miss. Near-misses: CASE-MOT-012: Damaged fan blade causes scraping/rattling and weak airflow; physical fan damage differs from a debris-blocked intake grille. CASE-MOT-007: Driven-load overload with above-nameplate current; query indicates current within limits. CASE-MOT-020: Inter-turn short with asymmetric high phase current and burnt-varnish smell; not the cooling blockage pattern. CASE-MOT-011: Loose electrical connection with phase-current imbalance and hot terminal box. CASE-MOT-018: Localized bearing heating, grinding noise, and high vibration rather than whole-body cooling-related overheating. CASE-MOT-002: Bearing overheating associated with excessive/incompatible grease and growling noise. Uncertainty: The query does not provide actual motor frame temperature, individual phase current values, thermal protection status, fan blade/hub condition, ambient temperature, or inspection of the cooling fins behind the grille. The stated debris blockage strongly supports cooling airflow restriction, but the precise contribution of clogged fins, fan performance, or other cooling defects cannot be determined. Both relevant cases are synthetic, source reliability D, and have confirmed_cause=null. This is a mechanism-level relevance judgment, not confirmed diagnostic ground truth.",
+      "ambiguity_or_unresolved": false,
+      "unresolved_reason": null,
+      "labeler_id": "Ujjwal Pandey",
+      "reviewed_at_utc": "2026-12-25T19:34:33+00:00"
     },
     {
       "query_id": "EQ-20",
@@ -412,17 +575,26 @@
       "split": "Test",
       "equipment_class_id": "EQ-MOTOR",
       "subsystem_name": "Cooling & Mechanical Mount",
-      "labeling_status": "PENDING_HUMAN_REVIEW",
-      "human_reviewed": false,
-      "label_source": "unlabeled_pending_blind_human_review",
-      "relevant_case_references": [],
-      "partially_relevant_case_references": [],
+      "labeling_status": "LABELED",
+      "human_reviewed": true,
+      "label_source": "ujjwal_blind_human_review",
+      "relevant_case_references": [
+        "CASE-MOT-012"
+      ],
+      "partially_relevant_case_references": [
+        "CASE-MOT-003",
+        "CASE-MOT-025",
+        "CASE-MOT-002",
+        "CASE-MOT-014",
+        "CASE-MOT-018"
+      ],
       "empty_relevance_confirmed": false,
       "behavior_expectation": null,
-      "evidence_notes": "Pending Ujjwal Pandey independent blind human review using WS-10.4a_Blind_Review_Sheet.md. Seed confirmed_cause is NULL; evaluate primary_suspected_cause, failure_mode_id, differential_diagnosis, and observed_outcome='RESOLVED'.",
-      "ambiguity_or_unresolved": true,
-      "unresolved_reason": "Pending Ujjwal Pandey human blind review; OD-06/OD-07/OD-17 remain unapproved; confirmed_cause is NULL in 030 seed.",
-      "labeler_id": "Ujjwal Pandey"
+      "evidence_notes": "CASE-MOT-012 (FM-069 / ELEC.MOT.FAN — Damaged / Cracked Cooling Fan Blade) is the direct mechanism-level match. It documents intermittent scraping/rattling noise, suspected damage or breakage inside the rear fan cowl, and weak cooling airflow. This closely matches the query's periodic sharp plastic ticking sound from inside the rear cooling cover combined with very little breeze along the motor's finned body. The damaged cooling fan is the documented suspected mechanism, although the exact source of the ticking sound is not confirmed. Near-misses: CASE-MOT-003: Dust/lint blockage in the fan-cowl grille restricts cooling airflow, but intermittent internal ticking or scraping is not documented. CASE-MOT-025: Fibrous debris blocks the rear intake grille and cooling fins, causing overheating despite normal current and vibration. The query instead reports a periodic internal ticking sound. CASE-MOT-002: Rear NDE bearing overheating with growling noise associated with excessive/incompatible grease; bearing-related noise differs from suspected internal fan-cowl ticking. CASE-MOT-014: Rotor-stator rubbing produces rubbing noise and 2x line-frequency hum with elevated winding temperature; no such electrical hum or winding-heating evidence is specified. CASE-MOT-018: Drive-end bearing contamination produces continuous grinding, high vibration, and localized bearing heat rather than intermittent ticking from the rear cooling cover. Uncertainty: The query does not provide visual inspection of the fan blade, hub, or cowl, nor the exact ticking frequency, motor frame temperature, rear bearing temperature, phase-current readings, or whether the intake grille is clogged. The periodic sharp ticking and weak airflow support a cooling-fan/cowl mechanical issue, but a cracked fan blade, loose internal object, or loose cowl component cannot be distinguished from the query alone. CASE-MOT-012 has a suspected rather than confirmed cause. The corpus is synthetic, source reliability D, and confirmed_cause=null; this is a mechanism-level relevance judgment, not verified diagnostic ground truth.",
+      "ambiguity_or_unresolved": false,
+      "unresolved_reason": null,
+      "labeler_id": "Ujjwal Pandey",
+      "reviewed_at_utc": "2026-12-25T19:37:45+00:00"
     },
     {
       "query_id": "EQ-21",
@@ -432,17 +604,27 @@
       "split": "Test",
       "equipment_class_id": "EQ-MOTOR",
       "subsystem_name": "Cooling & Mechanical Mount",
-      "labeling_status": "PENDING_HUMAN_REVIEW",
-      "human_reviewed": false,
-      "label_source": "unlabeled_pending_blind_human_review",
-      "relevant_case_references": [],
-      "partially_relevant_case_references": [],
+      "labeling_status": "LABELED",
+      "human_reviewed": true,
+      "label_source": "ujjwal_blind_human_review",
+      "relevant_case_references": [
+        "CASE-MOT-026"
+      ],
+      "partially_relevant_case_references": [
+        "CASE-MOT-017",
+        "CASE-MOT-005",
+        "CASE-MOT-023",
+        "CASE-MOT-014",
+        "CASE-MOT-015",
+        "CASE-MOT-018"
+      ],
       "empty_relevance_confirmed": false,
       "behavior_expectation": null,
-      "evidence_notes": "Pending Ujjwal Pandey independent blind human review using WS-10.4a_Blind_Review_Sheet.md. Seed confirmed_cause is NULL; evaluate primary_suspected_cause, failure_mode_id, differential_diagnosis, and observed_outcome='RESOLVED'.",
-      "ambiguity_or_unresolved": true,
-      "unresolved_reason": "Pending Ujjwal Pandey human blind review; OD-06/OD-07/OD-17 remain unapproved; confirmed_cause is NULL in 030 seed.",
-      "labeler_id": "Ujjwal Pandey"
+      "evidence_notes": "CASE-MOT-026 is a direct mechanism-level match. The query describes a newly installed standby motor whose vibration noticeably increases specifically when tightening one corner anchor bolt. CASE-MOT-026 documents high vibration immediately after installing a new spare motor, worsening noticeably when tightening one corner hold-down bolt. The symptom pattern, installation context, and torque-sensitive vibration directly align. The documented suspected mechanism is angular soft foot / inadequate shimming causing motor-frame distortion and possible alignment or air-gap disturbance. This is a provisional mechanism-level match, not confirmed ground truth. Near-misses (excluded from R(q)): CASE-MOT-017: Installation-related coupling vibration and shaft misalignment, but no specific anchor-bolt tightening sensitivity is documented. CASE-MOT-005: Rotor imbalance produces speed-dependent vibration; no documented foot-bolt torque response. CASE-MOT-023: Bent shaft / rotor runout produces persistent 1x radial and axial vibration, not the specific foot torque-sensitive pattern. CASE-MOT-014: Air-gap eccentricity / rotor-stator rub produces rubbing noise, 2x line-frequency hum, and winding heat; anchor-bolt tightening sensitivity is absent. CASE-MOT-015: Broken rotor bar is associated with load-dependent speed drop, current swings, and pulsating vibration; installation foot tightening is not the matching clue. CASE-MOT-018: Bearing contamination / grease degradation produces continuous drive-end grinding, bearing heat, and high vibration; specific bolt torque sensitivity is absent. Uncertainty: All 57 corpus cases are synthetic, source_reliability=D, and confirmed_cause=null. The query and CASE-MOT-026 strongly match at symptom-pattern and context level, but soft foot cannot be treated as a confirmed root cause. Dial-indicator lift testing, shim/baseplate inspection, bolt-tightening sequence, coupling alignment readings before and after tightening, vibration spectrum, bearing temperatures, and motor current data are unavailable. Alternatives include frame/baseplate distortion, alignment shift, uneven mounting, defective spare motor, or another installation-related mechanical constraint. The suspected mechanism remains provisional.",
+      "ambiguity_or_unresolved": false,
+      "unresolved_reason": null,
+      "labeler_id": "Ujjwal Pandey",
+      "reviewed_at_utc": "2026-12-25T19:41:26+00:00"
     },
     {
       "query_id": "EQ-22",
@@ -452,17 +634,27 @@
       "split": "Dev",
       "equipment_class_id": "EQ-MOTOR",
       "subsystem_name": null,
-      "labeling_status": "PENDING_HUMAN_REVIEW",
-      "human_reviewed": false,
-      "label_source": "unlabeled_pending_blind_human_review",
-      "relevant_case_references": [],
-      "partially_relevant_case_references": [],
+      "labeling_status": "LABELED",
+      "human_reviewed": true,
+      "label_source": "ujjwal_blind_human_review",
+      "relevant_case_references": [
+        "CASE-MOT-008"
+      ],
+      "partially_relevant_case_references": [
+        "CASE-MOT-004",
+        "CASE-MOT-021",
+        "CASE-MOT-011",
+        "CASE-MOT-007",
+        "CASE-MOT-014",
+        "CASE-MOT-018"
+      ],
       "empty_relevance_confirmed": false,
       "behavior_expectation": null,
-      "evidence_notes": "Pending Ujjwal Pandey independent blind human review using WS-10.4a_Blind_Review_Sheet.md. Seed confirmed_cause is NULL; evaluate primary_suspected_cause, failure_mode_id, differential_diagnosis, and observed_outcome='RESOLVED'.",
-      "ambiguity_or_unresolved": true,
-      "unresolved_reason": "Pending Ujjwal Pandey human blind review; OD-06/OD-07/OD-17 remain unapproved; confirmed_cause is NULL in 030 seed.",
-      "labeler_id": "Ujjwal Pandey"
+      "evidence_notes": "CASE-MOT-008 is a direct provisional mechanism-level match. The query describes a motor that produces heavy humming immediately after the start button is pressed, fails to rotate, and rapidly heats up. CASE-MOT-008 documents a motor that hums loudly without turning or runs very slowly while heating, with a suspected supply phase loss (single-phasing) and a potentially faulty phase fuse. The symptom pattern and startup context align closely. Single-phasing can prevent a motor from developing normal starting torque while causing abnormal current and heating. However, the case's suspected mechanism remains provisional. A mechanically locked rotor or another supply/winding fault may produce overlapping symptoms. Near-misses (excluded from R(q)): CASE-MOT-004: No-start and warm motor overlap, but defining clue is contactor closure followed by overload relay trip. Heavy humming is not documented as the primary symptom. CASE-MOT-021: Startup failure due to suspected moisture-related earth fault, with instantaneous earth-fault relay trip. Query instead describes heavy humming and no rotation. CASE-MOT-011: Loose terminal connection produces unbalanced phase current, hot terminal box, and running motor heat; no startup locked/no-rotation pattern. CASE-MOT-007: Driven-load overload and repeated production trips with above-nameplate current; does not match the startup humming/no-rotation pattern. CASE-MOT-014: Rotor-stator rub can produce humming/rubbing noise and heating, but its documented pattern is continuous running symptoms with 2x line-frequency hum, not this specific startup failure. CASE-MOT-018: Bearing contamination causes continuous grinding, high vibration, and bearing heat while running; no heavy startup hum with a stationary shaft is documented. Uncertainty: All 57 corpus cases are synthetic, have source_reliability=D, and confirmed_cause=null. Therefore, single-phasing cannot be considered a confirmed root cause. The query does not provide phase voltage measurements, fuse/contactor condition, per-phase startup current, overload or earth-fault relay behavior, or whether the shaft rotates freely by hand. A mechanically seized or jammed load, locked rotor, winding fault, voltage imbalance, contactor fault, or single-phasing could produce overlapping startup symptoms. Electrical measurements and mechanical inspection are required to distinguish these possibilities. The selected match is based on documented symptom pattern and suspected mechanism, not verified ground truth.",
+      "ambiguity_or_unresolved": false,
+      "unresolved_reason": null,
+      "labeler_id": "Ujjwal Pandey",
+      "reviewed_at_utc": "2026-12-25T19:44:40+00:00"
     },
     {
       "query_id": "EQ-23",
@@ -472,17 +664,27 @@
       "split": "Test",
       "equipment_class_id": "EQ-MOTOR",
       "subsystem_name": "Power Supply, Starter & Controls",
-      "labeling_status": "PENDING_HUMAN_REVIEW",
-      "human_reviewed": false,
-      "label_source": "unlabeled_pending_blind_human_review",
-      "relevant_case_references": [],
-      "partially_relevant_case_references": [],
+      "labeling_status": "LABELED",
+      "human_reviewed": true,
+      "label_source": "ujjwal_blind_human_review",
+      "relevant_case_references": [
+        "CASE-MOT-011"
+      ],
+      "partially_relevant_case_references": [
+        "CASE-MOT-020",
+        "CASE-MOT-009",
+        "CASE-MOT-008",
+        "CASE-MOT-007",
+        "CASE-MOT-003",
+        "CASE-MOT-025"
+      ],
       "empty_relevance_confirmed": false,
       "behavior_expectation": null,
-      "evidence_notes": "Pending Ujjwal Pandey independent blind human review using WS-10.4a_Blind_Review_Sheet.md. Seed confirmed_cause is NULL; evaluate primary_suspected_cause, failure_mode_id, differential_diagnosis, and observed_outcome='RESOLVED'.",
-      "ambiguity_or_unresolved": true,
-      "unresolved_reason": "Pending Ujjwal Pandey human blind review; OD-06/OD-07/OD-17 remain unapproved; confirmed_cause is NULL in 030 seed.",
-      "labeler_id": "Ujjwal Pandey"
+      "evidence_notes": "CASE-MOT-011 is a direct provisional mechanism-level match. The query reports uneven three-phase current during full-shift operation, a cable termination box significantly hotter than the motor frame, and a heat-darkened brass lug. The case documents unbalanced three-phase current, a hot terminal box, motor running warm, and lug discoloration, with a loose electrical connection as the suspected cause. All three defining symptom clues align. This is a provisional relevance judgment, not a confirmed root-cause diagnosis. Near-misses (excluded from R(q)): CASE-MOT-020: One phase current is much higher and the motor body is hot, but the terminal box remains cool and burnt-varnish odor points toward a suspected winding turn-to-turn short. Its thermal signature conflicts with the query's localized hot terminal/lug symptoms. CASE-MOT-009: Moisture ingress and insulation degradation may involve the terminal box, but the documented pattern emphasizes insulation resistance decline, monitoring alarms, and seasonal moisture rather than a hot, discolored lug with running current imbalance. CASE-MOT-008: Single-phasing can cause electrical imbalance and heating, but its primary pattern is startup hum/no rotation or very slow running, unlike the query's full-shift operating condition with a hot terminal lug. CASE-MOT-007: Driven-load overload produces elevated current and motor heating, but the documented pattern is load-related overcurrent and repeated overload trips, not phase-current imbalance combined with localized terminal heating. CASE-MOT-003: Cooling blockage causes motor-body overheating, but the documented load is normal and the case lacks the specific current imbalance and localized hot terminal connection signature. CASE-MOT-025: Blocked cooling grille and fins cause a hot stator frame, while phase currents and vibration remain normal. This conflicts with the query's electrical imbalance and localized terminal symptoms. Uncertainty: All 57 corpus cases are synthetic, have confirmed_cause = null, and source_reliability = D. This label is a provisional relevance judgment, not verified ground truth. The query provides no exact phase-current values, supply voltage imbalance, lug torque or resistance measurements, winding test results, or measured terminal-box versus motor-frame temperatures. A loose electrical connection is plausible but not proven. Supply voltage imbalance, winding fault, cable termination degradation, or another electrical fault may produce overlapping symptoms. The case is relevant based on documented symptom and suspected-mechanism alignment, not confirmed diagnosis.",
+      "ambiguity_or_unresolved": false,
+      "unresolved_reason": null,
+      "labeler_id": "Ujjwal Pandey",
+      "reviewed_at_utc": "2026-12-25T19:48:32+00:00"
     },
     {
       "query_id": "EQ-24",
@@ -492,17 +694,28 @@
       "split": "Dev",
       "equipment_class_id": "EQ-COMP",
       "subsystem_name": "Air End & Drive Assembly",
-      "labeling_status": "PENDING_HUMAN_REVIEW",
-      "human_reviewed": false,
-      "label_source": "unlabeled_pending_blind_human_review",
-      "relevant_case_references": [],
-      "partially_relevant_case_references": [],
+      "labeling_status": "LABELED",
+      "human_reviewed": true,
+      "label_source": "ujjwal_blind_human_review",
+      "relevant_case_references": [
+        "CASE-COMP-017"
+      ],
+      "partially_relevant_case_references": [
+        "CASE-COMP-010",
+        "CASE-COMP-012",
+        "CASE-COMP-007",
+        "CASE-COMP-001",
+        "CASE-COMP-008",
+        "CASE-COMP-011",
+        "CASE-COMP-013"
+      ],
       "empty_relevance_confirmed": false,
       "behavior_expectation": null,
-      "evidence_notes": "Pending Ujjwal Pandey independent blind human review using WS-10.4a_Blind_Review_Sheet.md. Seed confirmed_cause is NULL; evaluate primary_suspected_cause, failure_mode_id, differential_diagnosis, and observed_outcome='RESOLVED'.",
-      "ambiguity_or_unresolved": true,
-      "unresolved_reason": "Pending Ujjwal Pandey human blind review; OD-06/OD-07/OD-17 remain unapproved; confirmed_cause is NULL in 030 seed.",
-      "labeler_id": "Ujjwal Pandey"
+      "evidence_notes": "CASE-COMP-017 is a direct provisional mechanism-level match. The query describes loud screeching (chheen-chheen) as the compressor takes load, black powder falling beneath the guard, and slower pressure build. The case documents loud screeching at load transition, black rubber powder inside the canopy floor, and slightly slower pressure build in a belt-driven compressor. All three defining symptoms and the operating context align. The suspected mechanism is loose, glazed, or misaligned drive V-belts slipping under load torque. This is a provisional relevance judgment, not a confirmed root-cause diagnosis. Near-misses (excluded from R(q)): CASE-COMP-010: Worn coupling produces startup clatter (khat-khat) and dust inside the coupling guard, but lacks load-triggered screeching and slower pressure build. The dust may be coupling debris, but the full symptom combination differs. CASE-COMP-012: Air-end bearing failure causes grinding noise, vibration, and elevated temperature. It lacks the belt-screech signature and black rubber powder. CASE-COMP-007: Loose mounting bolts cause frame vibration and rattling, not load-dependent screeching with rubber debris and slow pressure rise. CASE-COMP-001: Clogged separator causes slow pressure build and high separator differential pressure, but no screeching or black powder. CASE-COMP-008: Sticking inlet/unloader valve causes failure to build pressure, but does not explain belt-like screeching or black rubber powder. CASE-COMP-011: Minimum pressure valve leakage causes slow pressure build and pressure drop on unload, with hissing rather than screeching and rubber debris. CASE-COMP-013: Screw rotor clearance wear reduces air output and increases temperature and energy use, but lacks load-transition screeching and black rubber powder. Uncertainty: All 57 corpus cases are synthetic, have confirmed_cause = null, and source_reliability = D. This relevance label is provisional and does not establish verified ground truth. The query does not confirm whether the compressor is belt-driven or direct-coupled. The guard could be a belt guard or coupling guard. Belt tension, glazing, pulley alignment, debris composition, exact pressure-build rate, and air-end bearing temperature are not provided. Black powder could be belt rubber or coupling-element debris. Air-end bearing failure, coupling wear, or another drive fault could overlap with the acoustic symptoms. CASE-COMP-017 is relevant because its documented symptom combination aligns, not because its suspected mechanism has been proven.",
+      "ambiguity_or_unresolved": false,
+      "unresolved_reason": null,
+      "labeler_id": "Ujjwal Pandey",
+      "reviewed_at_utc": "2026-12-25T19:53:03+00:00"
     },
     {
       "query_id": "EQ-25",
@@ -512,17 +725,27 @@
       "split": "Test",
       "equipment_class_id": "EQ-COMP",
       "subsystem_name": "Air End & Drive Assembly",
-      "labeling_status": "PENDING_HUMAN_REVIEW",
-      "human_reviewed": false,
-      "label_source": "unlabeled_pending_blind_human_review",
-      "relevant_case_references": [],
-      "partially_relevant_case_references": [],
+      "labeling_status": "LABELED",
+      "human_reviewed": true,
+      "label_source": "ujjwal_blind_human_review",
+      "relevant_case_references": [
+        "CASE-COMP-012"
+      ],
+      "partially_relevant_case_references": [
+        "CASE-COMP-013",
+        "CASE-COMP-007",
+        "CASE-COMP-010",
+        "CASE-COMP-017",
+        "CASE-COMP-019",
+        "CASE-COMP-002"
+      ],
       "empty_relevance_confirmed": false,
       "behavior_expectation": null,
-      "evidence_notes": "Pending Ujjwal Pandey independent blind human review using WS-10.4a_Blind_Review_Sheet.md. Seed confirmed_cause is NULL; evaluate primary_suspected_cause, failure_mode_id, differential_diagnosis, and observed_outcome='RESOLVED'.",
-      "ambiguity_or_unresolved": true,
-      "unresolved_reason": "Pending Ujjwal Pandey human blind review; OD-06/OD-07/OD-17 remain unapproved; confirmed_cause is NULL in 030 seed.",
-      "labeler_id": "Ujjwal Pandey"
+      "evidence_notes": "CASE-COMP-012 is the strongest provisional mechanism-level match. The query describes harsh metal-on-metal rumbling localized to the rotary screw air-end housing, heavy casing vibration, and rapidly rising discharge temperature. The case documents grinding noise and vibration at the air end with elevated temperature, attributed provisionally to air-end bearing failure. The localized metallic grinding, vibration, and thermal rise form a coherent symptom combination consistent with the case. This is a provisional relevance judgment, not a confirmed root-cause diagnosis. Near-misses (excluded from R(q)): CASE-COMP-013: Rotor clearance wear causes reduced output, higher temperature, and increased energy use, but lacks harsh metallic grinding and heavy localized vibration. CASE-COMP-007: Loose mounting bolts cause structural frame vibration and rattling, not air-end metal-on-metal rumbling with rapid discharge heat rise. CASE-COMP-010: Worn coupling causes startup clatter and guard dust, not continuous harsh grinding localized inside the screw block. CASE-COMP-017: Belt slippage causes load-transition screeching and rubber dust, not metallic air-end rumbling with thermal rise. CASE-COMP-019: Oil starvation can cause overheating but does not document the same harsh metallic rumbling and casing vibration. CASE-COMP-002: Cooler fouling causes high-temperature shutdown and hot discharge air, but lacks the air-end grinding and vibration signature. Uncertainty: All 57 corpus cases are synthetic, confirmed_cause = null, and source_reliability = D. This label is provisional and does not establish verified ground truth. The query lacks bearing vibration spectrum, exact discharge temperature, oil level and injection flow, rotor clearance, and air delivery trend. Oil starvation, rotor contact, bearing degradation, or other internal air-end faults may overlap. CASE-COMP-012 is selected because its symptom pattern aligns most directly, not because the suspected bearing failure has been proven.",
+      "ambiguity_or_unresolved": false,
+      "unresolved_reason": null,
+      "labeler_id": "Ujjwal Pandey",
+      "reviewed_at_utc": "2026-12-25T19:57:15+00:00"
     },
     {
       "query_id": "EQ-26",
@@ -532,17 +755,24 @@
       "split": "Test",
       "equipment_class_id": "EQ-COMP",
       "subsystem_name": null,
-      "labeling_status": "PENDING_HUMAN_REVIEW",
-      "human_reviewed": false,
-      "label_source": "unlabeled_pending_blind_human_review",
-      "relevant_case_references": [],
-      "partially_relevant_case_references": [],
+      "labeling_status": "LABELED",
+      "human_reviewed": true,
+      "label_source": "ujjwal_blind_human_review",
+      "relevant_case_references": [
+        "CASE-COMP-010"
+      ],
+      "partially_relevant_case_references": [
+        "CASE-COMP-017",
+        "CASE-COMP-007",
+        "CASE-COMP-012"
+      ],
       "empty_relevance_confirmed": false,
       "behavior_expectation": null,
-      "evidence_notes": "Pending Ujjwal Pandey independent blind human review using WS-10.4a_Blind_Review_Sheet.md. Seed confirmed_cause is NULL; evaluate primary_suspected_cause, failure_mode_id, differential_diagnosis, and observed_outcome='RESOLVED'.",
-      "ambiguity_or_unresolved": true,
-      "unresolved_reason": "Pending Ujjwal Pandey human blind review; OD-06/OD-07/OD-17 remain unapproved; confirmed_cause is NULL in 030 seed.",
-      "labeler_id": "Ujjwal Pandey"
+      "evidence_notes": "CASE-COMP-010 is a direct provisional mechanism-level match. The query describes a brief tak-tak clattering sound immediately after compressor startup, accompanied by brown-black powder collecting near the drive-side cover. The case documents loud clatter during startup followed by normal or unstable operation, with dust inside the coupling guard. Its suspected failure mode is drive coupling element wear. Both the transient startup clatter and debris near the drive-side guard align with the documented case. This is a provisional relevance judgment, not a confirmed root-cause diagnosis. Near-misses (excluded from R(q)): CASE-COMP-017: Belt slippage causes load-transition screeching and black rubber powder, but the query describes brief startup clatter rather than load-triggered screeching. CASE-COMP-007: Loose mounting bolts cause continuous frame vibration and rattling, not transient startup clatter with drive-cover debris. CASE-COMP-012: Air-end bearing failure causes continuous grinding, vibration, and elevated temperature, unlike the brief startup knock and localized guard powder. Uncertainty: All 57 corpus cases are synthetic, confirmed_cause = null, and source_reliability = D. This label is provisional and does not establish verified ground truth. The query does not establish whether the compressor is direct-coupled or belt-driven, whether the powder is rubber or coupling-element debris, or whether the clatter stops completely after startup. The drive cover's internal components have not been inspected. Belt contact, coupling wear, looseness, or another startup-related mechanical fault may overlap. CASE-COMP-010 is selected because its symptom pattern aligns most directly, not because coupling wear has been proven.",
+      "ambiguity_or_unresolved": false,
+      "unresolved_reason": null,
+      "labeler_id": "Ujjwal Pandey",
+      "reviewed_at_utc": "2026-12-25T20:00:58+00:00"
     },
     {
       "query_id": "EQ-27",
@@ -552,17 +782,27 @@
       "split": "Test",
       "equipment_class_id": "EQ-COMP",
       "subsystem_name": "Cooling & Oil System",
-      "labeling_status": "PENDING_HUMAN_REVIEW",
-      "human_reviewed": false,
-      "label_source": "unlabeled_pending_blind_human_review",
-      "relevant_case_references": [],
-      "partially_relevant_case_references": [],
+      "labeling_status": "LABELED",
+      "human_reviewed": true,
+      "label_source": "ujjwal_blind_human_review",
+      "relevant_case_references": [
+        "CASE-COMP-002"
+      ],
+      "partially_relevant_case_references": [
+        "CASE-COMP-020",
+        "CASE-COMP-019",
+        "CASE-COMP-014",
+        "CASE-COMP-013",
+        "CASE-COMP-012",
+        "CASE-COMP-024"
+      ],
       "empty_relevance_confirmed": false,
       "behavior_expectation": null,
-      "evidence_notes": "Pending Ujjwal Pandey independent blind human review using WS-10.4a_Blind_Review_Sheet.md. Seed confirmed_cause is NULL; evaluate primary_suspected_cause, failure_mode_id, differential_diagnosis, and observed_outcome='RESOLVED'.",
-      "ambiguity_or_unresolved": true,
-      "unresolved_reason": "Pending Ujjwal Pandey human blind review; OD-06/OD-07/OD-17 remain unapproved; confirmed_cause is NULL in 030 seed.",
-      "labeler_id": "Ujjwal Pandey"
+      "evidence_notes": "CASE-COMP-002 is a direct provisional mechanism-level match. The query describes a compressor overheating and tripping during afternoon conditions, with oil and dirt visibly accumulated on the external radiator/cooler fins. The case documents high-temperature shutdown, hot discharge air, oil-cooler fin fouling, blocked ventilation, and worsening symptoms in summer. The environmental and thermal symptoms align closely with the documented cooler-fouling condition. This is a provisional relevance judgment, not a confirmed root-cause diagnosis. Near-misses (excluded from R(q)): CASE-COMP-020: Cooling fan failure causes overheating with a clean cooler and stopped airflow, unlike the visibly fouled radiator fins. CASE-COMP-019: Oil starvation causes high temperature despite clean cooler fins and strong fan operation. CASE-COMP-014: Thermostatic valve sticking causes erratic oil temperature while the cooler itself appears normal. CASE-COMP-013: Rotor clearance wear causes gradually rising temperature and reduced output, not external cooler fouling with afternoon overheat trips. CASE-COMP-012: Air-end bearing failure causes grinding, vibration, and elevated temperature rather than radiator fouling. CASE-COMP-024: Dryer condenser fouling causes high dewpoint and downstream water issues, not compressor overheat shutdown. Uncertainty: All 57 corpus cases are synthetic, confirmed_cause = null, and source_reliability = D. This relevance label is provisional and does not establish verified ground truth. The query does not specify ambient temperature, cooler inlet/outlet temperature differential, fan airflow, oil level, or whether ventilation louvers are blocked. The visible oily dirt may indicate cooler fouling, but could coexist with thermostatic valve issues, low oil, or fan problems. CASE-COMP-002 is selected because the symptom combination aligns most directly, not because cooler fouling has been proven.",
+      "ambiguity_or_unresolved": false,
+      "unresolved_reason": null,
+      "labeler_id": "Ujjwal Pandey",
+      "reviewed_at_utc": "2026-12-25T20:04:55+00:00"
     },
     {
       "query_id": "EQ-28",
@@ -572,17 +812,26 @@
       "split": "Test",
       "equipment_class_id": "EQ-COMP",
       "subsystem_name": "Cooling & Oil System",
-      "labeling_status": "PENDING_HUMAN_REVIEW",
-      "human_reviewed": false,
-      "label_source": "unlabeled_pending_blind_human_review",
-      "relevant_case_references": [],
-      "partially_relevant_case_references": [],
+      "labeling_status": "LABELED",
+      "human_reviewed": true,
+      "label_source": "ujjwal_blind_human_review",
+      "relevant_case_references": [
+        "CASE-COMP-019"
+      ],
+      "partially_relevant_case_references": [
+        "CASE-COMP-014",
+        "CASE-COMP-020",
+        "CASE-COMP-002",
+        "CASE-COMP-012",
+        "CASE-COMP-013"
+      ],
       "empty_relevance_confirmed": false,
       "behavior_expectation": null,
-      "evidence_notes": "Pending Ujjwal Pandey independent blind human review using WS-10.4a_Blind_Review_Sheet.md. Seed confirmed_cause is NULL; evaluate primary_suspected_cause, failure_mode_id, differential_diagnosis, and observed_outcome='RESOLVED'.",
-      "ambiguity_or_unresolved": true,
-      "unresolved_reason": "Pending Ujjwal Pandey human blind review; OD-06/OD-07/OD-17 remain unapproved; confirmed_cause is NULL in 030 seed.",
-      "labeler_id": "Ujjwal Pandey"
+      "evidence_notes": "CASE-COMP-019 is the strongest provisional mechanism-level match. The query describes rapid compressor overheating despite a clean external oil cooler and strong cooling fan airflow. This directly aligns with the documented case of temperature exceeding 105°C despite clean cooler fins and a strong fan, where low oil level and/or restricted oil-filter flow is suspected to impair air-end cooling. The query's clean cooler and strong fan observations help distinguish this condition from external cooler fouling and cooling-fan failure. The symptom pattern supports a provisional match to oil-circuit cooling starvation. Near-misses (excluded from R(q)): CASE-COMP-014: Thermostatic valve sticking can cause erratic oil temperature despite an apparently normal cooler, but the query more directly aligns with the documented low-oil/filter-starvation case. CASE-COMP-020: Cooling fan failure causes overheating with a clean cooler, but contradicts the query's strong airflow observation. CASE-COMP-002: Cooler fouling causes overheating but contradicts the visibly clean cooler. CASE-COMP-012: Air-end bearing failure is associated with grinding and vibration, not the specific clean-cooler/strong-fan overheating pattern. CASE-COMP-013: Rotor clearance wear causes gradual temperature rise and reduced output, not rapid overheat tripping with these cooling observations. Uncertainty: All corpus cases are synthetic, have confirmed_cause = null, and carry source_reliability = D. This relevance judgment is provisional and does not establish verified root cause. The query omits oil level, oil-filter restriction or pressure, discharge temperature, ambient temperature, and thermostatic valve behavior. Strong airflow and a clean cooler narrow the likely mechanisms but do not prove oil starvation. CASE-COMP-019 is selected because its documented symptom pattern aligns most closely.",
+      "ambiguity_or_unresolved": false,
+      "unresolved_reason": null,
+      "labeler_id": "Ujjwal Pandey",
+      "reviewed_at_utc": "2026-12-25T20:07:59+00:00"
     },
     {
       "query_id": "EQ-29",
@@ -592,17 +841,28 @@
       "split": "Test",
       "equipment_class_id": "EQ-COMP",
       "subsystem_name": null,
-      "labeling_status": "PENDING_HUMAN_REVIEW",
-      "human_reviewed": false,
-      "label_source": "unlabeled_pending_blind_human_review",
-      "relevant_case_references": [],
-      "partially_relevant_case_references": [],
+      "labeling_status": "LABELED",
+      "human_reviewed": true,
+      "label_source": "ujjwal_blind_human_review",
+      "relevant_case_references": [
+        "CASE-COMP-019"
+      ],
+      "partially_relevant_case_references": [
+        "CASE-COMP-014",
+        "CASE-COMP-002",
+        "CASE-COMP-020",
+        "CASE-COMP-005",
+        "CASE-COMP-021",
+        "CASE-COMP-013",
+        "CASE-COMP-012"
+      ],
       "empty_relevance_confirmed": false,
       "behavior_expectation": null,
-      "evidence_notes": "Pending Ujjwal Pandey independent blind human review using WS-10.4a_Blind_Review_Sheet.md. Seed confirmed_cause is NULL; evaluate primary_suspected_cause, failure_mode_id, differential_diagnosis, and observed_outcome='RESOLVED'.",
-      "ambiguity_or_unresolved": true,
-      "unresolved_reason": "Pending Ujjwal Pandey human blind review; OD-06/OD-07/OD-17 remain unapproved; confirmed_cause is NULL in 030 seed.",
-      "labeler_id": "Ujjwal Pandey"
+      "evidence_notes": "CASE-COMP-019 is a direct provisional mechanism-level match. The query describes a very high compressor temperature despite a clean radiator, with the oil sump sight-glass level below the bottom mark. The case documents temperature exceeding 105°C with clean cooler fins and strong fan airflow, alongside a sight glass below the minimum red mark. Low lubricant volume and/or restricted oil-filter flow is suspected to impair air-end cooling. The combination of high temperature, clean cooler, and critically low oil level closely matches the documented symptom pattern. This supports a provisional oil-circuit cooling-starvation match rather than external cooler fouling. Near-misses (excluded from R(q)): CASE-COMP-014: Thermostatic valve sticking causes erratic oil temperature, but its differential diagnosis describes normal oil level. CASE-COMP-002: Cooler fouling causes high-temperature shutdown but contradicts the clean radiator observation. CASE-COMP-020: Fan failure causes overheating with a clean cooler, but contradicts the query's implied functioning cooling system. CASE-COMP-005: Separator rupture/bypass causes rapid oil loss and carryover but lacks the matching high-temperature symptom combination. CASE-COMP-021: Scavenge blockage causes oil carryover and high oil use, but not the documented overheating/low-sight-glass combination. CASE-COMP-013: Rotor clearance wear causes gradual temperature rise and reduced output, not the specific low-oil-level pattern. CASE-COMP-012: Air-end bearing failure causes grinding and vibration with mildly elevated temperature, not this specific oil-level and overheating combination. Uncertainty: All corpus cases are synthetic, have confirmed_cause = null, and carry source_reliability = D. This relevance judgment is provisional and does not establish verified root cause. The query does not provide exact temperature, oil pressure, oil-filter differential pressure, fan airflow, or evidence of oil leakage/carryover. A very low sump level strongly supports an oil-circuit problem but does not prove whether low oil volume, filter restriction, or another oil-system fault is responsible.",
+      "ambiguity_or_unresolved": false,
+      "unresolved_reason": null,
+      "labeler_id": "Ujjwal Pandey",
+      "reviewed_at_utc": "2026-12-25T20:10:59+00:00"
     },
     {
       "query_id": "EQ-30",
@@ -612,17 +872,26 @@
       "split": "Dev",
       "equipment_class_id": "EQ-COMP",
       "subsystem_name": "Cooling & Oil System",
-      "labeling_status": "PENDING_HUMAN_REVIEW",
-      "human_reviewed": false,
-      "label_source": "unlabeled_pending_blind_human_review",
-      "relevant_case_references": [],
-      "partially_relevant_case_references": [],
+      "labeling_status": "LABELED",
+      "human_reviewed": true,
+      "label_source": "ujjwal_blind_human_review",
+      "relevant_case_references": [
+        "CASE-COMP-020"
+      ],
+      "partially_relevant_case_references": [
+        "CASE-COMP-002",
+        "CASE-COMP-014",
+        "CASE-COMP-019",
+        "CASE-COMP-013",
+        "CASE-COMP-012"
+      ],
       "empty_relevance_confirmed": false,
       "behavior_expectation": null,
-      "evidence_notes": "Pending Ujjwal Pandey independent blind human review using WS-10.4a_Blind_Review_Sheet.md. Seed confirmed_cause is NULL; evaluate primary_suspected_cause, failure_mode_id, differential_diagnosis, and observed_outcome='RESOLVED'.",
-      "ambiguity_or_unresolved": true,
-      "unresolved_reason": "Pending Ujjwal Pandey human blind review; OD-06/OD-07/OD-17 remain unapproved; confirmed_cause is NULL in 030 seed.",
-      "labeler_id": "Ujjwal Pandey"
+      "evidence_notes": "The query reports a high-temperature shutdown shortly after startup with almost no hot air exiting the top louver. This directly matches CASE-COMP-020, which documents a high-temperature trip approximately 10 minutes after startup, a clean cooler, and zero airflow at the top exhaust hood due to cooling fan shutdown. The absent airflow is the strongest discriminating symptom. The case's suspected causes include a tripped fan overload relay, failed capacitor/winding, or faulty thermostat switch. These remain hypotheses, not confirmed causes. Near-misses (excluded from R(q)): CASE-COMP-002: Cooler fouling and blocked louvers can reduce exhaust airflow, but its fan still runs audibly; airflow is weak rather than nearly absent. CASE-COMP-014: Thermostatic valve sticking can cause overheating, but its differential describes the fan blowing cool air normally while the airend overheats. CASE-COMP-019: Low oil/filter starvation can cause high temperature, but it documents a clean cooler and strong fan airflow. CASE-COMP-013: Rotor wear can raise temperature, but the primary pattern is gradual output reduction and higher specific energy, not near-zero exhaust airflow. CASE-COMP-012: Air-end bearing failure causes grinding and vibration with slightly elevated temperature, not rapid startup overheat with airflow loss. Uncertainty: All 57 cases are synthetic, with confirmed_cause = null and source reliability D; suspected causes are unverified. The query does not establish whether the fan is fully stopped or airflow is obstructed, nor does it specify cooler cleanliness, fan status, exact time-to-trip, oil level, or measured temperature. Nevertheless, the documented symptom pattern and startup context directly match CASE-COMP-020.",
+      "ambiguity_or_unresolved": false,
+      "unresolved_reason": null,
+      "labeler_id": "Ujjwal Pandey",
+      "reviewed_at_utc": "2026-12-25T20:14:35+00:00"
     },
     {
       "query_id": "EQ-31",
@@ -632,17 +901,26 @@
       "split": "Test",
       "equipment_class_id": "EQ-COMP",
       "subsystem_name": "Air-Oil Separation & Intake",
-      "labeling_status": "PENDING_HUMAN_REVIEW",
-      "human_reviewed": false,
-      "label_source": "unlabeled_pending_blind_human_review",
-      "relevant_case_references": [],
-      "partially_relevant_case_references": [],
+      "labeling_status": "LABELED",
+      "human_reviewed": true,
+      "label_source": "ujjwal_blind_human_review",
+      "relevant_case_references": [
+        "CASE-COMP-021"
+      ],
+      "partially_relevant_case_references": [
+        "CASE-COMP-005",
+        "CASE-COMP-001",
+        "CASE-COMP-011",
+        "CASE-COMP-009",
+        "CASE-COMP-024"
+      ],
       "empty_relevance_confirmed": false,
       "behavior_expectation": null,
-      "evidence_notes": "Pending Ujjwal Pandey independent blind human review using WS-10.4a_Blind_Review_Sheet.md. Seed confirmed_cause is NULL; evaluate primary_suspected_cause, failure_mode_id, differential_diagnosis, and observed_outcome='RESOLVED'.",
-      "ambiguity_or_unresolved": true,
-      "unresolved_reason": "Pending Ujjwal Pandey human blind review; OD-06/OD-07/OD-17 remain unapproved; confirmed_cause is NULL in 030 seed.",
-      "labeler_id": "Ujjwal Pandey"
+      "evidence_notes": "The query reports persistent oil carryover into downstream air pipeline and filter bowls despite a recently changed separator cartridge, with no pressure drop indicated. This directly matches CASE-COMP-021, which documents heavy oil carryover into downstream air lines and filter bowls despite recent separator replacement and normal separator differential pressure. The documented suspected cause is a blocked separator scavenge return line, check valve/orifice, or misaligned dip tube allowing oil to pool and carry over. These are hypotheses rather than confirmed causes. Near-misses (excluded from R(q)): CASE-COMP-005: Downstream oil droplets and normal/low ΔP match, but the suspected cause is separator damage/bypass or overfill, with mapping ambiguity. It does not specifically document the recent replacement context. CASE-COMP-001: Separator clogging produces high ΔP and an overdue element, contradicting the normal pressure-drop clue. CASE-COMP-011: MPV leakage/sticking is associated with slow pressure buildup, rapid line pressure drop, and valve hissing, not heavy oil carryover. CASE-COMP-009: Water accumulation in air lines from condensate drain blockage, not oil carryover. CASE-COMP-024: Dryer fault causes downstream water and elevated dewpoint, not oil in filter bowls. Uncertainty: All 57 cases are synthetic, with confirmed_cause = null and source reliability D; suspected causes are unverified. The query does not specify oil level, cartridge installation condition, gasket integrity, scavenge line condition, sump pressure, oil foaming, or whether the separator differential-pressure gauge is calibrated. However, the symptom pattern and recent replacement context directly match CASE-COMP-021.",
+      "ambiguity_or_unresolved": false,
+      "unresolved_reason": null,
+      "labeler_id": "Ujjwal Pandey",
+      "reviewed_at_utc": "2026-12-25T20:17:58+00:00"
     },
     {
       "query_id": "EQ-32",
@@ -652,17 +930,25 @@
       "split": "Test",
       "equipment_class_id": "EQ-COMP",
       "subsystem_name": "Condensate Management",
-      "labeling_status": "PENDING_HUMAN_REVIEW",
-      "human_reviewed": false,
-      "label_source": "unlabeled_pending_blind_human_review",
-      "relevant_case_references": [],
-      "partially_relevant_case_references": [],
+      "labeling_status": "LABELED",
+      "human_reviewed": true,
+      "label_source": "ujjwal_blind_human_review",
+      "relevant_case_references": [
+        "CASE-COMP-024"
+      ],
+      "partially_relevant_case_references": [
+        "CASE-COMP-009",
+        "CASE-COMP-002",
+        "CASE-COMP-005",
+        "CASE-COMP-021"
+      ],
       "empty_relevance_confirmed": false,
       "behavior_expectation": null,
-      "evidence_notes": "Pending Ujjwal Pandey independent blind human review using WS-10.4a_Blind_Review_Sheet.md. Seed confirmed_cause is NULL; evaluate primary_suspected_cause, failure_mode_id, differential_diagnosis, and observed_outcome='RESOLVED'.",
-      "ambiguity_or_unresolved": true,
-      "unresolved_reason": "Pending Ujjwal Pandey human blind review; OD-06/OD-07/OD-17 remain unapproved; confirmed_cause is NULL in 030 seed.",
-      "labeler_id": "Ujjwal Pandey"
+      "evidence_notes": "The query reports moisture reaching downstream pneumatic actuators despite the receiver bottom drain purging water correctly, while the dryer display indicates abnormally high chill/dewpoint. This directly matches CASE-COMP-024, which documents water entering downstream instrument air lines with a dryer dewpoint of 18°C even though the automatic drain actively discharges water. The suspected cause is refrigerated dryer cooling loss, potentially from fouled condenser fins or refrigerant loss, allowing elevated dewpoint and moisture carryover. These remain hypotheses, not confirmed causes. Near-misses (excluded from R(q)): CASE-COMP-009: Condensate drain blockage causes water accumulation while the automatic drain outputs nothing; query explicitly says the receiver drain works. CASE-COMP-002: Cooler/aftercooler fouling can send excessively hot air into the dryer, but the primary case is compressor high-temperature shutdown and blocked cooler ventilation, not elevated dryer dewpoint with active drainage. CASE-COMP-005: Separator rupture/bypass causes downstream oil carryover, not moisture. CASE-COMP-021: Scavenge return blockage causes downstream oil carryover despite recent separator replacement and normal ΔP, not water contamination. Uncertainty: All 57 cases are synthetic, with confirmed_cause = null and source reliability D; suspected causes are unverified. The query omits exact dewpoint, compressed-air inlet temperature, condenser condition, refrigerant pressure, bypass status, and ambient humidity.",
+      "ambiguity_or_unresolved": false,
+      "unresolved_reason": null,
+      "labeler_id": "Ujjwal Pandey",
+      "reviewed_at_utc": "2026-12-25T20:21:06+00:00"
     },
     {
       "query_id": "EQ-33",

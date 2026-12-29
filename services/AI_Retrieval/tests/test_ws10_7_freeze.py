@@ -58,10 +58,12 @@ class WS107FreezeTests(unittest.TestCase):
     def test_current_repository_is_honestly_blocked_from_g3_freeze(self):
         rep = check_g3_readiness()
         self.assertFalse(rep["g3_ready"])
+        self.assertFalse(rep["od09_revision_pinned"])
         joined = "\n".join(rep["blockers"])
         self.assertIn("OD-05", joined)
         self.assertIn("OD-06", joined)
         self.assertIn("OD-07", joined)
+        self.assertIn("OD-09", joined)
         self.assertIn("OD-17", joined)
         self.assertIn("WS-03", joined)
         self.assertIn("WS-10.5", joined)
@@ -99,6 +101,7 @@ class WS107FreezeTests(unittest.TestCase):
                 approvals={"OD-05": True, "OD-06": True, "OD-07": True, "OD-17": True},
                 shared_ws03_verified=True,
                 baseline_sql_locked=True,
+                embedding_model_revision="test-fixture-e5-rev-abc123",
                 protocol_status_override="APPROVED",
                 timestamp_utc="2026-12-23T12:00:00+00:00",
             )
@@ -106,9 +109,22 @@ class WS107FreezeTests(unittest.TestCase):
             m2 = build_g3_freeze_manifest(**kwargs)
             self.assertEqual(m1["freeze_status"], "G3_FROZEN")
             self.assertEqual(m1["freeze_bundle_sha256"], m2["freeze_bundle_sha256"])
+            self.assertEqual(m1["environment"]["embedding_model_revision"], "test-fixture-e5-rev-abc123")
             self.assertIn("labeling_module", m1["artifacts"])
             self.assertIn("adjudication_module", m1["artifacts"])
             self.assertIn("query_bank_audit_module", m1["artifacts"])
+
+            # Custom query_bank_audit_path must be forwarded rather than silently ignored
+            custom_qba = td / "custom_qba.py"
+            custom_qba.write_text("# custom audit stub\n", encoding="utf-8")
+            m_custom = build_g3_freeze_manifest(**{**kwargs, "query_bank_audit_path": custom_qba})
+            self.assertEqual(m_custom["artifacts"]["query_bank_audit_module"]["path"], str(custom_qba))
+
+            # Removing model revision pin or using floating/placeholder name must refuse freeze
+            with self.assertRaises(FreezeGateError):
+                build_g3_freeze_manifest(**{**kwargs, "embedding_model_revision": None})
+            with self.assertRaises(FreezeGateError):
+                build_g3_freeze_manifest(**{**kwargs, "embedding_model_revision": "main"})
 
             # Removing a single approval must refuse freeze
             with self.assertRaises(FreezeGateError):
@@ -143,6 +159,7 @@ class WS107FreezeTests(unittest.TestCase):
                 "--shared-ws03-verified",
                 "--baseline-sql-locked",
                 "--baseline-sql", str(bsql),
+                "--model-revision", "test-fixture-e5-rev-abc123",
                 "--out", str(manifest_out),
             ])
             self.assertEqual(rc, 0)
@@ -150,6 +167,7 @@ class WS107FreezeTests(unittest.TestCase):
             manifest_data = json.loads(manifest_out.read_text(encoding="utf-8"))
             self.assertEqual(manifest_data["environment"]["primary_mrr_k"], 3)
             self.assertEqual(manifest_data["environment"]["tie_break_rule"], "case_reference")
+            self.assertEqual(manifest_data["environment"]["embedding_model_revision"], "test-fixture-e5-rev-abc123")
             self.assertIn("baseline_sql", manifest_data["artifacts"])
 
     def test_offline_ws10_pipeline_roundtrip_10_4a_to_10_5_to_10_7_freeze_to_10_6(self):
@@ -176,6 +194,8 @@ class WS107FreezeTests(unittest.TestCase):
                     item["label_source"] = "synthetic_fixture_test"
                     item["ambiguity_or_unresolved"] = False
                     item["unresolved_reason"] = None
+                    item["partially_relevant_case_references"] = []
+                    item["empty_relevance_confirmed"] = False
                     item["relevant_case_references"] = [pool[0]]
                 if q1["query_id"] == "EQ-01":
                     q2["relevant_case_references"] = [pool[1]]
@@ -243,12 +263,14 @@ class WS107FreezeTests(unittest.TestCase):
                 shared_ws03_verified=True,
                 baseline_sql_locked=True,
                 baseline_sql_path=bsql,
+                embedding_model_revision="test-fixture-e5-rev-abc123",
                 primary_mrr_k=3,
                 protocol_status_override="APPROVED",
                 timestamp_utc="2026-12-23T12:00:00+00:00",
             )
             self.assertEqual(manifest["freeze_status"], "G3_FROZEN")
             self.assertEqual(manifest["environment"]["primary_mrr_k"], 3)
+            self.assertEqual(manifest["environment"]["embedding_model_revision"], "test-fixture-e5-rev-abc123")
 
             scored = score_benchmark_runs(
                 adjudicated, h_runs, f_runs,
@@ -277,6 +299,7 @@ class WS107FreezeTests(unittest.TestCase):
                 shared_ws03_verified=True,
                 baseline_sql_locked=True,
                 baseline_sql_path=bsql,
+                embedding_model_revision="test-fixture-e5-rev-abc123",
                 primary_mrr_k=3,
                 protocol_status_override="APPROVED",
             )
