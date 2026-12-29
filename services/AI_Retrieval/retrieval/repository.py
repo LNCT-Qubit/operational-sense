@@ -74,6 +74,103 @@ class PostgresRepository:
         except _DB_ERRORS as exc:
             raise _wrap(exc) from None
 
+    def fetch_eligible_candidate_universe(
+        self,
+        *,
+        include_demo: bool,
+        equipment_class_id: Optional[str] = None,
+        subsystem_id: Optional[int] = None,
+        equipment_model_id: Optional[str] = None,
+    ) -> list[dict]:
+        """Fetch all eligible candidates independently of retrieval results."""
+        cond = eligibility.sql_condition("c", include_demo)
+        where = [
+            "c.organization_id = %s",
+            "c.deleted_at IS NULL",
+            cond,
+        ]
+        params: list[Any] = [self.organization_id]
+
+        if equipment_class_id is not None:
+            where.append("c.equipment_class_id = %s")
+            params.append(equipment_class_id)
+
+        if subsystem_id is not None:
+            where.append("c.subsystem_id = %s")
+            params.append(int(subsystem_id))
+
+        if equipment_model_id is not None:
+            where.append("c.equipment_model_id = %s")
+            params.append(equipment_model_id)
+
+        sql = (
+            "SELECT c.case_id, c.case_reference, c.organization_id, "
+            "c.equipment_class_id, c.subsystem_id, c.equipment_model_id, "
+            "c.case_status, c.retrieval_eligibility "
+            "FROM operational_case c WHERE "
+            + " AND ".join(where)
+            + " ORDER BY c.case_reference"
+        )
+
+        try:
+            cur = self.conn.execute(sql, params)
+            names = [d.name for d in cur.description]
+            return [dict(zip(names, row)) for row in cur.fetchall()]
+        except _DB_ERRORS as exc:
+            raise _wrap(exc) from None
+
+    def fetch_embedding_coverage(
+        self,
+        case_ids: Sequence[Any],
+        *,
+        embedding_model: str,
+        embedding_dimension: int,
+        include_demo: bool,
+    ) -> list[dict]:
+        """Check compatible embedding coverage for every eligible candidate."""
+        if not case_ids:
+            return []
+
+        parsed_ids = [uuid.UUID(str(case_id)) for case_id in case_ids]
+
+        sql = (
+            "SELECT c.case_id, c.case_reference, c.organization_id, "
+            "c.case_status, h.status AS historical_status, "
+            "(h.embedding IS NOT NULL) AS has_embedding, "
+            "h.embedding_model, h.embedding_dimension, "
+            "CASE WHEN h.embedding IS NOT NULL "
+            "THEN vector_dims(h.embedding) END AS actual_vector_dims "
+            "FROM operational_case c "
+            "LEFT JOIN historical_case h "
+            "ON h.case_id = c.case_id "
+            "AND h.organization_id = c.organization_id "
+            "WHERE c.case_id = ANY(%s) "
+            "AND c.organization_id = %s "
+            "AND c.deleted_at IS NULL "
+            "AND " + eligibility.sql_condition("c", include_demo) + " "
+            "ORDER BY c.case_reference"
+        )
+
+        try:
+            cur = self.conn.execute(
+                sql,
+                (parsed_ids, self.organization_id),
+            )
+            names = [d.name for d in cur.description]
+            rows = [dict(zip(names, row)) for row in cur.fetchall()]
+
+            for row in rows:
+                row["embedding_compatible"] = bool(
+                    row["has_embedding"]
+                    and row["historical_status"] == row["case_status"]
+                    and row["embedding_model"] == embedding_model
+                    and row["embedding_dimension"] == int(embedding_dimension)
+                    and row["actual_vector_dims"] == int(embedding_dimension)
+                )
+
+            return rows
+        except _DB_ERRORS as exc:
+            raise _wrap(exc) from None
     def fetch_embedding_state(self) -> dict:
         """case_id -> (model, text_sha256, text_version) for rows that currently hold a vector."""
         try:
