@@ -661,19 +661,29 @@ def load_second_labeler_csv(
         labeler_ids.add(labeler)
 
         raw_label = row.get("relevance_label", "").upper()
+        case_ref = row.get("case_id", "")
         if raw_label in {"RELEVANT", "1"}:
             norm_label = "RELEVANT"
-        elif raw_label in {"EMPTY_RELEVANT", "0", "NOT_RELEVANT"}:
+            is_pair_exclusion = False
+        elif raw_label == "EMPTY_RELEVANT":
             norm_label = "EMPTY_RELEVANT"
+            is_pair_exclusion = False
+        elif raw_label in {"0", "NOT_RELEVANT"}:
+            if case_ref:
+                norm_label = "NOT_RELEVANT_PAIR"
+                is_pair_exclusion = True
+            else:
+                norm_label = "EMPTY_RELEVANT"
+                is_pair_exclusion = False
         elif raw_label == "UNRESOLVED":
             norm_label = "UNRESOLVED"
+            is_pair_exclusion = False
         else:
             raise AdjudicationError(
                 f"Row {idx} ({qid}): unsupported relevance_label {row.get('relevance_label')!r}; "
-                "expected RELEVANT/1, EMPTY_RELEVANT/0, or UNRESOLVED."
+                "expected RELEVANT/1, EMPTY_RELEVANT, NOT_RELEVANT/0, or UNRESOLVED."
             )
 
-        case_ref = row.get("case_id", "")
         if norm_label == "RELEVANT":
             if not case_ref or case_ref not in eligible_refs:
                 raise AdjudicationError(
@@ -690,13 +700,17 @@ def load_second_labeler_csv(
             qid,
             {
                 "statuses": set(),
+                "has_pair_exclusions": False,
                 "relevant": [],
                 "non_relevant": [],
                 "rationales": [],
                 "timestamps": [],
             },
         )
-        bucket["statuses"].add(norm_label)
+        if is_pair_exclusion:
+            bucket["has_pair_exclusions"] = True
+        else:
+            bucket["statuses"].add(norm_label)
         if norm_label == "RELEVANT" and case_ref not in bucket["relevant"]:
             bucket["relevant"].append(case_ref)
         elif case_ref and case_ref not in bucket["non_relevant"]:
@@ -737,7 +751,9 @@ def load_second_labeler_csv(
                 "human_reviewed": False,
             }
             continue
-        statuses = bucket["statuses"]
+        statuses = set(bucket["statuses"])
+        if not statuses and bucket["has_pair_exclusions"]:
+            statuses.add("EMPTY_RELEVANT")
         if len(statuses) > 1:
             raise AdjudicationError(
                 f"Query {qid} mixes incompatible CSV statuses {sorted(statuses)} in {path}."
@@ -916,6 +932,15 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     p_val.add_argument("--corpus", type=Path, default=DEFAULT_CORPUS_SNAPSHOT_PATH)
     p_val.add_argument("--require-complete", action="store_true")
 
+    p_val2 = sub.add_parser(
+        "validate-second-csv",
+        help="Validate Ashi's WS-10.4b CSV independently without reading Ujjwal's WS-10.4a labels (strictly blind)",
+    )
+    p_val2.add_argument("--second-csv", type=Path, default=DEFAULT_SECOND_CSV_PATH)
+    p_val2.add_argument("--query-bank", type=Path, default=DEFAULT_QUERY_BANK_PATH)
+    p_val2.add_argument("--corpus", type=Path, default=DEFAULT_CORPUS_SNAPSHOT_PATH)
+    p_val2.add_argument("--allow-incomplete", action="store_true")
+
     args = parser.parse_args(argv)
     try:
         qbank = json.loads(Path(args.query_bank).read_text(encoding="utf-8"))
@@ -986,6 +1011,30 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 require_ready_for_g3=args.require_complete,
             )
             print(json.dumps(summary, indent=2))
+            return 0
+        if args.command == "validate-second-csv":
+            converted = load_second_labeler_csv(
+                args.second_csv,
+                query_bank=qbank,
+                corpus_snapshot=corpus,
+                allow_incomplete_preview=args.allow_incomplete,
+            )
+            ranking_rows = [q for q in converted["queries"] if q.get("track") == "ranking"]
+            labeled = [q for q in ranking_rows if q.get("labeling_status") == "LABELED" and q.get("human_reviewed") is True]
+            unresolved = [q["query_id"] for q in ranking_rows if q.get("labeling_status") == "UNRESOLVED_AMBIGUOUS"]
+            pending = [q["query_id"] for q in ranking_rows if q.get("labeling_status") == "PENDING_HUMAN_REVIEW"]
+            empty_rel = [q["query_id"] for q in labeled if q.get("empty_relevance_confirmed") is True]
+            print(json.dumps({
+                "valid": True,
+                "labeler_id": converted["labeler_id"],
+                "second_csv": str(args.second_csv),
+                "total_ranking_queries": len(ranking_rows),
+                "labeled_queries": len(labeled),
+                "empty_relevant_queries": empty_rel,
+                "unresolved_queries": unresolved,
+                "pending_queries": pending,
+                "ready_for_ws10_5_merge": len(pending) == 0,
+            }, indent=2))
             return 0
     except (OSError, json.JSONDecodeError, UnicodeDecodeError, AdjudicationError, LabelingValidationError) as exc:
         print(json.dumps({"valid": False, "error": str(exc)}, indent=2))

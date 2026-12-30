@@ -1,7 +1,7 @@
 # Sprint 4 — WS-08 & WS-13 AI Embedding Ingestion, Consistency & Provenance Documentation
 
 **Owner:** Udit Raghuwanshi (Domain 3 — AI & Intelligent Retrieval)  
-**Date:** 2026-12-23  
+**Date:** 2026-12-29 (updated after `PR #98` DB re-verification & `OD-09` revision pin)  
 **Branch:** `Sprint-4-Ai-Retrival`
 
 ---
@@ -11,11 +11,11 @@
 | Unit | Description | Status | Evidence / Deliverable |
 |---|---|---|---|
 | **WS-01** | Baseline reproduction & defect log | **Done** | [WS01_AI_RETRIEVAL_BASELINE_AND_FAULTS.md](./WS01_AI_RETRIEVAL_BASELINE_AND_FAULTS.md) |
-| **8.1** | Embedding pipeline status (`--dry-run`, mock/real check, eligible count) | **Done (Live Docker DB)** | Verified on `opsense_ws08` (`57 VERIFIED/eligible`, `8 SUBMITTED`, `0` mock vectors); fixed `_DryRunService.is_mock` bug in `retrieval/embed_cases.py` |
-| **8.2** | Embedding model decision recorded (`ADR-AI-001`) | **Done** | Approved `intfloat/multilingual-e5-small` (`384`-d, `sentence-transformers`, `query: `/`passage: `, L2-normalised, `symptom-side-v2`) |
-| **8.4** | Ingest real embeddings for eligible cases | **Done (Live Docker DB)** | `python -m retrieval.embed_cases --withdraw-ineligible` embedded `57/57` trusted cases (`stale_replaced: 0`), idempotent re-run verified, live search verified (`similarity=0.894`, `0.880`, `0.866`) |
-| **8.5** | Missing & incompatible vector checks & tests | **Done (Offline + Live DB)** | `tests/test_ws08_incompatible_vectors.py` + `tools/verify_ws08_live.py` (`NULL`, wrong model, wrong dimension, stale hash/version, `chk_embedding_not_mock`, `chk_embedding_has_provenance`, `vector(384)`) |
-| **8.6** | Embedding provenance report | **Done (Live Docker DB)** | [WS08_EMBEDDING_PROVENANCE_REPORT.md](./WS08_EMBEDDING_PROVENANCE_REPORT.md) (`status: OK`, `ready_for_trusted_search: True`, `57/57` indexed, `holds_mock_vectors: False`, `0` anomalies) |
+| **8.1** | Embedding pipeline status (`--dry-run`, mock/real check, eligible count) | **Done (Live PR #98 `opsense` DB)** | Verified on PR #98 `opsense` (`21` migrations, `57 VERIFIED/eligible`, `8 SUBMITTED`, `0` mock vectors); fixed `_DryRunService.is_mock` bug in `retrieval/embed_cases.py` |
+| **8.2** | Embedding model decision recorded (`ADR-AI-001` / `OD-09`) | **Done** | Approved `intfloat/multilingual-e5-small` (`384`-d, `sentence-transformers`, `query: `/`passage: `, L2-normalised, `symptom-side-v2`), pinned HF revision SHA **`614241f622f53c4eeff9890bdc4f31cfecc418b3`** |
+| **8.4** | Ingest real embeddings for eligible cases | **Done (Live PR #98 `opsense` DB)** | `python -m retrieval.embed_cases --withdraw-ineligible` embedded `57/57` trusted cases offline (`HF_HUB_OFFLINE=1`, `stale_replaced: 0`, `revision=614241f622f53c4eeff9890bdc4f31cfecc418b3`), idempotent re-run verified, live search verified (`similarity=0.894`, `0.880`, `0.866`) |
+| **8.5** | Missing & incompatible vector checks & tests | **Done (Offline + Live PR #98 DB)** | `tests/test_ws08_incompatible_vectors.py` + `tools/verify_ws08_live.py` (`16/16 PASS`: `NULL`, wrong model, wrong revision, wrong dimension, stale hash/version, `chk_embedding_not_mock`, `chk_embedding_has_provenance`, `vector(384)`) |
+| **8.6** | Embedding provenance report | **Done (Live PR #98 `opsense` DB)** | [WS08_EMBEDDING_PROVENANCE_REPORT.md](./WS08_EMBEDDING_PROVENANCE_REPORT.md) (`status: OK`, `ready_for_trusted_search: True`, `57/57` indexed with `rev=614241f622f53c4eeff9890bdc4f31cfecc418b3`, `holds_mock_vectors: False`, `0` anomalies across all `10` checks) |
 | **8.7** | Query & document consistency checks & tests | **Done (Offline + Real Model)** | `retrieval/consistency.py` + `tests/test_ws08_consistency.py` + live `intfloat/multilingual-e5-small` smoke check (`doc_norm=1.0`, `query_norm=1.0`, `dim=384`) |
 | **8.8** | Retrieval eligibility & tenant isolation tests | **Done (Offline + Live DB + RLS)** | `tests/test_ws08_eligibility.py` + `tools/verify_ws08_live.py` (RLS fail-closed without `app.current_org_id`, Org B isolated `13` cases, soft-delete exclusion & vector withdrawal) |
 | **WS-13** | AI section of documentation | **Updated with live evidence** *(Coordinate final D3 wrap-up with Ashi/Ujjwal on D8–D9)* | This document + `EMBEDDING_STRATEGY.md` + `embedding-strategy.md` + `UDIT_SPRINT4_WS08_STATUS_AND_REMAINING.md` |
@@ -63,6 +63,6 @@ docker compose -f services/AI_Retrieval/docker-compose.yml run --rm ai-retrieval
 
 ## 4. Remaining Dependencies Outside Udit's Direct Scope
 
-- **Domain 5 (`WS-03`)**: Reconcile duplicate migration files `015`–`018` in `database/migrations/` (`F-DB-01`) and update the main `opsense` database (note: `opsense_ws08` was created inside `opsense-db` with canonical `001`–`018` + `030_seed_kb_v2_adapted.sql` so WS-08 could be verified without modifying Domain 5's files; also note `030_seed_kb_v2_adapted.sql` inserts `VERIFIED` rows with default `approval_count = 0` when run after `018_tier3_strict_and_resubmission.sql`).
-- **Domain 3 Handoff (`WS-10` / `WS-11`)**: `8.4` is now verified and ready to feed Ujjwal (`10.4a`) and Ashi (`10.4b`) labelling once the team aligns on the shared database instance.
+- **Domain 5 (`WS-03`)**: `PR #98` (`2286d08` on `origin/main`) resolved `F-DB-01` (clean `001`–`021` migration chain) and `F-DB-04` (plain soft-delete now works directly on seeded `VERIFIED` rows with `030_seed_kb_v2_adapted.sql`). Re-verification against the PR #98 `opsense` DB is complete; `Sprint-4-Ai-Retrival` still awaits branch sync/merge with `main`.
+- **Domain 3 Handoff (`WS-10` / `WS-11`)**: `8.4` and `8.6` are verified against PR #98 `opsense` with `embedding_model_revision` stamped on all `57` embedded rows. For `OD-09` freeze (`ws10_7_freeze`), pass `--model-revision 614241f622f53c4eeff9890bdc4f31cfecc418b3`.
 - **Cross-domain faults (`WS-01`)**: See [WS01_AI_RETRIEVAL_BASELINE_AND_FAULTS.md](./WS01_AI_RETRIEVAL_BASELINE_AND_FAULTS.md).

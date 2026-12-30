@@ -821,6 +821,45 @@ def adapt_ws11_runner_payload(
         for c in corpus_snapshot.get("eligible_cases", [])
     }
 
+    def _build_candidate_uuid_map(row: Mapping[str, Any], arm_name: str, qid: str) -> dict[str, str]:
+        raw_meta = row.get("candidate_metadata")
+        if raw_meta is None:
+            return {}
+        if not isinstance(raw_meta, list):
+            raise ScoringValidationError(f"WS-11 {arm_name} {qid}: 'candidate_metadata' must be a list.")
+        uuid_to_ref: dict[str, str] = {}
+        ref_to_uuid: dict[str, str] = {}
+        for m_idx, meta in enumerate(raw_meta):
+            if not isinstance(meta, Mapping):
+                raise ScoringValidationError(
+                    f"WS-11 {arm_name} {qid}.candidate_metadata[{m_idx}] must be an object."
+                )
+            cid = meta.get("case_id")
+            cref = meta.get("case_reference")
+            if cid is None:
+                continue
+            cid_s = str(cid).strip()
+            if not cid_s:
+                raise ScoringValidationError(
+                    f"WS-11 {arm_name} {qid}.candidate_metadata[{m_idx}] has empty case_id."
+                )
+            if not isinstance(cref, str) or not cref.strip():
+                raise ScoringValidationError(
+                    f"WS-11 {arm_name} {qid}.candidate_metadata[{m_idx}] (case_id={cid_s!r}) missing case_reference."
+                )
+            cref_s = cref.strip()
+            if cid_s in uuid_to_ref and uuid_to_ref[cid_s] != cref_s:
+                raise ScoringValidationError(
+                    f"WS-11 {arm_name} {qid}: conflicting case_reference for case_id {cid_s!r}."
+                )
+            if cref_s in ref_to_uuid and ref_to_uuid[cref_s] != cid_s:
+                raise ScoringValidationError(
+                    f"WS-11 {arm_name} {qid}: conflicting case_id for case_reference {cref_s!r}."
+                )
+            uuid_to_ref[cid_s] = cref_s
+            ref_to_uuid[cref_s] = cid_s
+        return uuid_to_ref
+
     def _convert_arm(arm_name: str, rows: Any) -> list[dict[str, Any]]:
         if not isinstance(rows, list):
             raise ScoringValidationError(f"WS-11 runner payload '{arm_name}' must be a list.")
@@ -831,9 +870,12 @@ def adapt_ws11_runner_payload(
             qid = row.get("query_id")
             if not isinstance(qid, str) or not qid.strip():
                 raise ScoringValidationError(f"WS-11 {arm_name}[{idx}] missing query_id.")
+            qid = qid.strip()
             org_id = row.get("organization_id") or runner_payload.get("organization_id")
             if not org_id:
                 raise ScoringValidationError(f"WS-11 {arm_name} {qid}: missing organization_id.")
+
+            uuid_to_ref = _build_candidate_uuid_map(row, arm_name, qid)
 
             pool = row.get("eligible_candidate_ids")
             if pool is None and eligible_universes_by_query is not None:
@@ -846,6 +888,32 @@ def adapt_ws11_runner_payload(
                         "cannot establish EV-03 candidate-universe parity."
                     )
                 pool = []
+            if not isinstance(pool, (list, tuple)):
+                raise ScoringValidationError(
+                    f"WS-11 {arm_name} {qid}: 'eligible_candidate_ids' must be a list."
+                )
+
+            normalized_pool: list[str] = []
+            for p_idx, raw_pid in enumerate(pool):
+                if not isinstance(raw_pid, str) or not raw_pid.strip():
+                    raise ScoringValidationError(
+                        f"WS-11 {arm_name} {qid}.eligible_candidate_ids[{p_idx}] must be a non-empty string."
+                    )
+                pid = raw_pid.strip()
+                if pid in uuid_to_ref:
+                    mapped_ref = uuid_to_ref[pid]
+                    if ref_by_case_id and mapped_ref not in ref_by_case_id:
+                        raise ScoringValidationError(
+                            f"WS-11 {arm_name} {qid}: mapped case_reference {mapped_ref!r} is not in corpus_snapshot."
+                        )
+                    normalized_pool.append(mapped_ref)
+                elif not ref_by_case_id or pid in ref_by_case_id:
+                    normalized_pool.append(pid)
+                else:
+                    raise ScoringValidationError(
+                        f"WS-11 {arm_name} {qid}: eligible_candidate_ids[{p_idx}]={pid!r} is neither a known "
+                        "case_reference in corpus_snapshot nor present in candidate_metadata."
+                    )
 
             raw_results = row.get("results")
             if not isinstance(raw_results, list):
@@ -855,27 +923,78 @@ def adapt_ws11_runner_payload(
             for r_idx, item in enumerate(raw_results):
                 if not isinstance(item, Mapping):
                     raise ScoringValidationError(f"WS-11 {arm_name} {qid}.results[{r_idx}] must be an object.")
-                cref = item.get("case_reference") or item.get("case_id")
-                if not isinstance(cref, str) or not cref.strip():
+                raw_cid = item.get("case_id")
+                cid_str = str(raw_cid).strip() if raw_cid is not None else ""
+                raw_cref = item.get("case_reference")
+                cref_str = raw_cref.strip() if isinstance(raw_cref, str) else ""
+                if cid_str in uuid_to_ref:
+                    expected_ref = uuid_to_ref[cid_str]
+                    if cref_str and cref_str != expected_ref:
+                        raise ScoringValidationError(
+                            f"WS-11 {arm_name} {qid}.results[{r_idx}]: case_reference {cref_str!r} "
+                            f"conflicts with candidate_metadata mapping {expected_ref!r} for case_id {cid_str!r}."
+                        )
+                    cref = expected_ref
+                else:
+                    cref = cref_str or cid_str
+                if not cref:
                     raise ScoringValidationError(
                         f"WS-11 {arm_name} {qid}.results[{r_idx}] missing case_reference/case_id."
                     )
-                cref = ref_by_case_id.get(cref.strip(), cref.strip())
+                if "rank" in item and item["rank"] is not None:
+                    raw_rank = item["rank"]
+                    if isinstance(raw_rank, bool) or not isinstance(raw_rank, int) or raw_rank != r_idx + 1:
+                        raise ScoringValidationError(
+                            f"WS-11 {arm_name} {qid}.results[{r_idx}] has invalid 'rank' {raw_rank!r}; "
+                            f"expected sequential 1-based rank {r_idx + 1}."
+                        )
+                cref = ref_by_case_id.get(cref, cref)
                 score_val = item.get("similarity", item.get("raw_score", item.get("score")))
-                scored_results.append({
+                scored_item: dict[str, Any] = {
                     "case_reference": cref,
-                    "case_id": str(item.get("case_id") or cref),
+                    "case_id": cid_str or cref,
                     "similarity": score_val,
                     "score_type": item.get("score_type") or ("vector_similarity" if arm_name == "hybrid" else "fts_rank"),
-                })
+                }
+                if "rank" in item and item["rank"] is not None:
+                    scored_item["rank"] = item["rank"]
+                scored_results.append(scored_item)
+
+            raw_meta_rows = row.get("returned_rows_meta")
+            if raw_meta_rows is None:
+                norm_meta: list[dict[str, Any]] = []
+            elif not isinstance(raw_meta_rows, list):
+                raise ScoringValidationError(
+                    f"WS-11 {arm_name} {qid}: 'returned_rows_meta' must be a list."
+                )
+            else:
+                norm_meta = []
+                for mr_idx, mrow in enumerate(raw_meta_rows):
+                    if not isinstance(mrow, Mapping):
+                        raise ScoringValidationError(
+                            f"WS-11 {arm_name} {qid}.returned_rows_meta[{mr_idx}] must be an object."
+                        )
+                    m_copy = dict(mrow)
+                    mcid = str(m_copy.get("case_id") or "").strip()
+                    mref = m_copy.get("case_reference")
+                    mref_s = mref.strip() if isinstance(mref, str) else ""
+                    if mcid in uuid_to_ref:
+                        if mref_s and mref_s != uuid_to_ref[mcid]:
+                            raise ScoringValidationError(
+                                f"WS-11 {arm_name} {qid}.returned_rows_meta[{mr_idx}]: case_reference "
+                                f"{mref_s!r} conflicts with candidate_metadata {uuid_to_ref[mcid]!r}."
+                            )
+                        if not mref_s:
+                            m_copy["case_reference"] = uuid_to_ref[mcid]
+                    norm_meta.append(m_copy)
 
             conv_row = {
-                "query_id": qid.strip(),
+                "query_id": qid,
                 "organization_id": str(org_id),
                 "filters": dict(row.get("filters") or {}),
-                "eligible_candidate_ids": list(pool),
+                "eligible_candidate_ids": normalized_pool,
                 "scored_results": scored_results,
-                "returned_rows_meta": list(row.get("returned_rows_meta") or []),
+                "returned_rows_meta": norm_meta,
                 "mode": row.get("mode", arm_name),
                 "fallback_used": row.get("fallback_used"),
             }
@@ -906,8 +1025,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
     p_score = sub.add_parser("score", help="Score paired Hybrid vs. FTS run JSON files with WS-10.6 + EV-03 checks")
     p_score.add_argument("--labels", type=Path, default=DEFAULT_LABELS_PATH)
-    p_score.add_argument("--hybrid", type=Path, required=True)
-    p_score.add_argument("--fts", type=Path, required=True)
+    p_score.add_argument("--runner-json", type=Path, default=None, help="Combined WS-11 sprint4_runner.py output JSON (adapted via adapt_ws11_runner_payload)")
+    p_score.add_argument("--hybrid", type=Path, default=None)
+    p_score.add_argument("--fts", type=Path, default=None)
     p_score.add_argument("--query-bank", type=Path, default=DEFAULT_QUERY_BANK_PATH)
     p_score.add_argument("--corpus", type=Path, default=DEFAULT_CORPUS_SNAPSHOT_PATH)
     p_score.add_argument("--split", choices=("Dev", "Test", "ALL"), default="Dev")
@@ -925,13 +1045,39 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     args = parser.parse_args(argv)
     if args.command == "score":
         try:
+            if args.runner_json is not None and (args.hybrid is not None or args.fts is not None):
+                raise ScoringValidationError("Provide either --runner-json OR --hybrid and --fts, not both.")
+            if args.runner_json is None and (args.hybrid is None or args.fts is None):
+                raise ScoringValidationError("Provide either --runner-json OR both --hybrid and --fts.")
+
             labels = json.loads(Path(args.labels).read_text(encoding="utf-8"))
             qbank = json.loads(Path(args.query_bank).read_text(encoding="utf-8"))
             corpus = json.loads(Path(args.corpus).read_text(encoding="utf-8"))
-            h_runs = _load_runs_payload(args.hybrid)
-            f_runs = _load_runs_payload(args.fts)
-            cfg = ScoringConfig(primary_mrr_k=args.primary_mrr_k)
             inc_map = {"true": True, "false": False, "unknown": None}
+
+            if args.runner_json is not None:
+                raw_runner = json.loads(Path(args.runner_json).read_text(encoding="utf-8"))
+                if not isinstance(raw_runner, Mapping):
+                    raise ScoringValidationError(f"{args.runner_json}: expected a JSON object mapping.")
+                h_runs, f_runs = adapt_ws11_runner_payload(raw_runner, corpus_snapshot=corpus)
+                runner_meta = (
+                    raw_runner.get("execution_metadata")
+                    if isinstance(raw_runner.get("execution_metadata"), Mapping)
+                    else {}
+                )
+                hw_spec = args.hardware_spec if args.hardware_spec is not None else runner_meta.get("hardware_spec")
+                inc_emb = (
+                    inc_map[args.query_embedding_time_included]
+                    if args.query_embedding_time_included != "unknown"
+                    else runner_meta.get("includes_query_embedding_time")
+                )
+            else:
+                h_runs = _load_runs_payload(args.hybrid)
+                f_runs = _load_runs_payload(args.fts)
+                hw_spec = args.hardware_spec
+                inc_emb = inc_map[args.query_embedding_time_included]
+
+            cfg = ScoringConfig(primary_mrr_k=args.primary_mrr_k)
             report = score_benchmark_runs(
                 labels,
                 h_runs,
@@ -943,11 +1089,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 tie_break_key=args.tie_break,
                 config=cfg,
                 execution_metadata={
-                    "hardware_spec": args.hardware_spec,
-                    "includes_query_embedding_time": inc_map[args.query_embedding_time_included],
+                    "hardware_spec": hw_spec,
+                    "includes_query_embedding_time": inc_emb,
                 },
             )
-        except (OSError, json.JSONDecodeError, ScoringValidationError) as exc:
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError, ScoringValidationError) as exc:
             print(json.dumps({"scored": False, "error": str(exc)}, indent=2))
             return 1
 

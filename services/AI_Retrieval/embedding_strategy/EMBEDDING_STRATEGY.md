@@ -1,11 +1,12 @@
 # Embedding strategy (M08, integrated)
 
-**Status: MODEL APPROVED (Sprint 4, Task 8.2 / ADR-AI-001); REAL INFERENCE PENDING DB + MODEL INSTALL.** The lead has approved `intfloat/multilingual-e5-small` (384-d) for Sprint 4. No real embedding model has been loaded or executed in this repository yet (**real inference: NOT EXECUTED**). The similarity SQL and the repository SQL *were* executed against a live PostgreSQL 16.15 + pgvector 0.8.0 scratch database in the Group 3 Final build, using clearly labelled TEST-ONLY vectors inside a rolled-back transaction (`poc/execution_evidence/`). Similarity numbers from those runs mean nothing about model quality.
+**Status: MODEL APPROVED (Sprint 4, Task 8.2 / ADR-AI-001); REAL INFERENCE VERIFIED IN DOCKER (`opsense-ai-retrieval:cpu`) AGAINST PR #98 `opsense` DB.** The lead has approved `intfloat/multilingual-e5-small` (384-d) for Sprint 4, pinned to HuggingFace commit revision SHA **`614241f622f53c4eeff9890bdc4f31cfecc418b3`** (OD-09 / PR #98 migration `021_sprint4_tier3_approval_and_provenance.sql`). Real inference runs inside Docker (`opsense-ai-retrieval:cpu`) without installing PyTorch on the Windows host.
 
 ## 1. Model and configuration (ADR-AI-001 approved in Sprint 4 Task 8.2)
 | Item | Value | Status |
 |---|---|---|
-| Model | `intfloat/multilingual-e5-small` via `sentence-transformers` | approved by lead (Sprint 4 Task 8.2), Hinglish quality **unmeasured** (WS-11) |
+| Model | `intfloat/multilingual-e5-small` via `sentence-transformers` | approved by lead (Sprint 4 Task 8.2), Hinglish quality benchmarked separately in WS-11 |
+| Model Revision (HF SHA) | `614241f622f53c4eeff9890bdc4f31cfecc418b3` | pinned from cached HF snapshot (`refs/main`) for OD-09 reproducibility; stored in `historical_case.embedding_model_revision` (PR #98 migration 021) |
 | Dimension | 384 = `historical_case.embedding vector(384)` (migration 006) | consistent across SQL, `embedding_config.py`, `.env.example`, `embedding_config.yaml` (test-checked) |
 | Prefixes | documents `passage: `, queries `query: ` (E5 requirement) | added by `EmbeddingService`, not by the text builder |
 | Normalisation | L2, so cosine distance and dot product rank identically | tested |
@@ -60,6 +61,6 @@ Trusted results = `VERIFIED` + `eligible`. Demo mode (`--include-demo`) must be 
 | Dimension checks, L2 normalisation, wrong-dimension refusal, mock/real separation, model-change safety | Implemented and tested (mock backend, offline) |
 | Filtering, ordering, top-3, eligibility, idempotent re-embedding | Implemented and tested against an **in-memory mock**, not SQL |
 | Migrations 001-008, seeds, curation SQL, RLS scripts, pgvector cosine SQL | **Executed live** (PostgreSQL 16.15, pgvector 0.8.0 built from source) |
-| `PostgresRepository` Python driver path (psycopg) | Implemented but **not executed** (psycopg not installable offline) |
-| Real model inference, Hinglish quality, Recall@3 / MRR on real retrieval | **NOT EXECUTED**, no numbers exist |
+| `PostgresRepository` Python driver path (psycopg) | **Executed live** in Docker against PR #98 `opsense` DB (21 migrations `001`–`021`) |
+| Real model inference (`intfloat/multilingual-e5-small`, rev `614241f622f53c4eeff9890bdc4f31cfecc418b3`) | **Executed live** in Docker (`opsense-ai-retrieval:cpu`); see `docs/sprint-4 Ai Retrival/WS08_EMBEDDING_PROVENANCE_REPORT.md` |
 | Model choice | Approved by lead (Sprint 4 Task 8.2 / ADR-AI-001) |

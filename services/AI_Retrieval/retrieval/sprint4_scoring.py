@@ -214,6 +214,12 @@ def normalize_scored_candidates(
             )
         tie_raw = row.get(tie_break_key)
         tie_val = _validate_id(tie_raw, field_name=f"candidates.{tie_break_key}", index=idx)
+        if "rank" in row and row["rank"] is not None:
+            raw_rank = row["rank"]
+            if isinstance(raw_rank, bool) or not isinstance(raw_rank, int) or raw_rank < 1:
+                raise ScoringValidationError(
+                    f"Candidate '{cid}' has invalid 'rank' value {raw_rank!r}; expected positive integer >= 1."
+                )
         score = _validate_finite_score(row.get(score_key), cid=cid, score_key=score_key)
         seen_refs.add(cid)
         parsed.append((score, tie_val, cid))
@@ -355,6 +361,7 @@ def score_query(
         "query_id": qid,
         "is_answerable": is_answerable,
         "relevant_count": len(cleaned_rel),
+        "relevant_case_ids": cleaned_rel,
         "retrieved_count": len(cleaned_ranked),
         "ranked_top10": cleaned_ranked[:10],
         "hit_at_3": score_hit_at_k(cleaned_ranked, cleaned_rel, k=config.hit_k),

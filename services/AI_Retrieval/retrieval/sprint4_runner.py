@@ -344,14 +344,24 @@ def read_query_bank(path: Path) -> list[dict[str, Any]]:
         if split_index is not None and split_index < len(cells):
             split = clean_cell(cells[split_index]) or "UNSPECIFIED"
 
-        if subsystem_name and subsystem_name.lower() in {
-            "null",
-            "none",
-            "n/a",
-            "-",
-            "not applicable",
-        }:
-            subsystem_name = None
+        if subsystem_name:
+            normalized_subsystem = re.sub(
+                r"\s+",
+                " ",
+                subsystem_name,
+            ).strip().casefold()
+
+            if (
+                normalized_subsystem in {
+                    "null",
+                    "none",
+                    "n/a",
+                    "-",
+                    "not applicable",
+                }
+                or normalized_subsystem.startswith("omitted")
+            ):
+                subsystem_name = None
 
         queries.append({
             "query_id": query_id,
@@ -446,6 +456,49 @@ def get_hybrid_results(response):
     return results or []
 
 
+def returned_rows_meta(items, candidate_metadata):
+    """Enrich returned rows only from the independently fetched candidate universe."""
+    metadata_by_id = {
+        str(row["case_id"]): row
+        for row in candidate_metadata
+        if row.get("case_id") is not None
+    }
+
+    output = []
+    for item in items:
+        case_id = value_of(item, "case_id")
+        if case_id is None:
+            continue
+
+        candidate = metadata_by_id.get(str(case_id))
+        if candidate is None:
+            output.append({
+                "case_id": str(case_id),
+                "case_reference": value_of(item, "case_reference"),
+                "organization_id": None,
+                "case_status": None,
+                "retrieval_eligibility": None,
+                "equipment_class_id": None,
+                "subsystem_id": None,
+                "equipment_model_id": None,
+                "candidate_universe_match": False,
+            })
+            continue
+
+        output.append({
+            "case_id": str(case_id),
+            "case_reference": candidate.get("case_reference"),
+            "organization_id": candidate.get("organization_id"),
+            "case_status": candidate.get("case_status"),
+            "retrieval_eligibility": candidate.get("retrieval_eligibility"),
+            "equipment_class_id": candidate.get("equipment_class_id"),
+            "subsystem_id": candidate.get("subsystem_id"),
+            "equipment_model_id": candidate.get("equipment_model_id"),
+            "candidate_universe_match": True,
+        })
+
+    return output
+
 # ---------------------------------------------------------------------
 # Retrieval execution
 # ---------------------------------------------------------------------
@@ -512,6 +565,70 @@ def run(
                 "equipment_model_id": None,
             }
 
+            # One shared eligible candidate universe for both retrieval arms.
+            try:
+                candidate_rows = repo.fetch_eligible_candidate_universe(
+                    include_demo=False,
+                    equipment_class_id=class_id,
+                    subsystem_id=subsystem_id,
+                    equipment_model_id=None,
+                )
+
+                eligible_candidate_ids = [
+                    str(row["case_id"]) for row in candidate_rows
+                ]
+
+                if len(eligible_candidate_ids) != len(set(eligible_candidate_ids)):
+                    raise RuntimeError(
+                        "Candidate universe contains duplicate case IDs."
+                    )
+
+                coverage_rows = repo.fetch_embedding_coverage(
+                    eligible_candidate_ids,
+                    embedding_model=embedding_settings.model,
+                    embedding_dimension=embedding_settings.dimension,
+                    include_demo=False,
+                )
+
+                coverage_ids = [
+                    str(row["case_id"]) for row in coverage_rows
+                ]
+
+                embedding_coverage_complete = (
+                    len(coverage_ids) == len(eligible_candidate_ids)
+                    and len(coverage_ids) == len(set(coverage_ids))
+                    and set(coverage_ids) == set(eligible_candidate_ids)
+                    and all(
+                        row.get("embedding_compatible") is True
+                        for row in coverage_rows
+                    )
+                )
+
+                candidate_metadata = [
+                    {
+                        "case_id": str(row["case_id"]),
+                        "case_reference": row.get("case_reference"),
+                        "organization_id": str(row.get("organization_id")),
+                        "case_status": row.get("case_status"),
+                        "retrieval_eligibility": row.get("retrieval_eligibility"),
+                        "equipment_class_id": row.get("equipment_class_id"),
+                        "subsystem_id": row.get("subsystem_id"),
+                        "equipment_model_id": row.get("equipment_model_id"),
+                    }
+                    for row in candidate_rows
+                ]
+
+                ev03_query_verified = embedding_coverage_complete
+
+            except Exception as exc:
+                execution_errors.append({
+                    "query_id": query_id,
+                    "arm": "candidate_universe",
+                    "error_type": type(exc).__name__,
+                    "error": str(exc),
+                })
+                continue
+
             # ---------------------------------------------------------
             # Hybrid retrieval
             # ---------------------------------------------------------
@@ -537,6 +654,12 @@ def run(
                     "organization_id": organization_id,
                     "filters": common_filters,
                     "split": query["split"],
+                    "eligible_candidate_ids": eligible_candidate_ids,
+                    "candidate_metadata": candidate_metadata,
+                    "embedding_coverage": coverage_rows,
+                    "embedding_coverage_complete": embedding_coverage_complete,
+                    "ev03_candidate_parity": ev03_query_verified,
+                    "returned_rows_meta": returned_rows_meta(hybrid_results[:3], candidate_metadata),
                     "results": [
                         serialize_result(
                             item,
@@ -573,6 +696,12 @@ def run(
                     "organization_id": organization_id,
                     "filters": common_filters,
                     "split": query["split"],
+                    "eligible_candidate_ids": eligible_candidate_ids,
+                    "candidate_metadata": candidate_metadata,
+                    "embedding_coverage": coverage_rows,
+                    "embedding_coverage_complete": embedding_coverage_complete,
+                    "ev03_candidate_parity": ev03_query_verified,
+                    "returned_rows_meta": returned_rows_meta(fts_results[:3], candidate_metadata),
                     "results": [
                         serialize_result(
                             item,
@@ -618,10 +747,17 @@ def run(
         "paired_completed": len(hybrid_ids.intersection(fts_ids)),
         "unresolved_queries": unresolved,
         "execution_errors": execution_errors,
-        "ev03_parity_verified": False,
+        "ev03_parity_verified": (
+            len(queries) > 0
+            and len(hybrid_rows) == len(queries)
+            and len(fts_rows) == len(queries)
+            and all(row.get("ev03_candidate_parity") is True for row in hybrid_rows)
+            and all(row.get("ev03_candidate_parity") is True for row in fts_rows)
+        ),
         "ev03_note": (
-            "Full eligible candidate universes have not been collected. "
-            "Top-3 outputs alone do not establish EV-03 candidate parity."
+            "EV-03 is verified only when every query has the same shared eligible "
+            "candidate universe and complete compatible embedding coverage. "
+            "Missing or mismatched coverage fails closed."
         ),
         "hybrid": hybrid_rows,
         "fts": fts_rows,

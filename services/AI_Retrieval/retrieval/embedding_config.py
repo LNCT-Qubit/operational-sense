@@ -15,6 +15,7 @@ from .config import ENV_PATH
 # Approved Sprint 4 defaults (Task 8.2 / ADR-AI-001; see embedding_strategy/EMBEDDING_STRATEGY.md).
 DEFAULT_PROVIDER = "sentence-transformers"
 DEFAULT_MODEL = "intfloat/multilingual-e5-small"
+DEFAULT_MODEL_REVISION = "614241f622f53c4eeff9890bdc4f31cfecc418b3"  # pinned HF commit SHA (OD-09 / EV-05)
 DEFAULT_DIMENSION = 384  # must equal historical_case.embedding vector(N) in migration 006
 DEFAULT_QUERY_PREFIX = "query: "      # required by the E5 model family
 DEFAULT_DOCUMENT_PREFIX = "passage: "  # required by the E5 model family
@@ -48,6 +49,7 @@ class EmbeddingSettings:
     max_query_chars: int = DEFAULT_MAX_QUERY_CHARS
     # None = no cut-off. There is no approved threshold yet; do not invent one.
     min_similarity: float | None = None
+    model_revision: str | None = DEFAULT_MODEL_REVISION
 
 
 def _int(name: str, default: int, minimum: int = 1) -> int:
@@ -96,6 +98,11 @@ def load_embedding_settings(load_env_file: bool = True) -> EmbeddingSettings:
 
     dim = _int("OPSENSE_EMBEDDING_DIM", DEFAULT_DIMENSION)
     check_known_dimension(model, dim)
+    raw_rev = os.environ.get("OPSENSE_EMBEDDING_MODEL_REVISION")
+    if raw_rev is None:
+        model_revision = DEFAULT_MODEL_REVISION if model == DEFAULT_MODEL else None
+    else:
+        model_revision = raw_rev.strip() or None
     return EmbeddingSettings(
         provider=provider,
         model=model,
@@ -105,4 +112,5 @@ def load_embedding_settings(load_env_file: bool = True) -> EmbeddingSettings:
         batch_size=_int("OPSENSE_EMBEDDING_BATCH_SIZE", DEFAULT_BATCH_SIZE),
         max_query_chars=_int("OPSENSE_MAX_QUERY_CHARS", DEFAULT_MAX_QUERY_CHARS),
         min_similarity=min_similarity,
+        model_revision=model_revision,
     )

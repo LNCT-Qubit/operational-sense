@@ -18,6 +18,7 @@ from retrieval.ws10_7_freeze import (
     build_g3_freeze_manifest,
     check_g3_readiness,
     main as ws10_7_cli_main,
+    verify_g3_freeze_manifest,
 )
 
 
@@ -305,6 +306,77 @@ class WS107FreezeTests(unittest.TestCase):
             )
             self.assertFalse(bad_rep["g3_ready"])
             self.assertIn("Domain 4 WS-06", "\n".join(bad_rep["blockers"]))
+
+    def test_proposed_or_draft_baseline_sql_rejected_and_check_readiness_cli_flags(self):
+        qb_orig = json.loads(DEFAULT_QUERY_BANK_PATH.read_text(encoding="utf-8"))
+        cs_orig = json.loads(DEFAULT_CORPUS_SNAPSHOT_PATH.read_text(encoding="utf-8"))
+        with tempfile.TemporaryDirectory() as tmp:
+            td = Path(tmp)
+            proto = td / "p.md"
+            proto.write_text("# Approved Protocol\nStatus: APPROVED\n", encoding="utf-8")
+            qb_p = td / "qb.json"
+            qb_p.write_text(json.dumps({**qb_orig, "approval_status": "APPROVED"}), encoding="utf-8")
+            cs_p = td / "cs.json"
+            cs_p.write_text(json.dumps({**cs_orig, "approval_status": "APPROVED"}), encoding="utf-8")
+            adj_p = td / "adj.json"
+            adj_p.write_text(json.dumps(_valid_40_query_adjudicated_fixture(qb_orig, cs_orig)), encoding="utf-8")
+
+            draft_sql = td / "proposed.sql"
+            draft_sql.write_text("-- STATUS: PROPOSED FOR OD-05 APPROVAL — NOT YET RATIFIED\nSELECT 1;\n", encoding="utf-8")
+
+            rep = check_g3_readiness(
+                protocol_path=proto,
+                query_bank_path=qb_p,
+                corpus_snapshot_path=cs_p,
+                adjudicated_labels_path=adj_p,
+                approvals={"OD-05": True, "OD-06": True, "OD-07": True, "OD-17": True},
+                shared_ws03_verified=True,
+                baseline_sql_locked=True,
+                baseline_sql_path=draft_sql,
+                embedding_model_revision="614241f622f53c4eeff9890bdc4f31cfecc418b3",
+                protocol_status_override="APPROVED",
+            )
+            self.assertFalse(rep["g3_ready"])
+            self.assertIn("NOT YET RATIFIED", "\n".join(rep["blockers"]))
+
+            # CLI check-readiness accepts incremental flags without mutating defaults
+            rc_blocked = ws10_7_cli_main([
+                "check-readiness",
+                "--model-revision", "614241f622f53c4eeff9890bdc4f31cfecc418b3",
+                "--shared-ws03-verified",
+            ])
+            self.assertEqual(rc_blocked, 1)
+
+            # Frozen manifest is protected against accidental overwrite and verifies hashes cleanly
+            frozen_out = td / "immutable_g3.json"
+            clean_sql = td / "clean_fts.sql"
+            clean_sql.write_text("SELECT case_id FROM historical_case;\n", encoding="utf-8")
+            freeze_args = [
+                "--protocol", str(proto),
+                "--query-bank", str(qb_p),
+                "--corpus", str(cs_p),
+                "--adjudicated-labels", str(adj_p),
+                "--approve-od", "OD-05",
+                "--approve-od", "OD-06",
+                "--approve-od", "OD-07",
+                "--approve-od", "OD-17",
+                "--shared-ws03-verified",
+                "--baseline-sql-locked",
+                "--baseline-sql", str(clean_sql),
+                "--model-revision", "614241f622f53c4eeff9890bdc4f31cfecc418b3",
+                "--out", str(frozen_out),
+            ]
+            self.assertEqual(ws10_7_cli_main(["freeze", *freeze_args]), 0)
+            # Refuses to overwrite existing G3_FROZEN manifest
+            self.assertEqual(ws10_7_cli_main(["freeze", *freeze_args]), 1)
+            # verify-manifest passes before tampering
+            self.assertEqual(ws10_7_cli_main(["verify-manifest", "--manifest", str(frozen_out)]), 0)
+
+            # Tampering with an underlying frozen artifact fails verification
+            clean_sql.write_text("SELECT case_id FROM tampered;\n", encoding="utf-8")
+            with self.assertRaises(FreezeGateError):
+                verify_g3_freeze_manifest(frozen_out)
+            self.assertEqual(ws10_7_cli_main(["verify-manifest", "--manifest", str(frozen_out)]), 1)
 
 
 if __name__ == "__main__":

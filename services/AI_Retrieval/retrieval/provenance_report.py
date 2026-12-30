@@ -49,6 +49,7 @@ def audit_provenance(
     anomalies: dict[str, list[str]] = {
         "mock_vectors": [],
         "wrong_model": [],
+        "missing_or_mismatched_revision": [],
         "wrong_dimension": [],
         "missing_provenance": [],
         "stale_text_hash": [],
@@ -92,13 +93,14 @@ def audit_provenance(
             counts["trusted_cases_with_vector"] += 1
 
         emb_model = row.get("embedding_model")
+        emb_rev = row.get("embedding_model_revision")
         emb_dim = row.get("embedding_dimension")
         actual_dim = row.get("actual_vector_dims")
         emb_sha = row.get("embedding_text_sha256")
         emb_ver = row.get("embedding_text_version")
         hist_status = row.get("historical_status")
 
-        model_key = f"{emb_model or 'NULL'} (dim={emb_dim}, actual={actual_dim}, ver={emb_ver or 'NULL'})"
+        model_key = f"{emb_model or 'NULL'} (rev={emb_rev or 'NULL'}, dim={emb_dim}, actual={actual_dim}, ver={emb_ver or 'NULL'})"
         model_breakdown[model_key] += 1
 
         if emb_model and _MOCK_RE.search(str(emb_model)):
@@ -107,6 +109,8 @@ def audit_provenance(
             anomalies["missing_provenance"].append(ref)
         if emb_model is not None and emb_model != emb_settings.model:
             anomalies["wrong_model"].append(ref)
+        if emb_settings.model_revision is not None and emb_rev != emb_settings.model_revision:
+            anomalies["missing_or_mismatched_revision"].append(ref)
         if (
             (emb_dim is not None and int(emb_dim) != emb_settings.dimension)
             or (actual_dim is not None and int(actual_dim) != emb_settings.dimension)
@@ -143,6 +147,7 @@ def audit_provenance(
         "expected": {
             "provider": emb_settings.provider,
             "model": emb_settings.model,
+            "model_revision": emb_settings.model_revision,
             "dimension": emb_settings.dimension,
             "query_prefix": emb_settings.query_prefix,
             "document_prefix": emb_settings.document_prefix,
@@ -176,6 +181,7 @@ def render_provenance_markdown(report: dict[str, Any]) -> str:
             "## Expected Target Configuration (ADR-AI-001 / Task 8.2)",
             "",
             f"- **Model:** `{report['expected']['model']}`",
+            f"- **Model Revision (HF SHA):** `{report['expected'].get('model_revision')}`",
             f"- **Dimension:** `{report['expected']['dimension']}`",
             f"- **Prefixes:** query=`{report['expected']['query_prefix']}` | document=`{report['expected']['document_prefix']}`",
             f"- **Text Builder:** `{report['expected']['text_builder_version']}`",
@@ -194,6 +200,7 @@ def render_provenance_markdown(report: dict[str, Any]) -> str:
         "| Setting | Value |",
         "|---|---|",
         f"| Model | `{exp['model']}` |",
+        f"| Model Revision (HF SHA) | `{exp.get('model_revision')}` |",
         f"| Configured Dimension | `{exp['dimension']}` |",
         f"| DB Column Dimension | `{exp['database_column_dimension']}` |",
         f"| Query Prefix | `{exp['query_prefix']}` |",
@@ -256,6 +263,7 @@ def main(argv=None) -> int:
             "expected": {
                 "provider": emb_settings.provider,
                 "model": emb_settings.model,
+                "model_revision": emb_settings.model_revision,
                 "dimension": emb_settings.dimension,
                 "query_prefix": emb_settings.query_prefix,
                 "document_prefix": emb_settings.document_prefix,
