@@ -41,9 +41,10 @@ def to_pgvector_literal(vector: Sequence[float]) -> str:
 class SentenceTransformerBackend:
     """Real model backend. The library and model are loaded on first use only."""
 
-    def __init__(self, model_name: str, batch_size: int = 16):
+    def __init__(self, model_name: str, batch_size: int = 16, revision: str | None = None):
         self.model_name = model_name
         self.batch_size = batch_size
+        self.revision = revision
         self._model = None
 
     def _load(self):
@@ -56,8 +57,9 @@ class SentenceTransformerBackend:
                     "Run: pip install -r requirements.txt"
                 ) from None
             try:
-                log.info("Loading embedding model %s", self.model_name)
-                self._model = SentenceTransformer(self.model_name)
+                log.info("Loading embedding model %s (revision=%s)", self.model_name, self.revision or "default")
+                kwargs = {"revision": self.revision} if self.revision else {}
+                self._model = SentenceTransformer(self.model_name, **kwargs)
             except Exception as exc:  # download/offline/corrupt-cache errors vary a lot
                 raise EmbeddingUnavailableError(
                     f"Could not load embedding model '{self.model_name}' "
@@ -85,7 +87,7 @@ class SentenceTransformerBackend:
 
 def build_backend(settings: EmbeddingSettings) -> EmbeddingBackend:
     if settings.provider == "sentence-transformers":
-        return SentenceTransformerBackend(settings.model, settings.batch_size)
+        return SentenceTransformerBackend(settings.model, settings.batch_size, revision=settings.model_revision)
     raise EmbeddingUnavailableError(
         f"Unknown embedding provider '{settings.provider}'. Supported: sentence-transformers. "
         "(A hosted API provider is NOT implemented; see embedding_strategy.md.)"
@@ -122,6 +124,10 @@ class EmbeddingService:
     @property
     def dimension(self) -> int:
         return self.settings.dimension
+
+    @property
+    def model_revision(self) -> str | None:
+        return self.settings.model_revision
 
     def _encode(self, texts: list[str]) -> list[list[float]]:
         try:

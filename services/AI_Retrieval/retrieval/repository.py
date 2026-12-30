@@ -38,6 +38,21 @@ class PostgresRepository:
     def __init__(self, conn: Any, organization_id: str):
         self.conn = conn
         self.organization_id = organization_id
+        self._has_rev_col: Optional[bool] = None
+
+    def _has_model_revision_column(self) -> bool:
+        """True if migration 021 (embedding_model_revision) is present on historical_case."""
+        if self._has_rev_col is None:
+            try:
+                row = self.conn.execute(
+                    "SELECT 1 FROM information_schema.columns "
+                    "WHERE table_schema = 'public' AND table_name = 'historical_case' "
+                    "AND column_name = 'embedding_model_revision'"
+                ).fetchone()
+                self._has_rev_col = bool(row)
+            except _DB_ERRORS:
+                self._has_rev_col = False
+        return self._has_rev_col
 
     # ---- schema check -------------------------------------------------
     def get_embedding_column_dimension(self) -> Optional[int]:
@@ -182,6 +197,7 @@ class PostgresRepository:
 
     def fetch_provenance_rows(self) -> list[dict]:
         """Inspect operational_case joined with historical_case metadata (no vectors transferred)."""
+        rev_expr = "h.embedding_model_revision" if self._has_model_revision_column() else "NULL::text AS embedding_model_revision"
         sql = (
             "SELECT c.case_id, c.case_reference, c.organization_id, c.equipment_class_id, "
             "c.subsystem_id, c.equipment_model_id, c.case_status, c.retrieval_eligibility, "
@@ -190,7 +206,7 @@ class PostgresRepository:
             + ", h.status AS historical_status, "
             "(h.embedding IS NOT NULL) AS has_embedding, "
             "CASE WHEN h.embedding IS NOT NULL THEN vector_dims(h.embedding) END AS actual_vector_dims, "
-            "h.embedding_model, h.embedding_dimension, h.embedding_text_sha256, "
+            f"h.embedding_model, {rev_expr}, h.embedding_dimension, h.embedding_text_sha256, "
             "h.embedding_text_version, h.embedded_at "
             "FROM operational_case c LEFT JOIN historical_case h ON h.case_id = c.case_id "
             "ORDER BY c.case_reference"
@@ -204,33 +220,57 @@ class PostgresRepository:
 
     def upsert_embedding(self, case: Mapping[str, Any], vector_literal: str, meta: Optional[Mapping[str, Any]] = None) -> None:
         """Insert or update the ONE historical_case row for this case (primary key = case_id)."""
-        sql = (
-            "INSERT INTO historical_case (case_id, organization_id, equipment_class_id, subsystem_id, "
-            "equipment_model_id, status, embedding, embedding_model, embedding_dimension, embedding_text_sha256, "
-            "embedding_text_version, embedded_at) VALUES (%s, %s, %s, %s, %s, %s, %s::vector, %s, %s, %s, %s, now()) "
-            "ON CONFLICT (case_id) DO UPDATE SET "
-            "organization_id = EXCLUDED.organization_id, equipment_class_id = EXCLUDED.equipment_class_id, "
-            "subsystem_id = EXCLUDED.subsystem_id, equipment_model_id = EXCLUDED.equipment_model_id, "
-            "status = EXCLUDED.status, embedding = EXCLUDED.embedding, embedding_model = EXCLUDED.embedding_model, "
-            "embedding_dimension = EXCLUDED.embedding_dimension, embedding_text_sha256 = EXCLUDED.embedding_text_sha256, "
-            "embedding_text_version = EXCLUDED.embedding_text_version, embedded_at = now()"
-        )
         meta = meta or {}
-        try:
-            self.conn.execute(sql, (
+        include_rev = meta.get("model_revision") is not None and self._has_model_revision_column()
+        if include_rev:
+            sql = (
+                "INSERT INTO historical_case (case_id, organization_id, equipment_class_id, subsystem_id, "
+                "equipment_model_id, status, embedding, embedding_model, embedding_model_revision, "
+                "embedding_dimension, embedding_text_sha256, embedding_text_version, embedded_at) "
+                "VALUES (%s, %s, %s, %s, %s, %s, %s::vector, %s, %s, %s, %s, %s, now()) "
+                "ON CONFLICT (case_id) DO UPDATE SET "
+                "organization_id = EXCLUDED.organization_id, equipment_class_id = EXCLUDED.equipment_class_id, "
+                "subsystem_id = EXCLUDED.subsystem_id, equipment_model_id = EXCLUDED.equipment_model_id, "
+                "status = EXCLUDED.status, embedding = EXCLUDED.embedding, embedding_model = EXCLUDED.embedding_model, "
+                "embedding_model_revision = EXCLUDED.embedding_model_revision, "
+                "embedding_dimension = EXCLUDED.embedding_dimension, embedding_text_sha256 = EXCLUDED.embedding_text_sha256, "
+                "embedding_text_version = EXCLUDED.embedding_text_version, embedded_at = now()"
+            )
+            params: tuple = (
+                case["case_id"], case["organization_id"], case["equipment_class_id"],
+                case.get("subsystem_id"), case.get("equipment_model_id"),
+                case["case_status"], vector_literal, meta.get("model"), meta.get("model_revision"),
+                meta.get("dimension"), meta.get("text_sha256"), meta.get("text_version"),
+            )
+        else:
+            sql = (
+                "INSERT INTO historical_case (case_id, organization_id, equipment_class_id, subsystem_id, "
+                "equipment_model_id, status, embedding, embedding_model, embedding_dimension, embedding_text_sha256, "
+                "embedding_text_version, embedded_at) VALUES (%s, %s, %s, %s, %s, %s, %s::vector, %s, %s, %s, %s, now()) "
+                "ON CONFLICT (case_id) DO UPDATE SET "
+                "organization_id = EXCLUDED.organization_id, equipment_class_id = EXCLUDED.equipment_class_id, "
+                "subsystem_id = EXCLUDED.subsystem_id, equipment_model_id = EXCLUDED.equipment_model_id, "
+                "status = EXCLUDED.status, embedding = EXCLUDED.embedding, embedding_model = EXCLUDED.embedding_model, "
+                "embedding_dimension = EXCLUDED.embedding_dimension, embedding_text_sha256 = EXCLUDED.embedding_text_sha256, "
+                "embedding_text_version = EXCLUDED.embedding_text_version, embedded_at = now()"
+            )
+            params = (
                 case["case_id"], case["organization_id"], case["equipment_class_id"],
                 case.get("subsystem_id"), case.get("equipment_model_id"),
                 case["case_status"], vector_literal, meta.get("model"), meta.get("dimension"),
                 meta.get("text_sha256"), meta.get("text_version"),
-            ))
+            )
+        try:
+            self.conn.execute(sql, params)
         except _DB_ERRORS as exc:
             raise _wrap(exc) from None
 
     def withdraw_ineligible(self, include_demo: bool) -> int:
         """Clear vectors of cases that are soft-deleted or no longer eligible (and mirror their new status)."""
         cond = eligibility.sql_condition("c", include_demo)
+        rev_clear = "embedding_model_revision = NULL, " if self._has_model_revision_column() else ""
         sql = (
-            "UPDATE historical_case h SET status = c.case_status, embedding = NULL, embedding_model = NULL, "
+            f"UPDATE historical_case h SET status = c.case_status, embedding = NULL, embedding_model = NULL, {rev_clear}"
             "embedding_dimension = NULL, embedding_text_sha256 = NULL, embedding_text_version = NULL, "
             "embedded_at = NULL "
             "FROM operational_case c WHERE c.case_id = h.case_id AND h.embedding IS NOT NULL "

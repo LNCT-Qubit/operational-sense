@@ -64,6 +64,7 @@ class _DryRunService:
         self.settings = settings
         self.model_name = settings.model
         self.dimension = settings.dimension
+        self.model_revision = getattr(settings, "model_revision", None)
 
 
 if __name__ == "__main__":

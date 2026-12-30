@@ -148,6 +148,7 @@ class InMemoryRepository:
                 "has_embedding": vec is not None,
                 "actual_vector_dims": len(vec) if vec is not None else None,
                 "embedding_model": h.get("embedding_model"),
+                "embedding_model_revision": h.get("embedding_model_revision"),
                 "embedding_dimension": h.get("embedding_dimension"),
                 "embedding_text_sha256": h.get("embedding_text_sha256"),
                 "embedding_text_version": h.get("embedding_text_version"),
@@ -166,6 +167,7 @@ class InMemoryRepository:
             "status": case["case_status"],
             "embedding": vec,
             "embedding_model": meta.get("model"),
+            "embedding_model_revision": meta.get("model_revision"),
             "embedding_dimension": dim,
             "embedding_text_sha256": meta.get("text_sha256"),
             "embedding_text_version": meta.get("text_version"),
@@ -182,6 +184,7 @@ class InMemoryRepository:
             ):
                 h["embedding"] = None
                 h["embedding_model"] = None
+                h["embedding_model_revision"] = None
                 h["embedding_dimension"] = None
                 h["embedding_text_sha256"] = None
                 h["embedding_text_version"] = None

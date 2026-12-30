@@ -64,6 +64,9 @@ def main() -> int:
         cons = run_consistency_check(real_svc, repo=repo, require_real_model=True)
         check("8.7 real model + DB schema consistency", cons.ok, f"model={cons.model}, dim={cons.dimension}, errors={cons.errors}")
         check("8.7 DB column dimension == 384", repo.get_embedding_column_dimension() == 384)
+        check("8.7 embedding_model_revision column present (PR #98 mig 021)",
+              repo._has_model_revision_column() and bool(emb_settings.model_revision),
+              f"revision={emb_settings.model_revision}")
 
     # 2. Task 8.8: RLS + eligibility + revocation + soft-delete (rolled back)
     conn_no_tenant = connect(db_settings)
@@ -86,9 +89,17 @@ def main() -> int:
         repo_b = PostgresRepository(conn, ORG_B)
         b_summary = ingest.run_ingestion(repo_b, real_svc, include_demo=False)
         b_search = search_similar_cases(repo_b, real_svc, "pump bearing overheating", include_demo=False)
+        b_revs = {
+            r[0] for r in conn.execute(
+                "SELECT DISTINCT embedding_model_revision FROM historical_case WHERE embedding IS NOT NULL"
+            ).fetchall()
+        }
         check("8.8 Org B embeds its own verified cases and searches within Org B",
               b_summary.embedded > 0 and len(b_search.results) > 0,
               f"org_b_embedded={b_summary.embedded}")
+        check("8.6 Org B stores pinned embedding_model_revision",
+              b_revs == {emb_settings.model_revision},
+              f"revisions={sorted(str(x) for x in b_revs)}")
         conn.rollback()
 
     with psycopg.connect(
@@ -108,8 +119,7 @@ def main() -> int:
         target_ref = top_before.results[0].case_reference
 
         conn.execute(
-            "UPDATE operational_case SET deleted_at = now(), approval_count = GREATEST(approval_count, required_approvals) "
-            "WHERE case_id = %s",
+            "UPDATE operational_case SET deleted_at = now() WHERE case_id = %s",
             (target_id,),
         )
         top_after_del = search_similar_cases(repo, real_svc, "pump bearing overheating grinding noise", equipment_class_id="EQ-PUMP")
@@ -118,7 +128,13 @@ def main() -> int:
               f"excluded={target_ref}")
 
         withdrawn = repo.withdraw_ineligible(include_demo=False)
-        check("8.8 withdraw_ineligible clears soft-deleted vector", withdrawn == 1, f"withdrawn={withdrawn}")
+        cleared_rev = conn.execute(
+            "SELECT embedding_model_revision FROM historical_case WHERE case_id = %s",
+            (target_id,),
+        ).fetchone()[0]
+        check("8.8 withdraw_ineligible clears soft-deleted vector and revision",
+              withdrawn == 1 and cleared_rev is None,
+              f"withdrawn={withdrawn}, embedding_model_revision={cleared_rev}")
         conn.rollback()
 
     # 3. Task 8.5: NULL, wrong model, wrong dimension, stale text hash, mock protection
@@ -156,19 +172,20 @@ def main() -> int:
         except DimensionMismatchError:
             check("8.5 DimensionMismatchError raised on wrong dimension", True)
 
-        # Pick 3 verified cases to simulate NULL, wrong model, and stale text hash inside rolled-back tx
+        # Pick 4 verified cases to simulate NULL, wrong model, stale text hash, and mismatched revision inside rolled-back tx
         sample_rows = conn.execute(
             "SELECT case_id, case_reference FROM operational_case "
             "WHERE case_status = 'VERIFIED' AND retrieval_eligibility = 'eligible' AND deleted_at IS NULL "
-            "ORDER BY case_reference LIMIT 3"
+            "ORDER BY case_reference LIMIT 4"
         ).fetchall()
         id_null, ref_null = str(sample_rows[0][0]), sample_rows[0][1]
         id_model, ref_model = str(sample_rows[1][0]), sample_rows[1][1]
         id_hash, ref_hash = str(sample_rows[2][0]), sample_rows[2][1]
+        id_rev, ref_rev = str(sample_rows[3][0]), sample_rows[3][1]
 
         # NULL embedding
         conn.execute(
-            "UPDATE historical_case SET embedding = NULL, embedding_model = NULL, "
+            "UPDATE historical_case SET embedding = NULL, embedding_model = NULL, embedding_model_revision = NULL, "
             "embedding_dimension = NULL, embedding_text_sha256 = NULL, embedding_text_version = NULL, embedded_at = NULL "
             "WHERE case_id = %s",
             (id_null,),
@@ -184,15 +201,23 @@ def main() -> int:
             "WHERE case_id = %s",
             (id_hash,),
         )
+        # Mismatched model revision SHA
+        conn.execute(
+            "UPDATE historical_case SET embedding_model_revision = '0000000000000000000000000000000000000000' "
+            "WHERE case_id = %s",
+            (id_rev,),
+        )
 
-        # Audit detects all 3 anomalies
+        # Audit detects all anomalies
         audit = audit_provenance(repo, emb_settings, organization_id=db_settings.org_id)
-        check("8.5 audit detects NULL + wrong_model + stale_hash",
+        check("8.5 audit detects NULL + wrong_model + stale_hash + wrong_revision",
               audit["counts"]["trusted_cases_missing_vector"] == 1
               and audit["anomalies"]["wrong_model"] == [ref_model]
               and audit["anomalies"]["stale_text_hash"] == [ref_hash]
-              and audit["anomalies"]["stale_text_version"] == [ref_hash],
-              f"missing={audit['counts']['trusted_cases_missing_vector']}, wrong_model={audit['anomalies']['wrong_model']}, stale={audit['anomalies']['stale_text_hash']}")
+              and audit["anomalies"]["stale_text_version"] == [ref_hash]
+              and audit["anomalies"]["missing_or_mismatched_revision"] == [ref_rev],
+              f"missing={audit['counts']['trusted_cases_missing_vector']}, wrong_model={audit['anomalies']['wrong_model']}, "
+              f"stale={audit['anomalies']['stale_text_hash']}, wrong_rev={audit['anomalies']['missing_or_mismatched_revision']}")
 
         # Search excludes wrong_model and NULL
         found_refs = {
@@ -208,11 +233,15 @@ def main() -> int:
         check("8.5 search excludes NULL and wrong-model vectors",
               ref_null not in found_refs and ref_model not in found_refs)
 
-        # Re-ingestion repairs all 3 (2 stale_replaced: wrong_model + stale_hash)
+        # Re-ingestion repairs all 4 (2 stale_replaced: wrong_model + stale_hash; revision updated on re-upsert)
         repair = ingest.run_ingestion(repo, real_svc, withdraw_ineligible=True)
-        check("8.5 re-ingestion repairs NULL, wrong_model, and stale_hash",
-              repair.embedded == 57 and repair.stale_replaced == 2,
-              f"embedded={repair.embedded}, stale_replaced={repair.stale_replaced}")
+        repaired_rev = conn.execute(
+            "SELECT embedding_model_revision FROM historical_case WHERE case_id = %s",
+            (id_rev,),
+        ).fetchone()[0]
+        check("8.5 re-ingestion repairs NULL, wrong_model, stale_hash, and wrong_revision",
+              repair.embedded == 57 and repair.stale_replaced == 2 and repaired_rev == emb_settings.model_revision,
+              f"embedded={repair.embedded}, stale_replaced={repair.stale_replaced}, repaired_rev={repaired_rev}")
         conn.rollback()
 
     # 4. DB constraint checks (chk_embedding_not_mock, vector(384), chk_embedding_has_provenance)

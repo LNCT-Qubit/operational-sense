@@ -87,6 +87,48 @@ class WS08ProvenanceReportTests(unittest.TestCase):
         self.assertIn("NOT_RUN", md)
         self.assertIn("No live database counts", md)
 
+    def test_detects_missing_or_mismatched_model_revision(self):
+        c_ok = make_case("CASE-REV-OK", "bearing hot", organization_id=ORG_A)
+        c_miss = make_case("CASE-REV-MISS", "bearing hot", organization_id=ORG_A)
+        c_bad = make_case("CASE-REV-BAD", "bearing hot", organization_id=ORG_A)
+        target_settings = small_settings(
+            model="intfloat/multilingual-e5-small",
+            dimension=384,
+            model_revision="614241f622f53c4eeff9890bdc4f31cfecc418b3",
+        )
+        svc = EmbeddingService(target_settings, HashingBackend(384))
+        repo = InMemoryRepository([c_ok, c_miss, c_bad], column_dim=384, organization_id=ORG_A)
+        vec384 = to_pgvector_literal(svc.embed_documents([build_case_text(c_ok)])[0])
+        good_sha = text_sha256(build_case_text(c_ok))
+
+        repo.upsert_embedding(c_ok, vec384, {
+            "model": target_settings.model,
+            "model_revision": target_settings.model_revision,
+            "dimension": 384,
+            "text_sha256": good_sha,
+            "text_version": TEXT_BUILDER_VERSION,
+        })
+        repo.upsert_embedding(c_miss, vec384, {
+            "model": target_settings.model,
+            "dimension": 384,
+            "text_sha256": good_sha,
+            "text_version": TEXT_BUILDER_VERSION,
+        })
+        repo.upsert_embedding(c_bad, vec384, {
+            "model": target_settings.model,
+            "model_revision": "0000000000000000000000000000000000000000",
+            "dimension": 384,
+            "text_sha256": good_sha,
+            "text_version": TEXT_BUILDER_VERSION,
+        })
+
+        report = audit_provenance(repo, target_settings, organization_id=ORG_A)
+        self.assertFalse(report["ready_for_trusted_search"])
+        self.assertEqual(report["anomalies"]["missing_or_mismatched_revision"], ["CASE-REV-BAD", "CASE-REV-MISS"])
+        self.assertEqual(report["expected"]["model_revision"], "614241f622f53c4eeff9890bdc4f31cfecc418b3")
+        md = render_provenance_markdown(report)
+        self.assertIn("614241f622f53c4eeff9890bdc4f31cfecc418b3", md)
+
 
 if __name__ == "__main__":
     unittest.main()

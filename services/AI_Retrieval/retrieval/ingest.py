@@ -89,6 +89,7 @@ def run_ingestion(repo: Any, service: EmbeddingService, *, include_demo: bool = 
     vectors = service.embed_documents([t for _, t in prepared]) if prepared else []
     for (case, text), vector in zip(prepared, vectors):
         meta = {"model": service.model_name, "dimension": service.dimension,
+                "model_revision": getattr(service, "model_revision", None),
                 "text_sha256": text_sha256(text), "text_version": TEXT_BUILDER_VERSION}
         old = state.get(str(case["case_id"]))
         if old is not None and old != (meta["model"], meta["text_sha256"], meta["text_version"]):
@@ -141,6 +142,7 @@ def embed_single_case(
     meta = {
         "model": service.model_name,
         "dimension": service.dimension,
+        "model_revision": getattr(service, "model_revision", None),
         "text_sha256": text_sha256(text),
         "text_version": TEXT_BUILDER_VERSION,
     }

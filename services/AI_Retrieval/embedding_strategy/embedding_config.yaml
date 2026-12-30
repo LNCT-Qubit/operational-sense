@@ -5,6 +5,7 @@ text_builder_version: symptom-side-v2
 model:
   provider: sentence-transformers
   name: intfloat/multilingual-e5-small
+  revision: 614241f622f53c4eeff9890bdc4f31cfecc418b3  # pinned HuggingFace commit SHA (OD-09 / PR #98 migration 021)
   dimension: 384            # must equal historical_case.embedding vector(384) in migration 006
   query_prefix: "query: "
   document_prefix: "passage: "
