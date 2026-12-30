@@ -467,6 +467,30 @@ class PairedStatisticsAndZeroBaselineTests(unittest.TestCase):
         )
         self.assertTrue(verify_aggregates_independently(empty_only)["ev04_recomputation_verified"])
 
+    def test_invalid_explicit_rank_rejected_and_paired_win_loss_tie_counts_exact(self):
+        for bad_rank in (0, -1, True, "1", 1.5):
+            with self.assertRaises(ScoringValidationError):
+                normalize_scored_candidates([
+                    {"case_id": "uuid-1", "case_reference": "CASE-PUMP-001", "similarity": 0.9, "rank": bad_rank}
+                ])
+
+        # Hybrid wins EQ-01 (rank 1 vs 3), FTS wins EQ-02 (rank 1 vs 4), Tie on EQ-03 (rank 2 vs 2)
+        pool = ("C1", "C2", "C3", "C4", "C5")
+        h_rec = [
+            {"query_id": "EQ-01", "ranked_ids": ["C1", "C2", "C3"], "relevant_ids": ["C1"]},
+            {"query_id": "EQ-02", "ranked_ids": ["C2", "C3", "C4", "C1"], "relevant_ids": ["C1"]},
+            {"query_id": "EQ-03", "ranked_ids": ["C2", "C1", "C3"], "relevant_ids": ["C1"]},
+        ]
+        f_rec = [
+            {"query_id": "EQ-01", "ranked_ids": ["C2", "C3", "C1"], "relevant_ids": ["C1"]},
+            {"query_id": "EQ-02", "ranked_ids": ["C1", "C2", "C3"], "relevant_ids": ["C1"]},
+            {"query_id": "EQ-03", "ranked_ids": ["C3", "C1", "C2"], "relevant_ids": ["C1"]},
+        ]
+        res = evaluate_paired_comparison(h_rec, f_rec, known_case_ids=frozenset(pool))
+        self.assertEqual(res["paired_statistics"]["mrr_at_3"]["wins"], 1)
+        self.assertEqual(res["paired_statistics"]["mrr_at_3"]["losses"], 1)
+        self.assertEqual(res["paired_statistics"]["mrr_at_3"]["ties"], 1)
+
 
 if __name__ == "__main__":
     unittest.main()

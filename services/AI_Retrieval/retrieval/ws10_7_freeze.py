@@ -161,6 +161,9 @@ def check_g3_readiness(
     if baseline_sql_path is not None and Path(baseline_sql_path).is_file():
         bp = Path(baseline_sql_path)
         artifacts["baseline_sql"] = {"path": str(bp), "sha256": sha256_file(bp)}
+        sql_hdr = bp.read_text(encoding="utf-8")[:1500].upper()
+        if any(tok in sql_hdr for tok in ("DRAFT", "NOT FROZEN", "NOT YET RATIFIED", "PROPOSED FOR OD-05", "PROPOSED_PENDING_OD05")):
+            blockers.append(f"Baseline SQL artifact '{bp.name}' is still marked DRAFT / PROPOSED / NOT YET RATIFIED.")
 
     # Check protocol draft marker
     if Path(protocol_path).is_file():
@@ -305,29 +308,120 @@ def build_g3_freeze_manifest(
     }
 
 
+def verify_g3_freeze_manifest(
+    manifest_path: Path,
+    *,
+    verify_artifact_files: bool = True,
+) -> dict[str, Any]:
+    """Verify Gate G3 freeze manifest integrity, approvals, model pin, and SHA-256 digests."""
+    mp = Path(manifest_path)
+    if not mp.is_file():
+        raise FreezeGateError(f"Freeze manifest not found: {mp}")
+    try:
+        manifest = json.loads(mp.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise FreezeGateError(f"Failed to read freeze manifest {mp}: {exc}") from exc
+    if not isinstance(manifest, Mapping):
+        raise FreezeGateError(f"Freeze manifest must be a JSON object: {mp}")
+    if manifest.get("freeze_status") != "G3_FROZEN":
+        raise FreezeGateError(f"Manifest freeze_status is not 'G3_FROZEN': {manifest.get('freeze_status')!r}")
+
+    approvals = manifest.get("approvals")
+    if not isinstance(approvals, Mapping):
+        raise FreezeGateError("Manifest missing 'approvals' mapping.")
+    for od in ("OD-05", "OD-06", "OD-07", "OD-17"):
+        if approvals.get(od) is not True:
+            raise FreezeGateError(f"Frozen manifest lacks approved {od}=True.")
+
+    env = manifest.get("environment")
+    artifacts = manifest.get("artifacts")
+    if not isinstance(env, Mapping) or not isinstance(artifacts, Mapping):
+        raise FreezeGateError("Manifest missing 'environment' or 'artifacts'.")
+    if _normalize_model_revision(env.get("embedding_model_revision")) is None:
+        raise FreezeGateError("Frozen manifest missing pinned embedding_model_revision.")
+
+    core = {
+        "freeze_status": manifest["freeze_status"],
+        "approvals": approvals,
+        "artifacts": artifacts,
+        "environment": env,
+    }
+    expected_sha = canonical_sha256(core)
+    if manifest.get("freeze_bundle_sha256") != expected_sha:
+        raise FreezeGateError(
+            f"Freeze bundle SHA-256 mismatch: expected {expected_sha}, got {manifest.get('freeze_bundle_sha256')!r}."
+        )
+
+    verified_files: list[str] = []
+    if verify_artifact_files:
+        for key, rec in artifacts.items():
+            if not isinstance(rec, Mapping) or not rec.get("path") or not rec.get("sha256"):
+                raise FreezeGateError(f"Manifest artifact '{key}' is missing 'path' or 'sha256'.")
+            ap = Path(str(rec["path"]))
+            if not ap.is_file():
+                raise FreezeGateError(f"Frozen artifact '{key}' missing on disk: {ap}")
+            actual_sha = sha256_file(ap)
+            if actual_sha != rec["sha256"]:
+                raise FreezeGateError(
+                    f"Frozen artifact '{key}' SHA-256 changed since freeze ({ap}): "
+                    f"expected {rec['sha256']}, got {actual_sha}."
+                )
+            verified_files.append(key)
+
+    return {
+        "valid": True,
+        "freeze_status": manifest["freeze_status"],
+        "freeze_bundle_sha256": expected_sha,
+        "verified_artifact_count": len(artifacts),
+        "verified_artifact_files": sorted(verified_files),
+    }
+
+
+def _add_gate_args(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--protocol", type=Path, default=DEFAULT_WS10_1_DOC)
+    parser.add_argument("--query-bank", type=Path, default=DEFAULT_QUERY_BANK_PATH)
+    parser.add_argument("--corpus", type=Path, default=DEFAULT_CORPUS_SNAPSHOT_PATH)
+    parser.add_argument("--adjudicated-labels", type=Path, default=None)
+    parser.add_argument("--approve-od", action="append", default=[], choices=("OD-05", "OD-06", "OD-07", "OD-17"))
+    parser.add_argument("--shared-ws03-verified", action="store_true")
+    parser.add_argument("--baseline-sql-locked", action="store_true")
+    parser.add_argument("--baseline-sql", type=Path, default=None)
+    parser.add_argument("--model-revision", default=None, help="Actual pinned HF embedding model revision hash (OD-09 / EV-05)")
+    parser.add_argument("--primary-mrr-k", type=int, default=3, choices=(3, 10))
+    parser.add_argument("--tie-break", default="case_reference", choices=("case_reference", "case_id"))
+
+
 def main(argv: Optional[Sequence[str]] = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
-    sub.add_parser("check-readiness", help="Report honest Gate G3 readiness against current repository state")
+    p_chk = sub.add_parser("check-readiness", help="Report honest Gate G3 readiness against current repository state")
+    _add_gate_args(p_chk)
 
     p_frz = sub.add_parser("freeze", help="Generate Gate G3 freeze manifest (refuses unless all G3 preconditions pass)")
-    p_frz.add_argument("--protocol", type=Path, default=DEFAULT_WS10_1_DOC)
-    p_frz.add_argument("--query-bank", type=Path, default=DEFAULT_QUERY_BANK_PATH)
-    p_frz.add_argument("--corpus", type=Path, default=DEFAULT_CORPUS_SNAPSHOT_PATH)
-    p_frz.add_argument("--adjudicated-labels", type=Path, default=None)
-    p_frz.add_argument("--approve-od", action="append", default=[], choices=("OD-05", "OD-06", "OD-07", "OD-17"))
-    p_frz.add_argument("--shared-ws03-verified", action="store_true")
-    p_frz.add_argument("--baseline-sql-locked", action="store_true")
-    p_frz.add_argument("--baseline-sql", type=Path, default=None)
-    p_frz.add_argument("--model-revision", default=None, help="Actual pinned HF embedding model revision hash (OD-09 / EV-05)")
-    p_frz.add_argument("--primary-mrr-k", type=int, default=3, choices=(3, 10))
-    p_frz.add_argument("--tie-break", default="case_reference", choices=("case_reference", "case_id"))
+    _add_gate_args(p_frz)
     p_frz.add_argument("--out", type=Path, required=True)
+
+    p_ver = sub.add_parser("verify-manifest", help="Verify an existing Gate G3 freeze manifest and artifact hashes")
+    p_ver.add_argument("--manifest", type=Path, required=True)
+    p_ver.add_argument("--skip-file-check", action="store_true")
 
     args = parser.parse_args(argv)
 
     if args.command == "check-readiness":
-        rep = check_g3_readiness()
+        approvals = {od: (od in args.approve_od) for od in ("OD-05", "OD-06", "OD-07", "OD-17")}
+        rep = check_g3_readiness(
+            protocol_path=args.protocol,
+            query_bank_path=args.query_bank,
+            corpus_snapshot_path=args.corpus,
+            adjudicated_labels_path=args.adjudicated_labels,
+            approvals=approvals,
+            shared_ws03_verified=args.shared_ws03_verified,
+            baseline_sql_locked=args.baseline_sql_locked,
+            baseline_sql_path=args.baseline_sql,
+            embedding_model_revision=args.model_revision,
+            primary_mrr_k=args.primary_mrr_k,
+            tie_break_rule=args.tie_break,
+        )
         summary = {
             "g3_ready": rep["g3_ready"],
             "blockers": rep["blockers"],
@@ -346,6 +440,12 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     if args.command == "freeze":
         approvals = {od: (od in args.approve_od) for od in ("OD-05", "OD-06", "OD-07", "OD-17")}
         try:
+            if args.out.exists():
+                existing = json.loads(args.out.read_text(encoding="utf-8"))
+                if isinstance(existing, Mapping) and existing.get("freeze_status") == "G3_FROZEN":
+                    raise FreezeGateError(
+                        f"Refusing to overwrite existing frozen G3 manifest at {args.out}; write to a new versioned path if re-freezing."
+                    )
             manifest = build_g3_freeze_manifest(
                 protocol_path=args.protocol,
                 query_bank_path=args.query_bank,
@@ -359,12 +459,24 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 primary_mrr_k=args.primary_mrr_k,
                 tie_break_rule=args.tie_break,
             )
-        except (OSError, json.JSONDecodeError, FreezeGateError) as exc:
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError, FreezeGateError) as exc:
             print(json.dumps({"frozen": False, "error": str(exc)}, indent=2))
             return 1
         args.out.parent.mkdir(parents=True, exist_ok=True)
         args.out.write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
         print(json.dumps({"frozen": True, "out": str(args.out), "freeze_bundle_sha256": manifest["freeze_bundle_sha256"]}, indent=2))
+        return 0
+
+    if args.command == "verify-manifest":
+        try:
+            res = verify_g3_freeze_manifest(
+                args.manifest,
+                verify_artifact_files=not args.skip_file_check,
+            )
+        except FreezeGateError as exc:
+            print(json.dumps({"valid": False, "error": str(exc)}, indent=2))
+            return 1
+        print(json.dumps(res, indent=2))
         return 0
     return 1
 
