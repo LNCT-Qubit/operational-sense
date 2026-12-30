@@ -408,3 +408,24 @@ class TestWS106AdapterReportIntegration(unittest.TestCase):
         self.assertIsNone(loaded["per_query"][0]["hybrid"]["relevant_case_ids"])
         report = build_report(loaded)
         self.assertIn("INSUFFICIENT EVIDENCE", report)
+
+    def test_ws10_6_adapter_rejects_mismatched_and_duplicate_queries(self):
+        from services.AI_Retrieval.retrieval.sprint4_report import normalize_adapter_scored_data
+
+        bad_mismatch = {
+            "overall": {
+                "hybrid": {"per_query": [{"query_id": "EQ-01"}], "aggregates": {}},
+                "fts": {"per_query": [{"query_id": "EQ-02"}], "aggregates": {}},
+            }
+        }
+        with self.assertRaises(ValueError):
+            normalize_adapter_scored_data(bad_mismatch)
+
+        bad_dup = {
+            "overall": {
+                "hybrid": {"per_query": [{"query_id": "EQ-01"}, {"query_id": "EQ-01"}], "aggregates": {}},
+                "fts": {"per_query": [{"query_id": "EQ-01"}], "aggregates": {}},
+            }
+        }
+        with self.assertRaises(ValueError):
+            normalize_adapter_scored_data(bad_dup)

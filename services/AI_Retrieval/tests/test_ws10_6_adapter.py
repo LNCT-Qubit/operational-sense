@@ -2,10 +2,14 @@
 from __future__ import annotations
 
 import copy
+import io
 import json
 import tempfile
 import unittest
+from contextlib import redirect_stdout
 from pathlib import Path
+
+from retrieval import sprint4_report
 
 from retrieval.sprint4_scoring import ParityMismatchError, ScoringConfig, ScoringValidationError
 from retrieval.ws10_4a_labeling import (
@@ -594,6 +598,423 @@ class WS106AdapterTests(unittest.TestCase):
                 corpus_snapshot=self.corpus,
                 split_filter="Dev",
                 execution_metadata={"includes_query_embedding_time": "yes"},
+            )
+
+    def test_pr105_uuid_runner_payload_conversion_top10_and_fail_closed_guards(self):
+        org_id = self.corpus["evaluation_tenant_id"]
+        by_cls = {}
+        uuid_by_ref = {}
+        for idx, c in enumerate(self.corpus["eligible_cases"], start=1):
+            by_cls.setdefault(c["equipment_class_id"], []).append(c["case_reference"])
+            uuid_by_ref[c["case_reference"]] = f"00000000-0000-4000-8000-{idx:012d}"
+
+        dev_qs = [q for q in self.qbank["queries"] if q["split"] == "Dev"]
+
+        def _make_arm_rows(arm_name: str):
+            rows = []
+            for q in dev_qs:
+                qid = q["query_id"]
+                cls = q["equipment_class_id"]
+                pool_refs = by_cls[cls]
+                pool_uuids = [uuid_by_ref[r] for r in pool_refs]
+                cand_meta = [
+                    {
+                        "case_id": uuid_by_ref[r],
+                        "case_reference": r,
+                        "organization_id": org_id,
+                        "case_status": "VERIFIED",
+                        "retrieval_eligibility": "eligible",
+                        "equipment_class_id": cls,
+                    }
+                    for r in pool_refs
+                ]
+                if q["track"] == "ranking":
+                    # Put target pool_refs[0] at rank 4 (index 3) on Hybrid for EQ-02 to verify Top-10 vs Top-3 separation
+                    if arm_name == "hybrid" and qid == "EQ-02":
+                        ordered_refs = [pool_refs[1], pool_refs[2], pool_refs[3], pool_refs[0]] + pool_refs[4:10]
+                    else:
+                        ordered_refs = pool_refs[:10]
+                    results = [
+                        {
+                            "case_id": uuid_by_ref[r],
+                            "case_reference": r,
+                            "score": 0.95 - r_i * 0.05,
+                            "score_type": "vector_similarity" if arm_name == "hybrid" else "fts_rank",
+                        }
+                        for r_i, r in enumerate(ordered_refs)
+                    ]
+                    ret_meta = [
+                        {
+                            "case_id": uuid_by_ref[r],
+                            "organization_id": org_id,
+                            "case_status": "VERIFIED",
+                            "retrieval_eligibility": "eligible",
+                            "equipment_class_id": cls,
+                        }
+                        for r in ordered_refs
+                    ]
+                else:
+                    results, ret_meta = [], []
+
+                rows.append({
+                    "query_id": qid,
+                    "organization_id": org_id,
+                    "filters": {"equipment_class_id": cls, "subsystem_name": q["subsystem_name"]},
+                    "mode": arm_name,
+                    "fallback_used": False,
+                    "latency_phase": "warm",
+                    "warm_latency_ms": 14.5 if arm_name == "hybrid" else 4.2,
+                    "eligible_candidate_ids": pool_uuids,
+                    "candidate_metadata": cand_meta,
+                    "returned_rows_meta": ret_meta,
+                    "results": results,
+                })
+            return rows
+
+        payload = {
+            "organization_id": org_id,
+            "unresolved_queries": [],
+            "execution_errors": [],
+            "hybrid": _make_arm_rows("hybrid"),
+            "fts": _make_arm_rows("fts"),
+        }
+
+        h_conv, f_conv = adapt_ws11_runner_payload(payload, corpus_snapshot=self.corpus)
+        # UUIDs in eligible_candidate_ids and omitted case_reference in returned_rows_meta resolved via candidate_metadata
+        self.assertEqual(h_conv[0]["eligible_candidate_ids"], by_cls[dev_qs[0]["equipment_class_id"]])
+        self.assertEqual(h_conv[0]["returned_rows_meta"][0]["case_reference"], h_conv[0]["scored_results"][0]["case_reference"])
+        self.assertEqual(h_conv[0]["mode"], "hybrid")
+        self.assertFalse(h_conv[0]["fallback_used"])
+
+        rep = score_benchmark_runs(
+            self.labels,
+            h_conv,
+            f_conv,
+            query_bank=self.qbank,
+            corpus_snapshot=self.corpus,
+            split_filter="Dev",
+            config=ScoringConfig(primary_mrr_k=3),
+        )
+        self.assertTrue(rep["ev04_recomputation_verified"])
+        self.assertTrue(rep["latency_metrics"]["warm_available"])
+        eq02_h = next(r for r in rep["overall"]["hybrid"]["per_query"] if r["query_id"] == "EQ-02")
+        self.assertEqual(eq02_h["hit_at_3"], 0.0)
+        self.assertEqual(eq02_h["recall_at_3"], 0.0)
+        self.assertEqual(eq02_h["mrr_at_3"], 0.0)
+        self.assertAlmostEqual(eq02_h["mrr_at_10"], 0.25)
+
+        # 1. Missing candidate_metadata with UUID pool fails closed
+        no_meta = copy.deepcopy(payload)
+        no_meta["hybrid"][0].pop("candidate_metadata")
+        with self.assertRaises(ScoringValidationError):
+            adapt_ws11_runner_payload(no_meta, corpus_snapshot=self.corpus)
+
+        # 2. Unknown UUID in eligible_candidate_ids fails closed
+        bad_uuid = copy.deepcopy(payload)
+        bad_uuid["hybrid"][0]["eligible_candidate_ids"][0] = "99999999-9999-4999-8999-999999999999"
+        with self.assertRaises(ScoringValidationError):
+            adapt_ws11_runner_payload(bad_uuid, corpus_snapshot=self.corpus)
+
+        # 3. Conflicting case_reference vs candidate_metadata fails closed
+        conflict_ref = copy.deepcopy(payload)
+        conflict_ref["hybrid"][0]["results"][0]["case_reference"] = "CASE-WRONG-999"
+        with self.assertRaises(ScoringValidationError):
+            adapt_ws11_runner_payload(conflict_ref, corpus_snapshot=self.corpus)
+
+        # 4. Duplicate eligible_candidate_ids rejected downstream by parity validator
+        dup_pool = copy.deepcopy(payload)
+        dup_pool["hybrid"][0]["eligible_candidate_ids"].append(dup_pool["hybrid"][0]["eligible_candidate_ids"][0])
+        dup_pool["fts"][0]["eligible_candidate_ids"].append(dup_pool["fts"][0]["eligible_candidate_ids"][0])
+        h_dup, f_dup = adapt_ws11_runner_payload(dup_pool, corpus_snapshot=self.corpus)
+        with self.assertRaises(ScoringValidationError):
+            score_benchmark_runs(self.labels, h_dup, f_dup, query_bank=self.qbank, corpus_snapshot=self.corpus, split_filter="Dev")
+
+    def _make_dev_runner_payload(self, *, override_hybrid_order=None):
+        org_id = self.corpus["evaluation_tenant_id"]
+        by_cls = {}
+        uuid_by_ref = {}
+        for idx, c in enumerate(self.corpus["eligible_cases"], start=1):
+            by_cls.setdefault(c["equipment_class_id"], []).append(c["case_reference"])
+            uuid_by_ref[c["case_reference"]] = f"00000000-0000-4000-8000-{idx:012d}"
+
+        dev_qs = [q for q in self.qbank["queries"] if q["split"] == "Dev"]
+
+        def _arm_rows(arm_name: str):
+            rows = []
+            for q in dev_qs:
+                qid = q["query_id"]
+                cls = q["equipment_class_id"]
+                pool_refs = by_cls[cls]
+                cand_meta = [
+                    {
+                        "case_id": uuid_by_ref[r],
+                        "case_reference": r,
+                        "organization_id": org_id,
+                        "case_status": "VERIFIED",
+                        "retrieval_eligibility": "eligible",
+                        "equipment_class_id": cls,
+                    }
+                    for r in pool_refs
+                ]
+                if q["track"] == "ranking":
+                    if arm_name == "hybrid" and override_hybrid_order and qid in override_hybrid_order:
+                        ordered_refs = override_hybrid_order[qid](pool_refs)
+                    else:
+                        ordered_refs = pool_refs[:10]
+                    results = [
+                        {
+                            "case_id": uuid_by_ref[r],
+                            "case_reference": r,
+                            "score": 0.90 - idx * 0.05,
+                            "score_type": "vector_similarity" if arm_name == "hybrid" else "fts_rank",
+                        }
+                        for idx, r in enumerate(ordered_refs)
+                    ]
+                    ret_meta = [
+                        {
+                            "case_id": uuid_by_ref[r],
+                            "organization_id": org_id,
+                            "case_status": "VERIFIED",
+                            "retrieval_eligibility": "eligible",
+                            "equipment_class_id": cls,
+                        }
+                        for r in ordered_refs
+                    ]
+                else:
+                    results, ret_meta = [], []
+                rows.append({
+                    "query_id": qid,
+                    "organization_id": org_id,
+                    "filters": {"equipment_class_id": cls, "subsystem_name": q["subsystem_name"]},
+                    "mode": arm_name,
+                    "fallback_used": False,
+                    "latency_phase": "warm",
+                    "warm_latency_ms": 12.0 if arm_name == "hybrid" else 4.0,
+                    "eligible_candidate_ids": [uuid_by_ref[r] for r in pool_refs],
+                    "candidate_metadata": cand_meta,
+                    "returned_rows_meta": ret_meta,
+                    "results": results,
+                })
+            return rows
+
+        return {
+            "organization_id": org_id,
+            "unresolved_queries": [],
+            "execution_errors": [],
+            "execution_metadata": {
+                "hardware_spec": "SYNTHETIC_CPU_LOCAL",
+                "includes_query_embedding_time": True,
+            },
+            "hybrid": _arm_rows("hybrid"),
+            "fts": _arm_rows("fts"),
+        }
+
+    def test_cli_score_runner_json_end_to_end_determinism_and_fail_closed(self):
+        payload = self._make_dev_runner_payload()
+        with tempfile.TemporaryDirectory() as tmp:
+            td = Path(tmp)
+            labels_p = td / "labels.json"
+            qbank_p = td / "qbank.json"
+            corpus_p = td / "corpus.json"
+            runner_p = td / "sprint4_retrieval_results.json"
+            out1_p = td / "scored1.json"
+            out2_p = td / "scored2.json"
+            md_p = td / "scored.md"
+
+            labels_p.write_text(json.dumps(self.labels), encoding="utf-8")
+            qbank_p.write_text(json.dumps(self.qbank), encoding="utf-8")
+            corpus_p.write_text(json.dumps(self.corpus), encoding="utf-8")
+            runner_p.write_text(json.dumps(payload), encoding="utf-8")
+
+            # 1. Valid CLI invocation using --runner-json directly (inherits execution_metadata)
+            buf1 = io.StringIO()
+            with redirect_stdout(buf1):
+                rc1 = ws10_6_cli_main([
+                    "score",
+                    "--labels", str(labels_p),
+                    "--runner-json", str(runner_p),
+                    "--query-bank", str(qbank_p),
+                    "--corpus", str(corpus_p),
+                    "--split", "Dev",
+                    "--out", str(out1_p),
+                    "--markdown-out", str(md_p),
+                ])
+            self.assertEqual(rc1, 0)
+            parsed = json.loads(out1_p.read_text(encoding="utf-8"))
+            self.assertTrue(parsed["ev04_recomputation_verified"])
+            self.assertEqual(parsed["execution_metadata"]["hardware_spec"], "SYNTHETIC_CPU_LOCAL")
+            self.assertTrue(parsed["execution_metadata"]["includes_query_embedding_time"])
+            self.assertIn("SYNTHETIC_CPU_LOCAL", md_p.read_text(encoding="utf-8"))
+
+            # 2. Deterministic identical re-run
+            buf2 = io.StringIO()
+            with redirect_stdout(buf2):
+                rc2 = ws10_6_cli_main([
+                    "score",
+                    "--labels", str(labels_p),
+                    "--runner-json", str(runner_p),
+                    "--query-bank", str(qbank_p),
+                    "--corpus", str(corpus_p),
+                    "--split", "Dev",
+                    "--out", str(out2_p),
+                ])
+            self.assertEqual(rc2, 0)
+            self.assertEqual(out1_p.read_text(encoding="utf-8"), out2_p.read_text(encoding="utf-8"))
+
+            # 3. --require-adjudicated rejects un-adjudicated/provisional labels
+            buf_adj = io.StringIO()
+            with redirect_stdout(buf_adj):
+                rc_adj = ws10_6_cli_main([
+                    "score",
+                    "--labels", str(labels_p),
+                    "--runner-json", str(runner_p),
+                    "--query-bank", str(qbank_p),
+                    "--corpus", str(corpus_p),
+                    "--split", "Dev",
+                    "--require-adjudicated",
+                ])
+            self.assertEqual(rc_adj, 1)
+            self.assertFalse(json.loads(buf_adj.getvalue())["scored"])
+
+            # 4. Unresolved label status and incomplete adjudication fail closed cleanly
+            unresolved_labels = copy.deepcopy(self.labels)
+            for q in unresolved_labels["queries"]:
+                if q["query_id"] == "EQ-02":
+                    q["labeling_status"] = "UNRESOLVED"
+            unres_p = td / "unres_labels.json"
+            unres_p.write_text(json.dumps(unresolved_labels), encoding="utf-8")
+            buf_unres = io.StringIO()
+            with redirect_stdout(buf_unres):
+                rc_unres = ws10_6_cli_main([
+                    "score",
+                    "--labels", str(unres_p),
+                    "--runner-json", str(runner_p),
+                    "--query-bank", str(qbank_p),
+                    "--corpus", str(corpus_p),
+                    "--split", "Dev",
+                ])
+            self.assertEqual(rc_unres, 1)
+            self.assertFalse(json.loads(buf_unres.getvalue())["scored"])
+
+            inc_adj_labels = copy.deepcopy(self.labels)
+            for q in inc_adj_labels["queries"]:
+                if q["query_id"] == "EQ-02":
+                    q["adjudication_status"] = "PENDING_THIRD_REVIEWER"
+            inc_adj_p = td / "inc_adj_labels.json"
+            inc_adj_p.write_text(json.dumps(inc_adj_labels), encoding="utf-8")
+            buf_inc = io.StringIO()
+            with redirect_stdout(buf_inc):
+                rc_inc = ws10_6_cli_main([
+                    "score",
+                    "--labels", str(inc_adj_p),
+                    "--runner-json", str(runner_p),
+                    "--query-bank", str(qbank_p),
+                    "--corpus", str(corpus_p),
+                    "--split", "Dev",
+                ])
+            self.assertEqual(rc_inc, 1)
+            self.assertFalse(json.loads(buf_inc.getvalue())["scored"])
+
+            # 5. Flag conflicts, malformed JSON, and invalid UTF-8 fail cleanly with JSON exit 1
+            bad_json_p = td / "bad.json"
+            bad_json_p.write_text("{not valid json", encoding="utf-8")
+            bad_utf8_p = td / "bad_utf8.json"
+            bad_utf8_p.write_bytes(b"\xff\xfe\x00invalid")
+
+            for bad_args in (
+                ["score", "--labels", str(labels_p), "--runner-json", str(runner_p), "--hybrid", str(runner_p)],
+                ["score", "--labels", str(labels_p), "--hybrid", str(runner_p)],
+                ["score", "--labels", str(labels_p), "--runner-json", str(bad_json_p), "--query-bank", str(qbank_p), "--corpus", str(corpus_p)],
+                ["score", "--labels", str(labels_p), "--runner-json", str(bad_utf8_p), "--query-bank", str(qbank_p), "--corpus", str(corpus_p)],
+            ):
+                err_buf = io.StringIO()
+                with redirect_stdout(err_buf):
+                    rc_err = ws10_6_cli_main(bad_args)
+                self.assertEqual(rc_err, 1)
+                self.assertFalse(json.loads(err_buf.getvalue())["scored"])
+
+    def test_adapter_and_sprint4_report_round_trip_failure_analysis_and_missing_labels(self):
+        # Construct labels where EQ-02 has rank-4 relevant case (ranks 4-10),
+        # EQ-06 has missed-top10 relevant case (pool[-1]), and one Dev query has empty R(q).
+        labels = copy.deepcopy(self.labels)
+        by_cls = {}
+        for c in self.corpus["eligible_cases"]:
+            by_cls.setdefault(c["equipment_class_id"], []).append(c["case_reference"])
+
+        dev_ranking_ids = [q["query_id"] for q in self.qbank["queries"] if q["split"] == "Dev" and q["track"] == "ranking"]
+        empty_qid = dev_ranking_ids[-1]
+        missed_ref = by_cls["EQ-PUMP"][-1]
+        for q in labels["queries"]:
+            qid = q["query_id"]
+            if qid == "EQ-06":
+                q["relevant_case_references"] = [missed_ref]
+            elif qid == empty_qid:
+                q["relevant_case_references"] = []
+                q["empty_relevance_confirmed"] = True
+
+        # Put EQ-02 pool[0] at rank 4 on Hybrid and rank 1 on FTS
+        payload = self._make_dev_runner_payload(
+            override_hybrid_order={
+                "EQ-02": lambda pool: [pool[1], pool[2], pool[3], pool[0]] + pool[4:10],
+            }
+        )
+        h_conv, f_conv = adapt_ws11_runner_payload(payload, corpus_snapshot=self.corpus)
+        report = score_benchmark_runs(
+            labels,
+            h_conv,
+            f_conv,
+            query_bank=self.qbank,
+            corpus_snapshot=self.corpus,
+            split_filter="Dev",
+        )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            rep_p = Path(tmp) / "scored_adapter.json"
+            rep_p.write_text(serialize_adapter_report(report), encoding="utf-8")
+            loaded = sprint4_report.load_results(rep_p)
+            md = sprint4_report.build_scored_report(loaded)
+
+        self.assertEqual(loaded["source_format"], "ws10_6_adapter")
+        self.assertIn(f"| {empty_qid} | HYBRID | N/A | N/A | N/A | INSUFFICIENT EVIDENCE |", md)
+        self.assertIn(f"| EQ-02 | HYBRID | None | {by_cls['EQ-PUMP'][0]} |", md)
+        self.assertIn(f"| EQ-06 | HYBRID | {missed_ref} | None |", md)
+
+        # Missing per_query_metadata entry must NEVER be fabricated or labeled as a retrieval miss
+        stripped = copy.deepcopy(report)
+        stripped["per_query_metadata"].pop("EQ-02", None)
+        norm_stripped = sprint4_report.normalize_adapter_scored_data(stripped)
+        eq02_norm = next(r for r in norm_stripped["per_query"] if r["query_id"] == "EQ-02")
+        self.assertIsNone(eq02_norm["hybrid"]["relevant_case_ids"])
+        stripped_md = "\n".join(sprint4_report.build_failure_analysis(norm_stripped["per_query"]))
+        self.assertIn("| EQ-02 | HYBRID | N/A | N/A | N/A | INSUFFICIENT EVIDENCE |", stripped_md)
+
+    def test_adapt_ws11_validates_explicit_rank_and_rejects_missing_or_duplicate_queries(self):
+        base = self._make_dev_runner_payload()
+        # Explicit sequential rank 1..10 passes cleanly
+        seq = copy.deepcopy(base)
+        for arm in ("hybrid", "fts"):
+            for r_row in seq[arm]:
+                for idx, item in enumerate(r_row["results"], start=1):
+                    item["rank"] = idx
+        h_ok, f_ok = adapt_ws11_runner_payload(seq, corpus_snapshot=self.corpus)
+        self.assertEqual(len(h_ok), len(base["hybrid"]))
+        self.assertEqual(len(f_ok), len(base["fts"]))
+
+        # Out-of-order / zero / negative / boolean ranks fail closed
+        for bad_rank in (0, -1, True, 2, "1"):
+            bad = copy.deepcopy(seq)
+            bad["hybrid"][0]["results"][0]["rank"] = bad_rank
+            with self.assertRaises(ScoringValidationError):
+                adapt_ws11_runner_payload(bad, corpus_snapshot=self.corpus)
+
+        # Missing query_id from one arm fails closed during scoring
+        miss = copy.deepcopy(base)
+        miss["fts"] = miss["fts"][:-1]
+        h_m, f_m = adapt_ws11_runner_payload(miss, corpus_snapshot=self.corpus)
+        with self.assertRaises(ScoringValidationError):
+            score_benchmark_runs(
+                self.labels, h_m, f_m,
+                query_bank=self.qbank, corpus_snapshot=self.corpus, split_filter="Dev",
             )
 
 

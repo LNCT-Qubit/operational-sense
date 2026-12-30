@@ -390,6 +390,108 @@ class WS105AdjudicationTests(unittest.TestCase):
                 rep_p.read_text(encoding="utf-8"),
             )
 
+    def test_validate_second_csv_cli_and_pair_not_relevant_rows_preserve_blinding(self):
+        # Empty repo CSV fails cleanly with exit 1
+        self.assertEqual(ws10_5_cli_main(["validate-second-csv"]), 1)
+
+        by_cls = {}
+        for c in self.corpus["eligible_cases"]:
+            by_cls.setdefault(c["equipment_class_id"], []).append(c["case_reference"])
+
+        with tempfile.TemporaryDirectory() as tmp:
+            td = Path(tmp)
+            c2 = td / "ws10_4b_pairs.csv"
+            with c2.open("w", encoding="utf-8", newline="") as handle:
+                writer = csv.DictWriter(
+                    handle,
+                    fieldnames=["query_id", "case_id", "relevance_label", "rationale", "labeler_id", "labeled_at_utc"],
+                )
+                writer.writeheader()
+                for q in self.qbank["queries"]:
+                    if q["track"] != "ranking":
+                        continue
+                    qid = q["query_id"]
+                    pool = by_cls[q["equipment_class_id"]]
+                    if qid == "EQ-01":
+                        # Pair-level RELEVANT + NOT_RELEVANT rows on the same query
+                        writer.writerow({
+                            "query_id": qid,
+                            "case_id": pool[0],
+                            "relevance_label": "RELEVANT",
+                            "rationale": "Primary mechanism match",
+                            "labeler_id": "Ashi Jain",
+                            "labeled_at_utc": "2026-12-30T10:00:00+00:00",
+                        })
+                        writer.writerow({
+                            "query_id": qid,
+                            "case_id": pool[1],
+                            "relevance_label": "NOT_RELEVANT",
+                            "rationale": "Partial symptom only; different cause",
+                            "labeler_id": "Ashi Jain",
+                            "labeled_at_utc": "2026-12-30T10:00:00+00:00",
+                        })
+                    elif qid == "EQ-02":
+                        # Pair-level NOT_RELEVANT only -> resolves to EMPTY_RELEVANT
+                        writer.writerow({
+                            "query_id": qid,
+                            "case_id": pool[0],
+                            "relevance_label": "NOT_RELEVANT",
+                            "rationale": "Excluded after blind inspection",
+                            "labeler_id": "Ashi Jain",
+                            "labeled_at_utc": "2026-12-30T10:00:00+00:00",
+                        })
+                    else:
+                        writer.writerow({
+                            "query_id": qid,
+                            "case_id": pool[0],
+                            "relevance_label": "1",
+                            "rationale": "Independent blind match",
+                            "labeler_id": "Ashi Jain",
+                            "labeled_at_utc": "2026-12-30T10:00:00+00:00",
+                        })
+
+            ds = load_second_labeler_csv(c2, query_bank=self.qbank, corpus_snapshot=self.corpus)
+            eq01 = next(q for q in ds["queries"] if q["query_id"] == "EQ-01")
+            eq02 = next(q for q in ds["queries"] if q["query_id"] == "EQ-02")
+            self.assertEqual(eq01["relevant_case_references"], [by_cls["EQ-PUMP"][0]])
+            self.assertEqual(eq01["partially_relevant_case_references"], [by_cls["EQ-PUMP"][1]])
+            self.assertTrue(eq02["empty_relevance_confirmed"])
+            self.assertEqual(ws10_5_cli_main(["validate-second-csv", "--second-csv", str(c2)]), 0)
+
+    def test_merge_is_deterministic_and_preserves_original_first_pass_provenance(self):
+        ujjwal = _make_reviewed_set(self.base_labels, self.corpus, labeler="Ujjwal Pandey")
+        ashi = _make_reviewed_set(
+            self.base_labels,
+            self.corpus,
+            labeler="Ashi Jain",
+            override_eq01=["CASE-PUMP-009"],
+        )
+        m1 = merge_independent_label_sets(
+            ujjwal,
+            ashi,
+            query_bank=self.qbank,
+            corpus_snapshot=self.corpus,
+            timestamp_utc="2026-12-30T10:00:00+00:00",
+        )
+        m2 = merge_independent_label_sets(
+            ujjwal,
+            ashi,
+            query_bank=self.qbank,
+            corpus_snapshot=self.corpus,
+            timestamp_utc="2026-12-30T10:00:00+00:00",
+        )
+        self.assertEqual(json.dumps(m1, sort_keys=True), json.dumps(m2, sort_keys=True))
+        self.assertEqual(m1["first_labeler"], "Ujjwal Pandey")
+        self.assertEqual(m1["second_labeler"], "Ashi Jain")
+        eq01_merged = next(q for q in m1["queries"] if q["query_id"] == "EQ-01")
+        self.assertEqual(eq01_merged["adjudication_status"], "PENDING_THIRD_REVIEWER")
+        self.assertEqual(
+            eq01_merged["first_labeler_relevant"],
+            next(q for q in ujjwal["queries"] if q["query_id"] == "EQ-01")["relevant_case_references"],
+        )
+        self.assertEqual(eq01_merged["second_labeler_relevant"], ["CASE-PUMP-009"])
+        self.assertIsNone(eq01_merged["third_reviewer_id"])
+
 
 if __name__ == "__main__":
     unittest.main()
